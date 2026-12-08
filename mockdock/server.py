@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
-import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import yaml
+from mockdock.scenarios import resolve_response
 
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
@@ -109,9 +108,7 @@ def _route_pattern(path: str) -> re.Pattern[str]:
     return re.compile("^" + pattern + "/?$")
 
 
-def _load_routes(spec_path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    with spec_path.open("r", encoding="utf-8") as handle:
-        document = yaml.safe_load(handle)
+def _build_routes(document: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(document, dict) or not isinstance(document.get("paths"), dict):
         raise ValueError("OpenAPI 文档缺少有效的 paths 定义")
     routes = []
@@ -131,66 +128,111 @@ def _load_routes(spec_path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]
                     "response_example": response_example,
                     "status": status,
                     "pattern": _route_pattern(path),
+                    "operation": operation,
                 }
             )
     if not routes:
         raise ValueError("OpenAPI 文档中没有可用的 HTTP 路由")
-    return document, routes
+    return routes
+
+
+def _load_routes(spec_path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    with spec_path.open("r", encoding="utf-8") as handle:
+        document = yaml.safe_load(handle)
+    return document, _build_routes(document)
 
 
 def _json_bytes(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def _handler(routes: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
+def _handler(
+    routes: list[dict[str, Any]],
+    document: dict[str, Any],
+    global_scenario: str | None = None,
+) -> type[BaseHTTPRequestHandler]:
     class MockHandler(BaseHTTPRequestHandler):
         server_version = "Mockdock/0.1.0"
 
         def log_message(self, format: str, *args: Any) -> None:
             print("[mockdock] " + format % args)
 
-        def _send_json(self, value: Any, status: int = 200) -> None:
+        def _send_json(
+            self,
+            value: Any,
+            status: int = 200,
+            headers: dict[str, str] | None = None,
+        ) -> None:
             payload = _json_bytes(value)
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(payload)))
+            response_headers = {"content-type": ("Content-Type", "application/json; charset=utf-8")}
+            for name, value in (headers or {}).items():
+                lowered = str(name).lower()
+                if lowered not in {"content-length", "connection", "transfer-encoding"}:
+                    response_headers[lowered] = (str(name), str(value))
+            response_headers["content-length"] = ("Content-Length", str(len(payload)))
+            for name, value in response_headers.values():
+                self.send_header(name, value)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(payload)
 
         def _matching_route(self, method: str, path: str) -> dict[str, Any] | None:
-            return next(
-                (route for route in routes if route["method"] == method and route["pattern"].fullmatch(path)),
-                None,
+            matches = [
+                route
+                for route in routes
+                if route["method"] == method and route["pattern"].fullmatch(path)
+            ]
+            if not matches:
+                return None
+            return max(
+                matches,
+                key=lambda route: sum(
+                    not (part.startswith("{") and part.endswith("}"))
+                    for part in route["path"].strip("/").split("/")
+                ),
             )
 
-        def do_GET(self) -> None:
-            path = urlsplit(self.path).path
-            if path == "/_mockdock/routes":
+        def _response(self, route: dict[str, Any], selected: str | None = None) -> dict[str, Any]:
+            extension = route["operation"].get("x-mockdock-scenarios")
+            scenarios = extension.get("scenarios") if isinstance(extension, dict) else None
+            if isinstance(scenarios, dict) and scenarios:
+                return resolve_response(route["operation"], selected, global_scenario)
+            return {
+                "status": route["status"],
+                "headers": {},
+                "body": route["response_example"],
+            }
+
+        def _dispatch(self, method: str) -> None:
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            if path == "/_mockdock/routes" and method == "GET":
                 visible = [{key: route[key] for key in ("method", "path", "summary", "request_example", "response_example")} for route in routes]
                 self._send_json({"routes": visible})
                 return
-            if path == "/":
-                from .web import render_page
+            if path == "/__mockdock/openapi" and method in {"GET", "HEAD"}:
+                web_document = {**document, "x-mockdock-global-scenario": global_scenario}
+                self._send_json(web_document)
+                return
+            if path == "/__mockdock/health" and method in {"GET", "HEAD"}:
+                self._send_json({"status": "ok"})
+                return
+            if path == "/" and method in {"GET", "HEAD"}:
+                from .web import index_html
 
-                payload = render_page().encode("utf-8")
+                payload = index_html().encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
-                self.wfile.write(payload)
+                if method != "HEAD":
+                    self.wfile.write(payload)
                 return
-            route = self._matching_route("GET", path)
-            if route:
-                self._send_json(route["response_example"], route["status"])
-            else:
-                self._send_json({"error": "未找到模拟路由", "path": path}, 404)
 
-        def do_POST(self) -> None:
-            path = urlsplit(self.path).path
-            size = int(self.headers.get("Content-Length", "0") or 0)
-            body = self.rfile.read(size) if size else b""
-            if path == "/_mockdock/try":
+            if path == "/_mockdock/try" and method == "POST":
+                size = int(self.headers.get("Content-Length", "0") or 0)
+                body = self.rfile.read(size) if size else b""
                 try:
                     request = json.loads(body or b"{}")
                 except json.JSONDecodeError:
@@ -199,43 +241,60 @@ def _handler(routes: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
                 if not isinstance(request, dict):
                     self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
                     return
-                route = self._matching_route(str(request.get("method", "GET")).upper(), str(request.get("path", "/")))
+                route = self._matching_route(
+                    str(request.get("method", "GET")).upper(),
+                    str(request.get("path", "/")),
+                )
                 if route:
-                    self._send_json({"status": route["status"], "body": route["response_example"]})
+                    response = self._response(route, request.get("scenario"))
+                    self._send_json(
+                        {"status": response["status"], "body": response["body"]}
+                    )
                 else:
                     self._send_json({"error": "未找到模拟路由"}, 404)
                 return
-            route = self._matching_route("POST", path)
-            if route:
-                self._send_json(route["response_example"], route["status"])
-            else:
-                self._send_json({"error": "未找到模拟路由", "path": path}, 404)
 
-        def do_PUT(self) -> None:
-            self._serve_route("PUT")
-
-        def do_PATCH(self) -> None:
-            self._serve_route("PATCH")
-
-        def do_DELETE(self) -> None:
-            self._serve_route("DELETE")
-
-        def do_OPTIONS(self) -> None:
-            self._serve_route("OPTIONS")
-
-        def do_HEAD(self) -> None:
-            self._serve_route("HEAD")
-
-        def do_TRACE(self) -> None:
-            self._serve_route("TRACE")
-
-        def _serve_route(self, method: str) -> None:
-            path = urlsplit(self.path).path
             route = self._matching_route(method, path)
             if route:
-                self._send_json(route["response_example"], route["status"])
+                query = parse_qs(parsed.query)
+                selected = self.headers.get("X-Mockdock-Scenario") or next(
+                    iter(query.get("__scenario", [])), None
+                )
+                response = self._response(route, selected)
+                self._send_json(response["body"], response["status"], response["headers"])
             else:
-                self._send_json({"error": "未找到模拟路由", "path": path}, 404)
+                matching_path = [
+                    item for item in routes if item["pattern"].fullmatch(path)
+                ]
+                if matching_path:
+                    allowed = sorted({item["method"] for item in matching_path})
+                    self._send_json({"error": "请求方法不受支持", "allowed": allowed}, 405)
+                else:
+                    self._send_json({"error": "未找到模拟路由", "path": path}, 404)
+
+        def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+            self._dispatch("GET")
+
+        def do_POST(self) -> None:  # noqa: N802
+            self._dispatch("POST")
+
+        def do_PUT(self) -> None:  # noqa: N802
+            self._dispatch("PUT")
+
+        def do_PATCH(self) -> None:  # noqa: N802
+            self._dispatch("PATCH")
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            self._dispatch("DELETE")
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            self._dispatch("OPTIONS")
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._dispatch("HEAD")
+
+        def do_TRACE(self) -> None:  # noqa: N802
+            self._dispatch("TRACE")
 
     return MockHandler
 
@@ -244,43 +303,32 @@ def create_server(
     spec_path: str | Path,
     host: str = "127.0.0.1",
     port: int = 0,
+    global_scenario: str | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server instance for embedding or end-to-end checks."""
-    _, routes = _load_routes(Path(spec_path).expanduser())
-    return ThreadingHTTPServer((host, port), _handler(routes))
+    document, routes = _load_routes(Path(spec_path).expanduser())
+    return ThreadingHTTPServer(
+        (host, port), _handler(routes, document, global_scenario)
+    )
+
+
+def make_server(
+    document: dict[str, Any],
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    global_scenario: str | None = None,
+) -> ThreadingHTTPServer:
+    """Create a server from a loaded OpenAPI document."""
+    routes = _build_routes(document)
+    return ThreadingHTTPServer(
+        (host, port), _handler(routes, document, global_scenario)
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="从 OpenAPI 文档启动本地模拟 API 服务")
-    parser.add_argument("-s", "--spec", required=True, help="OpenAPI YAML 或 JSON 文件路径")
-    parser.add_argument("-p", "--port", type=int, default=8000, help="服务端口，默认 8000")
-    args = parser.parse_args(argv)
-    spec_path = Path(args.spec).expanduser()
-    try:
-        if not spec_path.is_file():
-            raise FileNotFoundError(f"找不到 OpenAPI 文件：{spec_path}")
-        _, routes = _load_routes(spec_path)
-        if not 0 < args.port < 65536:
-            raise ValueError("端口必须在 1 到 65535 之间")
-    except (OSError, yaml.YAMLError, ValueError) as error:
-        print(f"启动失败：{error}", file=sys.stderr)
-        return 2
+    from mockdock.cli import main as cli_main
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), _handler(routes))
-    address, port = server.server_address
-    print(f"Mockdock 已启动：http://{address}:{port}")
-    print("可用路由：")
-    for route in routes:
-        summary = f"  {route['summary']}" if route["summary"] else ""
-        print(f"  {route['method']:<7} {route['path']}{summary}")
-    print("浏览器界面：http://127.0.0.1:" + str(port))
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nMockdock 服务已停止")
-    finally:
-        server.server_close()
-    return 0
+    return cli_main(argv)
 
 
 if __name__ == "__main__":

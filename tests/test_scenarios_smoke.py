@@ -1,0 +1,153 @@
+import json
+import re
+import socket
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+from mockdock.openapi import load_openapi
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples" / "openapi.yaml"
+
+
+def reserve_port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def get_response(url):
+    try:
+        response = urlopen(url, timeout=2)
+    except HTTPError as error:
+        response = error
+    with response:
+        return response.status, response.read()
+
+
+class ScenarioSmokeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        document = load_openapi(EXAMPLE)
+        cls.request_path = None
+        cls.scenario_map = None
+        for path, path_item in document["paths"].items():
+            operation = path_item.get("get", {})
+            config = operation.get("x-mockdock-scenarios", {})
+            scenario_map = config.get("scenarios", {})
+            if len(scenario_map) >= 2:
+                cls.request_path = re.sub(r"\{[^}/]+\}", "1", path)
+                cls.scenario_map = scenario_map
+                names = list(scenario_map)
+                cls.scenario_names = names
+                default = config.get("default")
+                cls.global_scenario = next(
+                    (name for name in names if name != default), names[1]
+                )
+                break
+        if cls.scenario_map is None:
+            raise RuntimeError("示例中至少需要一个配置了多个场景的 GET 接口")
+
+        cls.port = reserve_port()
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "mockdock",
+                "--文档",
+                str(EXAMPLE),
+                "--主机",
+                "127.0.0.1",
+                "--端口",
+                str(cls.port),
+                "--场景",
+                cls.global_scenario,
+            ],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if cls.process.poll() is not None:
+                stdout, stderr = cls.process.communicate()
+                raise RuntimeError(
+                    f"mockdock 启动失败，退出码 {cls.process.returncode}\n"
+                    f"stdout: {stdout}\nstderr: {stderr}"
+                )
+            try:
+                urlopen(f"{cls.base_url}/__mockdock/openapi", timeout=0.3).close()
+                break
+            except (OSError, URLError):
+                time.sleep(0.05)
+        else:
+            cls.process.terminate()
+            cls.process.wait(timeout=3)
+            raise RuntimeError("mockdock 未能在 8 秒内启动")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.process.poll() is None:
+            cls.process.terminate()
+            try:
+                cls.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                cls.process.kill()
+                cls.process.wait(timeout=3)
+        if cls.process.stdout:
+            cls.process.stdout.close()
+        if cls.process.stderr:
+            cls.process.stderr.close()
+
+    def test_named_scenarios_change_real_http_response(self):
+        scenario_map = self.scenario_map
+        request_path = self.request_path
+
+        status, body = get_response(f"{self.base_url}{request_path}")
+        configured_global = scenario_map[self.global_scenario]
+        self.assertEqual(status, configured_global["status"])
+        self.assertEqual(json.loads(body), configured_global["body"])
+
+        responses = []
+
+        for name in self.scenario_names:
+            with self.subTest(scenario=name):
+                status, body = get_response(
+                    f"{self.base_url}{request_path}?"
+                    f"{urlencode({'__scenario': name})}"
+                )
+                configured = scenario_map[name]
+                self.assertEqual(status, configured["status"])
+                self.assertEqual(json.loads(body), configured["body"])
+                responses.append((status, body))
+
+        self.assertNotEqual(responses[0], responses[1])
+
+    def test_web_entry_exposes_scenario_selection(self):
+        status, body = get_response(self.base_url)
+        page = body.decode("utf-8")
+        self.assertEqual(status, 200)
+        self.assertIn("<select", page)
+        self.assertIn("场景", page)
+        self.assertIn("__scenario", page)
+
+        status, body = get_response(f"{self.base_url}/__mockdock/openapi")
+        self.assertEqual(status, 200)
+        web_document = json.loads(body)
+        self.assertEqual(
+            web_document["x-mockdock-global-scenario"], self.global_scenario
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

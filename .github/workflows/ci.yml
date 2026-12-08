@@ -1,4 +1,4 @@
-name: CI
+name: Python 检查
 
 on:
   push:
@@ -13,5 +13,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e .
-      - run: python -m unittest discover -s tests
-      - run: python -m compileall -q mockdock
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q mockdock tests

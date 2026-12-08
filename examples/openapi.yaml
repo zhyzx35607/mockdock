@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: Mockdock 图书 API 示例
+  title: Mockdock 多场景示例接口
   version: 1.0.0
-  description: 用于体验本地 OpenAPI 模拟服务的图书接口。
+  description: 用同一个 OpenAPI 接口演练成功、空结果和业务错误。
 servers:
   - url: http://127.0.0.1:8000
 paths:
@@ -71,6 +71,65 @@ paths:
             application/json:
               example:
                 message: 未找到该图书
+  /users:
+    get:
+      operationId: listUsers
+      summary: 查询用户列表
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              example:
+                items:
+                  - id: 101
+                    name: 林晓
+                  - id: 102
+                    name: 陈川
+        '422':
+          description: 用户查询业务错误
+          content:
+            application/json:
+              example:
+                code: USER_QUERY_FAILED
+                message: 用户服务暂时不可用
+      x-mockdock-scenarios:
+        default: success
+        scenarios:
+          success:
+            description: 返回两位示例用户
+            status: 200
+            body:
+              items:
+                  - id: 101
+                    name: 林晓
+                  - id: 102
+                    name: 陈川
+          empty:
+            description: 查询成功，但没有匹配的用户
+            status: 200
+            body:
+              items: []
+          business-error:
+            description: 模拟用户服务返回业务错误
+            status: 422
+            headers:
+              X-Error-Code: USER_QUERY_FAILED
+            body:
+              code: USER_QUERY_FAILED
+              message: 用户服务暂时不可用
+  /api/profile:
+    get:
+      operationId: getProfile
+      summary: 查询当前用户
+      responses:
+        '200':
+          description: 当前用户信息
+          content:
+            application/json:
+              example:
+                id: 7
+                name: 示例用户
 components:
   schemas:
     Book:

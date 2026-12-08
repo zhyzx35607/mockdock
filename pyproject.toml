@@ -5,15 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mockdock"
 version = "0.1.0"
-description = "从 OpenAPI 文档启动本地模拟接口"
+description = "从 OpenAPI 定义启动本地交互式模拟 API"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
-dependencies = ["PyYAML>=6.0"]
+dependencies = ["PyYAML>=6.0,<7"]
 
 [project.scripts]
-mockdock = "mockdock.__main__:main"
+mockdock = "mockdock.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["."]
 include = ["mockdock*"]
