@@ -199,7 +199,16 @@ def _handler(
             extension = route["operation"].get("x-mockdock-scenarios")
             scenarios = extension.get("scenarios") if isinstance(extension, dict) else None
             if isinstance(scenarios, dict) and scenarios:
-                return resolve_response(route["operation"], selected, global_scenario)
+                return resolve_response(
+                    route["operation"],
+                    selected,
+                    global_scenario,
+                    default_response={
+                        "status": route["status"],
+                        "headers": {},
+                        "body": route["response_example"],
+                    },
+                )
             return {
                 "status": route["status"],
                 "headers": {},

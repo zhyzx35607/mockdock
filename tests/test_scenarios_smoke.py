@@ -55,6 +55,16 @@ class ScenarioSmokeTest(unittest.TestCase):
         if cls.scenario_map is None:
             raise RuntimeError("示例中至少需要一个配置了多个场景的 GET 接口")
 
+        cls.defaultless_path = "/api/scenario-default"
+        defaultless_operation = document["paths"][cls.defaultless_path]["get"]
+        defaultless_config = defaultless_operation["x-mockdock-scenarios"]
+        if "default" in defaultless_config:
+            raise RuntimeError("默认场景覆盖接口不应声明 default")
+        cls.defaultless_example = defaultless_operation["responses"]["200"]["content"][
+            "application/json"
+        ]["example"]
+        cls.defaultless_named = defaultless_config["scenarios"]["named-only"]
+
         cls.port = reserve_port()
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.process = subprocess.Popen(
@@ -132,6 +142,19 @@ class ScenarioSmokeTest(unittest.TestCase):
                 responses.append((status, body))
 
         self.assertNotEqual(responses[0], responses[1])
+
+    def test_missing_default_keeps_openapi_response_until_selected(self):
+        status, body = get_response(f"{self.base_url}{self.defaultless_path}")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), self.defaultless_example)
+
+        status, body = get_response(
+            f"{self.base_url}{self.defaultless_path}?"
+            f"{urlencode({'__scenario': 'named-only'})}"
+        )
+        self.assertEqual(status, self.defaultless_named["status"])
+        self.assertEqual(json.loads(body), self.defaultless_named["body"])
+        self.assertNotEqual(json.loads(body), self.defaultless_example)
 
     def test_web_entry_exposes_scenario_selection(self):
         status, body = get_response(self.base_url)

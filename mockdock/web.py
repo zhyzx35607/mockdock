@@ -31,6 +31,7 @@ def index_html():
     .field { display: grid; gap: 7px; margin: 16px 0; }
     label, .label { color: #445563; font-size: 13px; font-weight: 600; }
     .hint { color: #82909a; font-weight: 400; }
+    .scenario-hint { margin: -8px 0 16px; color: #71808c; font-size: 12px; }
     input, select, textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid #cfd7dd; border-radius: 6px; color: #263642; background: #fff; font: 13px/1.5 inherit; }
     textarea { min-height: 150px; resize: vertical; font-family: "IBM Plex Mono", monospace; }
     .request-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
@@ -225,24 +226,74 @@ def index_html():
         }
 
         const extension = route.operation['x-mockdock-scenarios'] || {};
-        const scenarios = extension.scenarios || {};
-        const scenarioNames = Object.keys(scenarios);
+        const configuredScenarios = extension.scenarios;
+        const rawScenarios = configuredScenarios && typeof configuredScenarios === 'object' && !Array.isArray(configuredScenarios)
+          ? configuredScenarios
+          : {};
+        const scenarioStatus = scenario => {
+          if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) return null;
+          let status = scenario.status === undefined ? 200 : scenario.status;
+          if (typeof status === 'string' && /^\d+$/.test(status)) status = Number(status);
+          return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
+        };
+        const scenarios = new Map();
+        Object.keys(rawScenarios).forEach(name => {
+          const status = scenarioStatus(rawScenarios[name]);
+          if (status !== null) scenarios.set(name, { ...rawScenarios[name], status });
+        });
+        const scenarioNames = Array.from(scenarios.keys());
+        const configuredDefaultName = extension.default == null ? null : String(extension.default);
+        const configuredDefault = configuredDefaultName !== null && scenarios.has(configuredDefaultName)
+          ? configuredDefaultName
+          : null;
+        let openAPIDefaultName = 'default';
+        if (scenarios.has(openAPIDefaultName)) {
+          openAPIDefaultName = 'openapi-default';
+          let suffix = 2;
+          while (scenarios.has(openAPIDefaultName)) {
+            openAPIDefaultName = 'openapi-default-' + suffix++;
+          }
+        }
+        const hasOpenAPIDefault = scenarioNames.length > 0 && !configuredDefault;
         const scenarioSelect = el('select');
         scenarioSelect.id = 'scenario-select';
         if (scenarioNames.length) {
+          if (hasOpenAPIDefault) {
+            const option = el('option', 'OpenAPI 默认响应');
+            option.value = openAPIDefaultName;
+            scenarioSelect.append(option);
+          }
           scenarioNames.forEach(name => {
-            const option = el('option', name + (scenarios[name].description ? ' · ' + scenarios[name].description : ''));
+            const scenario = scenarios.get(name);
+            const option = el('option', name + (scenario.description ? ' · ' + scenario.description : ''));
             option.value = name;
             scenarioSelect.append(option);
           });
-          const globalScenario = route.document['x-mockdock-global-scenario'];
-          const initialScenario = [globalScenario, extension.default].find(name => name && scenarios[name]);
-          scenarioSelect.value = initialScenario || scenarioNames[0];
+          const globalValue = route.document['x-mockdock-global-scenario'];
+          const globalScenario = globalValue == null ? null : String(globalValue);
+          const initialScenario = [globalScenario, configuredDefault].find(name => name && scenarios.has(name));
+          scenarioSelect.value = initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]);
         } else {
           scenarioSelect.append(el('option', '默认响应'));
           scenarioSelect.disabled = true;
         }
         detail.append(field('响应场景', scenarioSelect, scenarioNames.length ? '' : '（此接口未配置具名场景）'));
+        const scenarioHint = el('p', '', 'scenario-hint');
+        scenarioHint.setAttribute('aria-live', 'polite');
+        const updateScenarioHint = () => {
+          const selected = hasOpenAPIDefault && scenarioSelect.value === openAPIDefaultName
+            ? null
+            : scenarios.get(scenarioSelect.value);
+          if (!selected) {
+            scenarioHint.textContent = '使用 OpenAPI 文档中的默认响应';
+            return;
+          }
+          const status = selected.status || 200;
+          scenarioHint.textContent = '本次试请求将返回 HTTP ' + status + (selected.description ? ' · ' + selected.description : '');
+        };
+        scenarioSelect.addEventListener('change', updateScenarioHint);
+        updateScenarioHint();
+        detail.append(scenarioHint);
 
         const fillButton = el('button', '填入请求示例', 'secondary');
         fillButton.type = 'button';

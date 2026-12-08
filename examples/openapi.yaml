@@ -163,6 +163,28 @@ paths:
               example:
                 id: 7
                 name: 示例用户
+  /api/scenario-default:
+    get:
+      operationId: getScenarioDefault
+      summary: 验证未声明默认场景时保留 OpenAPI 响应
+      responses:
+        '200':
+          description: OpenAPI 定义的原始响应
+          content:
+            application/json:
+              example:
+                source: openapi-example
+                items:
+                  - id: 1
+                    name: 默认响应
+      x-mockdock-scenarios:
+        scenarios:
+          named-only:
+            description: 单次请求切换到具名响应
+            status: 200
+            body:
+              source: named-scenario
+              items: []
 components:
   schemas:
     Book:

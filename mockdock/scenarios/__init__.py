@@ -19,22 +19,30 @@ class Scenario:
     status: int
     headers: dict[str, str]
     body: Any
+    is_openapi_default: bool = False
 
 
-def list_scenarios(operation: Mapping[str, Any]) -> list[Scenario]:
-    """Return configured scenarios, or a synthesized response for old specs."""
+def list_scenarios(
+    operation: Mapping[str, Any],
+    default_response: Mapping[str, Any] | None = None,
+) -> list[Scenario]:
+    """Return configured scenarios and a compatible OpenAPI default when needed.
+
+    ``default_response`` lets the HTTP server supply its already-resolved OpenAPI
+    response. That matters for ``$ref`` responses, which cannot be resolved from
+    an operation alone.
+    """
     extension = operation.get(SCENARIOS_EXTENSION)
     configured = extension.get("scenarios") if isinstance(extension, Mapping) else None
     if not isinstance(configured, Mapping) or not configured:
-        status, body = _example_response(operation)
-        return [Scenario("default", "默认响应", status, {}, body)]
+        return [_default_scenario(operation, default_response)]
 
     scenarios: list[Scenario] = []
     for name, definition in configured.items():
         if not isinstance(definition, Mapping):
             continue
-        status = definition.get("status", 200)
-        if not isinstance(status, int) or not 100 <= status <= 599:
+        status = _http_status(definition.get("status", 200))
+        if status is None:
             continue
         headers = definition.get("headers", {})
         if not isinstance(headers, Mapping):
@@ -48,25 +56,36 @@ def list_scenarios(operation: Mapping[str, Any]) -> list[Scenario]:
                 definition.get("body"),
             )
         )
-    if scenarios:
+    if not scenarios:
+        return [_default_scenario(operation, default_response)]
+
+    default_name = extension.get("default") if isinstance(extension, Mapping) else None
+    if default_name is not None and str(default_name) in {item.name for item in scenarios}:
         return scenarios
-    status, body = _example_response(operation)
-    return [Scenario("default", "默认响应", status, {}, body)]
+    fallback_name = _unique_openapi_default_name({item.name for item in scenarios})
+    scenarios.append(_default_scenario(operation, default_response, fallback_name))
+    return scenarios
 
 
 def resolve_scenario(
     operation: Mapping[str, Any],
     selected_name: str | None = None,
     global_default: str | None = None,
+    default_response: Mapping[str, Any] | None = None,
 ) -> Scenario:
-    """Resolve an explicit selection, global default, then operation default."""
-    scenarios = list_scenarios(operation)
+    """Resolve request selection, global default, operation default, then OpenAPI default."""
+    scenarios = list_scenarios(operation, default_response)
     by_name = {scenario.name: scenario for scenario in scenarios}
     extension = operation.get(SCENARIOS_EXTENSION)
     operation_default = extension.get("default") if isinstance(extension, Mapping) else None
     for default_name in (selected_name, global_default, operation_default):
         if default_name is not None and str(default_name) in by_name:
             return by_name[str(default_name)]
+    openapi_default = next((scenario for scenario in scenarios if scenario.is_openapi_default), None)
+    if openapi_default is not None:
+        return openapi_default
+    if "default" in by_name:
+        return by_name["default"]
     return scenarios[0]
 
 
@@ -74,9 +93,10 @@ def resolve_response(
     operation: Mapping[str, Any],
     selected: str | None = None,
     global_scenario: str | None = None,
+    default_response: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the selected response as a plain mapping for HTTP handlers."""
-    scenario = resolve_scenario(operation, selected, global_scenario)
+    scenario = resolve_scenario(operation, selected, global_scenario, default_response)
     return {
         "name": scenario.name,
         "status": scenario.status,
@@ -85,13 +105,68 @@ def resolve_response(
     }
 
 
+def _http_status(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        status = value
+    elif isinstance(value, str) and value.isdigit():
+        status = int(value)
+    else:
+        return None
+    return status if 100 <= status <= 599 else None
+
+
+def _unique_openapi_default_name(used_names: set[str]) -> str:
+    """Pick a stable selection key without shadowing any configured scenario."""
+    candidate = "default"
+    if candidate not in used_names:
+        return candidate
+    candidate = "openapi-default"
+    suffix = 2
+    while candidate in used_names:
+        candidate = f"openapi-default-{suffix}"
+        suffix += 1
+    return candidate
+
+
+def _default_scenario(
+    operation: Mapping[str, Any],
+    response: Mapping[str, Any] | None = None,
+    name: str = "default",
+) -> Scenario:
+    """Build the old OpenAPI response used when no valid scenario default exists."""
+    if isinstance(response, Mapping):
+        status = _http_status(response.get("status")) or 200
+        headers = response.get("headers", {})
+        body = response.get("body", {})
+    else:
+        status, body = _example_response(operation)
+        headers = {}
+    if not isinstance(headers, Mapping):
+        headers = {}
+    return Scenario(
+        name,
+        "OpenAPI 默认响应",
+        status,
+        {str(key): str(value) for key, value in headers.items()},
+        body,
+        True,
+    )
+
+
 def _example_response(operation: Mapping[str, Any]) -> tuple[int, Any]:
     responses = operation.get("responses")
     if not isinstance(responses, Mapping):
         return 200, {}
 
     response_entry = next(
-        ((code, response) for code, response in responses.items() if str(code).startswith("2") and isinstance(response, Mapping)),
+        (
+            (code, response)
+            for preferred in ("200", "201", "202", "default")
+            for code, response in responses.items()
+            if str(code) == preferred and isinstance(response, Mapping)
+        ),
         None,
     )
     if response_entry is None:
