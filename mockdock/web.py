@@ -37,6 +37,8 @@ def index_html():
     .actions { display: flex; align-items: center; gap: 12px; margin-top: 21px; }
     button.send { min-height: 40px; padding: 0 18px; border: 0; border-radius: 6px; color: #fff; background: #167b60; font-weight: 650; cursor: pointer; }
     button.send:hover { background: #10664f; }
+    button.secondary { min-height: 40px; padding: 0 14px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344754; background: #fff; font-weight: 600; cursor: pointer; }
+    button.secondary:hover { background: #f4f7f8; }
     button:disabled { opacity: .6; cursor: wait; }
     #status { color: #71808c; font-size: 13px; }
     .response { margin-top: 25px; border: 1px solid #e1e7eb; border-radius: 7px; overflow: hidden; }
@@ -79,39 +81,94 @@ def index_html():
         return wrap;
       }
 
-      function sampleFor(schema) {
-        if (!schema || typeof schema !== 'object') return '';
-        if (Object.prototype.hasOwnProperty.call(schema, 'example')) return schema.example;
-        if (schema.default !== undefined) return schema.default;
-        if (schema.enum && schema.enum.length) return schema.enum[0];
-        if (schema.type === 'object') {
-          const result = {};
-          Object.entries(schema.properties || {}).forEach(([key, value]) => {
-            const sample = sampleFor(value);
-            if (sample !== '') result[key] = sample;
-          });
-          return result;
-        }
-        if (schema.type === 'array') return [sampleFor(schema.items)];
-        if (schema.type === 'integer' || schema.type === 'number') return 0;
-        if (schema.type === 'boolean') return false;
-        if (schema.type === 'string') return '';
-        return '';
+      function displayValue(value) {
+        if (value === undefined || value === null) return '';
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
       }
 
-      function paramSample(parameter) {
-        if (parameter.example !== undefined) return parameter.example;
-        const examples = parameter.examples;
-        if (examples && Object.keys(examples).length) {
-          const first = examples[Object.keys(examples)[0]];
-          if (first && first.value !== undefined) return first.value;
+      function parameterValue(parameter, input) {
+        const text = input.value.trim();
+        if (!text) return '';
+        if (Array.isArray(parameter.value) || (parameter.value && typeof parameter.value === 'object')) {
+          try { return JSON.parse(text); } catch (_) {}
         }
-        return sampleFor(parameter.schema || {});
+        return text;
       }
 
-      function operationParameters(route) {
-        const pathLevel = route.document.paths[route.path].parameters || [];
-        return pathLevel.concat(route.operation.parameters || []);
+      function scalarValue(value) {
+        return value === null || value === undefined ? '' : String(value);
+      }
+
+      function simpleParameterValue(parameter, value) {
+        if (Array.isArray(value)) return value.map(scalarValue).join(',');
+        if (value && typeof value === 'object') {
+          const entries = Object.entries(value);
+          if (parameter.explode) return entries.map(([key, item]) => key + '=' + scalarValue(item)).join(',');
+          return entries.flatMap(([key, item]) => [key, scalarValue(item)]).join(',');
+        }
+        return scalarValue(value);
+      }
+
+      function pathParameterValue(parameter, value) {
+        const name = encodeURIComponent(parameter.name);
+        const encode = item => encodeURIComponent(scalarValue(item));
+        const style = parameter.style || 'simple';
+        const explode = Boolean(parameter.explode);
+        if (style === 'label') {
+          if (Array.isArray(value)) return '.' + value.map(encode).join(explode ? '.' : ',');
+          if (value && typeof value === 'object') {
+            return '.' + Object.entries(value).map(([key, item]) =>
+              explode ? encode(key) + '=' + encode(item) : encode(key) + ',' + encode(item)
+            ).join(explode ? '.' : ',');
+          }
+          return '.' + encode(value);
+        }
+        if (style === 'matrix') {
+          if (Array.isArray(value)) {
+            return explode
+              ? value.map(item => ';' + name + '=' + encode(item)).join('')
+              : ';' + name + '=' + value.map(encode).join(',');
+          }
+          if (value && typeof value === 'object') {
+            return explode
+              ? Object.entries(value).map(([key, item]) => ';' + encode(key) + '=' + encode(item)).join('')
+              : ';' + name + '=' + Object.entries(value).flatMap(([key, item]) => [encode(key), encode(item)]).join(',');
+          }
+          return ';' + name + '=' + encode(value);
+        }
+        if (Array.isArray(value)) return value.map(encode).join(',');
+        if (value && typeof value === 'object') {
+          return Object.entries(value).map(([key, item]) =>
+            explode ? encode(key) + '=' + encode(item) : encode(key) + ',' + encode(item)
+          ).join(',');
+        }
+        return encode(value);
+      }
+
+      function queryEntries(parameter, value) {
+        const name = parameter.name;
+        const style = parameter.style || 'form';
+        const explode = parameter.explode === undefined ? style === 'form' : parameter.explode;
+        if (Array.isArray(value)) {
+          if (explode && style === 'form') return value.map(item => [name, scalarValue(item)]);
+          const separator = style === 'spaceDelimited' ? ' ' : style === 'pipeDelimited' ? '|' : ',';
+          return [[name, value.map(scalarValue).join(separator)]];
+        }
+        if (value && typeof value === 'object') {
+          const entries = Object.entries(value);
+          if (style === 'deepObject') return entries.map(([key, item]) => [name + '[' + key + ']', scalarValue(item)]);
+          if (explode && style === 'form') return entries.map(([key, item]) => [key, scalarValue(item)]);
+          const parts = entries.flatMap(([key, item]) => explode
+            ? [key + '=' + scalarValue(item)]
+            : [key, scalarValue(item)]
+          );
+          return [[name, parts.join(',')]];
+        }
+        return [[name, scalarValue(value)]];
+      }
+
+      function shellQuote(value) {
+        return "'" + String(value).replace(/'/g, "'\\''") + "'";
       }
 
       function renderRoutes() {
@@ -138,35 +195,33 @@ def index_html():
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
         detail.append(title, subtitle);
 
-        const pathParameters = operationParameters(route).filter(parameter => parameter.in === 'path');
-        const queryParameters = operationParameters(route).filter(parameter => parameter.in === 'query');
+        const requestExample = route.request_examples || { parameters: [] };
+        const parameters = requestExample.parameters || [];
+        const requestParameters = parameters.filter(parameter => ['path', 'query', 'header', 'cookie'].includes(parameter.in));
         const requestFields = el('div', undefined, 'request-fields');
         const inputs = [];
-        pathParameters.concat(queryParameters).forEach(parameter => {
+        requestParameters.forEach(parameter => {
           const input = el('input');
           input.type = 'text';
           input.dataset.location = parameter.in;
           input.dataset.name = parameter.name;
-          input.value = paramSample(parameter) ?? '';
+          input.value = displayValue(parameter.value);
           input.placeholder = parameter.required ? '必填' : '可选';
-          inputs.push(input);
+          inputs.push({ parameter, input });
           const marker = parameter.required ? '（必填）' : '';
-          requestFields.append(field((parameter.in === 'path' ? '路径参数 ' : '查询参数 ') + parameter.name, input, marker));
+          const labels = { path: '路径参数 ', query: '查询参数 ', header: '请求头 ', cookie: 'Cookie 参数 ' };
+          const cookieHint = parameter.in === 'cookie' ? '复制请求会包含此 Cookie，浏览器试请求使用当前站点 Cookie' : '';
+          requestFields.append(field(labels[parameter.in] + parameter.name, input, [marker, parameter.description, cookieHint].filter(Boolean).join(' · ')));
         });
         detail.append(requestFields);
 
         let bodyInput = null;
-        const requestBody = route.operation.requestBody;
-        if (requestBody) {
-          const content = requestBody.content || {};
-          const media = Object.keys(content).find(type => type.includes('json'));
-          if (media) {
-            const mediaType = content[media];
-            bodyInput = el('textarea');
-            const example = mediaType.example !== undefined ? mediaType.example : sampleFor(mediaType.schema);
-            bodyInput.value = typeof example === 'string' ? example : JSON.stringify(example, null, 2);
-            detail.append(field('请求体 JSON', bodyInput, requestBody.required ? '（必填）' : ''));
-          }
+        const bodyMediaType = requestExample.body_media_type || 'application/json';
+        if (Object.prototype.hasOwnProperty.call(requestExample, 'body')) {
+          bodyInput = el('textarea');
+          bodyInput.value = requestExample.body_text || '';
+          const requestBody = route.operation.requestBody || {};
+          detail.append(field('请求体 ' + bodyMediaType, bodyInput, requestBody.required ? '（必填）' : ''));
         }
 
         const extension = route.operation['x-mockdock-scenarios'] || {};
@@ -189,12 +244,69 @@ def index_html():
         }
         detail.append(field('响应场景', scenarioSelect, scenarioNames.length ? '' : '（此接口未配置具名场景）'));
 
+        const fillButton = el('button', '填入请求示例', 'secondary');
+        fillButton.type = 'button';
+        const copyButton = el('button', '复制请求', 'secondary');
+        copyButton.type = 'button';
         const sendButton = el('button', '发送请求', 'send');
         sendButton.type = 'button';
         const status = el('span', '请求尚未发送', 'status');
         const actions = el('div', undefined, 'actions');
-        actions.append(sendButton, status);
+        actions.append(fillButton, copyButton, sendButton, status);
         detail.append(actions);
+
+        fillButton.addEventListener('click', () => {
+          inputs.forEach(({ parameter, input }) => {
+            input.value = displayValue(parameter.value);
+          });
+          if (bodyInput) bodyInput.value = requestExample.body_text || '';
+          status.textContent = '已填入 OpenAPI 请求示例';
+          status.className = '';
+        });
+
+        function currentRequest() {
+          let path = route.path;
+          const query = new URLSearchParams();
+          const options = { method: route.method.toUpperCase(), headers: {} };
+          const cookies = [];
+          if (bodyInput && bodyInput.value.trim()) {
+            options.headers['Content-Type'] = bodyMediaType;
+            options.body = bodyInput.value;
+          }
+          inputs.forEach(({ parameter, input }) => {
+            const value = parameterValue(parameter, input);
+            if (value === '') return;
+            if (parameter.in === 'path') {
+              const replacement = pathParameterValue(parameter, value);
+              path = path.split('{' + parameter.name + '}').join(replacement);
+            } else if (parameter.in === 'query') {
+              queryEntries(parameter, value).forEach(([name, item]) => query.append(name, item));
+            } else if (parameter.in === 'header') {
+              options.headers[parameter.name] = simpleParameterValue(parameter, value);
+            } else if (parameter.in === 'cookie') {
+              queryEntries(parameter, value).forEach(([name, item]) => cookies.push(name + '=' + item));
+            }
+          });
+          if (scenarioNames.length) query.set('__scenario', scenarioSelect.value);
+          const url = path + (query.size ? '?' + query.toString() : '');
+          return { url, options, cookie: cookies.join('; ') };
+        }
+
+        copyButton.addEventListener('click', async () => {
+          const request = currentRequest();
+          const lines = ['curl -X ' + shellQuote(request.options.method) + ' ' + shellQuote(window.location.origin + request.url)];
+          Object.entries(request.options.headers).forEach(([name, value]) => lines.push('  -H ' + shellQuote(name + ': ' + value)));
+          if (request.cookie) lines.push('  -b ' + shellQuote(request.cookie));
+          if (request.options.body !== undefined) lines.push('  --data-raw ' + shellQuote(request.options.body));
+          try {
+            await navigator.clipboard.writeText(lines.join(' \\\n'));
+            status.textContent = '请求内容已复制';
+            status.className = '';
+          } catch (error) {
+            status.textContent = '复制失败：' + error.message;
+            status.className = 'error';
+          }
+        });
 
         const response = el('section', undefined, 'response');
         const responseHead = el('div', undefined, 'response-head');
@@ -207,23 +319,7 @@ def index_html():
         detail.append(response);
 
         sendButton.addEventListener('click', async () => {
-          let path = route.path;
-          const query = new URLSearchParams();
-          inputs.forEach(input => {
-            const value = input.value.trim();
-            if (input.dataset.location === 'path') {
-              path = path.replace('{' + input.dataset.name + '}', encodeURIComponent(value));
-            } else if (value !== '') {
-              query.set(input.dataset.name, value);
-            }
-          });
-          if (scenarioNames.length) query.set('__scenario', scenarioSelect.value);
-          const url = path + (query.size ? '?' + query.toString() : '');
-          const options = { method: route.method.toUpperCase(), headers: {} };
-          if (bodyInput && ['POST', 'PUT', 'PATCH'].includes(options.method) && bodyInput.value.trim()) {
-            options.headers['Content-Type'] = 'application/json';
-            options.body = bodyInput.value;
-          }
+          const request = currentRequest();
           sendButton.disabled = true;
           status.textContent = '正在发送…';
           status.className = '';
@@ -231,7 +327,7 @@ def index_html():
           responseBody.textContent = '';
           const started = performance.now();
           try {
-            const result = await fetch(url, options);
+            const result = await fetch(request.url, request.options);
             const text = await result.text();
             let display = text;
             try { display = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
@@ -254,13 +350,19 @@ def index_html():
 
       async function loadDocument() {
         try {
-          const response = await fetch('/__mockdock/openapi');
-          if (!response.ok) throw new Error('HTTP ' + response.status);
-          const document = await response.json();
+          const [documentResponse, routesResponse] = await Promise.all([
+            fetch('/__mockdock/openapi'),
+            fetch('/_mockdock/routes')
+          ]);
+          if (!documentResponse.ok) throw new Error('HTTP ' + documentResponse.status);
+          if (!routesResponse.ok) throw new Error('HTTP ' + routesResponse.status);
+          const document = await documentResponse.json();
+          const examples = await routesResponse.json();
+          const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
           Object.entries(document.paths || {}).forEach(([path, pathItem]) => {
             methods.forEach(method => {
               const operation = pathItem[method];
-              if (operation) routes.push({ document, path, method, operation });
+              if (operation) routes.push({ document, path, method, operation, request_examples: byRoute.get(method.toUpperCase() + ' ' + path) });
             });
           });
           renderRoutes();

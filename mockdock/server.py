@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import yaml
+from mockdock.request_examples import generate_request_example
 from mockdock.scenarios import resolve_response
 
 
@@ -125,6 +126,7 @@ def _build_routes(document: dict[str, Any]) -> list[dict[str, Any]]:
                     "path": path,
                     "summary": operation.get("summary") or operation.get("description") or "",
                     "request_example": _operation_sample(operation, document, "requestBody"),
+                    "request_examples": generate_request_example(document, path, operation),
                     "response_example": response_example,
                     "status": status,
                     "pattern": _route_pattern(path),
@@ -208,7 +210,20 @@ def _handler(
             parsed = urlsplit(self.path)
             path = parsed.path
             if path == "/_mockdock/routes" and method == "GET":
-                visible = [{key: route[key] for key in ("method", "path", "summary", "request_example", "response_example")} for route in routes]
+                visible = [
+                    {
+                        key: route[key]
+                        for key in (
+                            "method",
+                            "path",
+                            "summary",
+                            "request_example",
+                            "request_examples",
+                            "response_example",
+                        )
+                    }
+                    for route in routes
+                ]
                 self._send_json({"routes": visible})
                 return
             if path == "/__mockdock/openapi" and method in {"GET", "HEAD"}:
