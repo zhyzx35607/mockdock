@@ -78,6 +78,7 @@ def index_html():
       function field(labelText, input, hint) {
         const wrap = el('div', undefined, 'field');
         const label = el('label', labelText + (hint ? ' ' + hint : ''));
+        if (input.id) label.htmlFor = input.id;
         wrap.append(label, input);
         return wrap;
       }
@@ -311,7 +312,7 @@ def index_html():
             input.value = displayValue(parameter.value);
           });
           if (bodyInput) bodyInput.value = requestExample.body_text || '';
-          status.textContent = '已填入 OpenAPI 请求示例';
+          updateRequestStatus('已填入 OpenAPI 请求示例');
           status.className = '';
         });
 
@@ -351,12 +352,28 @@ def index_html():
           if (request.options.body !== undefined) lines.push('  --data-raw ' + shellQuote(request.options.body));
           try {
             await navigator.clipboard.writeText(lines.join(' \\\n'));
-            status.textContent = '请求内容已复制';
+            updateRequestStatus('请求内容已复制');
             status.className = '';
           } catch (error) {
-            status.textContent = '复制失败：' + error.message;
+            updateRequestStatus('复制失败：' + error.message);
             status.className = 'error';
           }
+        });
+
+        function selectedScenarioName() {
+          if (!scenarioNames.length) return '默认响应';
+          if (hasOpenAPIDefault && scenarioSelect.value === openAPIDefaultName) return 'OpenAPI 默认响应';
+          return scenarioSelect.value;
+        }
+
+        function updateRequestStatus(message) {
+          status.textContent = message + '（场景：' + selectedScenarioName() + '）';
+        }
+
+        updateRequestStatus('请求尚未发送');
+        scenarioSelect.addEventListener('change', () => {
+          status.className = '';
+          updateRequestStatus('请求尚未发送');
         });
 
         const response = el('section', undefined, 'response');
@@ -372,7 +389,8 @@ def index_html():
         sendButton.addEventListener('click', async () => {
           const request = currentRequest();
           sendButton.disabled = true;
-          status.textContent = '正在发送…';
+          scenarioSelect.disabled = true;
+          updateRequestStatus('正在发送…');
           status.className = '';
           responseStatus.textContent = '请求中';
           responseBody.textContent = '';
@@ -386,15 +404,16 @@ def index_html():
             responseStatus.className = result.ok ? '' : 'error';
             duration.textContent = Math.round(performance.now() - started) + ' 毫秒';
             responseBody.textContent = display || '(空响应)';
-            status.textContent = '已完成';
+            updateRequestStatus('已完成');
           } catch (error) {
             responseStatus.textContent = '请求失败';
             responseStatus.className = 'error';
             responseBody.textContent = error.message;
-            status.textContent = '无法连接到本地模拟服务';
+            updateRequestStatus('无法连接到本地模拟服务');
             status.className = 'error';
           } finally {
             sendButton.disabled = false;
+            scenarioSelect.disabled = !scenarioNames.length;
           }
         });
       }
