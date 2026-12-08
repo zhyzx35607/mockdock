@@ -1,0 +1,98 @@
+openapi: 3.0.3
+info:
+  title: Mockdock 图书 API 示例
+  version: 1.0.0
+  description: 用于体验本地 OpenAPI 模拟服务的图书接口。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/books:
+    get:
+      summary: 获取图书列表
+      responses:
+        '200':
+          description: 图书列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Book'
+              example:
+                - id: book-001
+                  title: 百年孤独
+                  author: 加西亚·马尔克斯
+                - id: book-002
+                  title: 小王子
+                  author: 安托万·德·圣埃克苏佩里
+    post:
+      summary: 新增图书
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBook'
+            example:
+              title: 新书
+              author: 李四
+      responses:
+        '201':
+          description: 已创建的图书
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+              example:
+                id: book-003
+                title: 新书
+                author: 李四
+  /api/books/{bookId}:
+    get:
+      summary: 获取指定图书
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          description: 图书编号
+          schema:
+            type: string
+          example: book-001
+      responses:
+        '200':
+          description: 图书详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '404':
+          description: 未找到图书
+          content:
+            application/json:
+              example:
+                message: 未找到该图书
+components:
+  schemas:
+    Book:
+      type: object
+      required: [id, title, author]
+      properties:
+        id:
+          type: string
+          example: book-001
+        title:
+          type: string
+          example: 百年孤独
+        author:
+          type: string
+          example: 加西亚·马尔克斯
+    NewBook:
+      type: object
+      required: [title, author]
+      properties:
+        title:
+          type: string
+          example: 新书
+        author:
+          type: string
+          example: 李四
