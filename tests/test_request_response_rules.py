@@ -1,0 +1,260 @@
+"""HTTP smoke test for ordered request-response rules."""
+
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from mockdock.server import create_server
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = """\
+openapi: 3.0.3
+info:
+  title: 请求响应规则测试
+  version: 1.0.0
+paths:
+  /accounts:
+    post:
+      x-mockdock-scenarios:
+        scenarios:
+          alternate:
+            body:
+              state: alternate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: 默认账户
+          content:
+            application/json:
+              example:
+                state: default
+  /legacy:
+    get:
+      x-mockdock-scenarios:
+        scenarios:
+          alternate:
+            body:
+              state: alternate
+      responses:
+        '200':
+          description: 旧路由响应
+          content:
+            application/json:
+              example:
+                state: legacy
+"""
+
+
+def request_json(url, method="GET", payload=None, headers=None):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request_headers = dict(headers or {})
+    if data is not None:
+        request_headers["Content-Type"] = "application/json"
+    request = Request(url, data=data, method=method, headers=request_headers)
+    try:
+        response = urlopen(request, timeout=2)
+    except HTTPError as error:
+        response = error
+    with response:
+        raw = response.read()
+        return response.status, response.headers, json.loads(raw) if raw else None
+
+
+class RequestResponseRulesSmokeTest(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory(dir=ROOT)
+        self.spec_path = Path(self.tempdir.name) / "openapi.yaml"
+        self.spec_path.write_text(SPEC, encoding="utf-8")
+        self._start_server()
+
+    def tearDown(self):
+        self._stop_server()
+        self.tempdir.cleanup()
+
+    def _start_server(self):
+        self.server = create_server(self.spec_path, port=0)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def _stop_server(self):
+        if getattr(self, "server", None) is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.thread.join(timeout=2)
+            self.server = None
+
+    def test_first_match_conditions_default_and_restart(self):
+        route_id = "POST /accounts"
+        endpoint = self.base_url + "/_mockdock/request-response-rules"
+        variants_endpoint = self.base_url + "/_mockdock/response-variants"
+
+        for variant_id, name, state in (
+            ("complete", "完整账户", "complete"),
+            ("incomplete", "资料不完整", "incomplete"),
+            ("query-only", "编号账户", "query-only"),
+        ):
+            status, _, _ = request_json(
+                variants_endpoint,
+                "POST",
+                {
+                    "route_id": route_id,
+                    "variant": {
+                        "id": variant_id,
+                        "name": name,
+                        "status": 200,
+                        "body": {"state": state},
+                    },
+                },
+            )
+            self.assertEqual(status, 201)
+
+        rules = [
+            {
+                "id": "complete-account",
+                "name": "完整账户",
+                "enabled": True,
+                "response_variant_id": "complete",
+                "conditions": [
+                    {"source": "query", "key": "user_id", "op": "equals", "value": "42"},
+                    {"source": "header", "key": "X-Account-Mode", "op": "equals", "value": "live"},
+                    {"source": "json", "key": "account.status", "op": "equals", "value": "active"},
+                ],
+            },
+            {
+                "id": "incomplete-account",
+                "name": "资料不完整",
+                "enabled": True,
+                "response_variant_id": "incomplete",
+                "conditions": [
+                    {"source": "query", "key": "user_id", "op": "missing"},
+                    {"source": "header", "key": "X-Account-Mode", "op": "missing"},
+                    {"source": "json", "key": "account.status", "op": "missing"},
+                ],
+            },
+            {
+                "id": "query-only-account",
+                "name": "编号账户",
+                "enabled": True,
+                "response_variant_id": "query-only",
+                "conditions": [
+                    {"source": "query", "key": "user_id", "op": "equals", "value": "42"}
+                ],
+            },
+        ]
+        status, _, result = request_json(
+            endpoint,
+            "PUT",
+            {"route_id": route_id, "rules": rules, "default_response_id": "default"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in result["rules"]], [item["id"] for item in rules])
+
+        status, headers, body = request_json(
+            self.base_url + "/accounts?user_id=42",
+            "POST",
+            {"account": {"status": "active"}},
+            {"X-Account-Mode": "live"},
+        )
+        self.assertEqual((status, body), (200, {"state": "complete"}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
+        self.assertEqual(headers.get("X-Mockdock-Response-Name"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
+
+        # An explicit one-request variant selector overrides a matching rule.
+        status, headers, body = request_json(
+            self.base_url + "/accounts?user_id=42",
+            "POST",
+            {"account": {"status": "active"}},
+            {"X-Account-Mode": "live", "X-Mockdock-Variant": "incomplete"},
+        )
+        self.assertEqual((status, body), (200, {"state": "incomplete"}))
+        self.assertIsNone(headers.get("X-Mockdock-Matched-Rule"))
+
+        status, headers, body = request_json(
+            self.base_url + "/accounts?user_id=42&__mockdock_variant=query-only",
+            "POST",
+            {"account": {"status": "active"}},
+            {"X-Account-Mode": "live"},
+        )
+        self.assertEqual((status, body), (200, {"state": "query-only"}))
+        self.assertIsNone(headers.get("X-Mockdock-Matched-Rule"))
+
+        status, headers, body = request_json(
+            self.base_url + "/accounts",
+            "POST",
+            {"account": {}},
+        )
+        self.assertEqual((status, body), (200, {"state": "incomplete"}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E8%B5%84%E6%96%99%E4%B8%8D%E5%AE%8C%E6%95%B4")
+
+        status, headers, body = request_json(
+            self.base_url + "/accounts?user_id=99",
+            "POST",
+            {"account": {"status": "disabled"}},
+            {"X-Account-Mode": "test"},
+        )
+        self.assertEqual((status, body), (200, {"state": "default"}))
+        self.assertIsNone(headers.get("X-Mockdock-Matched-Rule"))
+
+        # A configured rule route keeps its selected default when the UI also
+        # sends an OpenAPI scenario value; an untouched route keeps old behavior.
+        status, _, body = request_json(
+            self.base_url + "/accounts?user_id=99&__scenario=alternate",
+            "POST",
+            {"account": {"status": "disabled"}},
+            {"X-Account-Mode": "test"},
+        )
+        self.assertEqual((status, body), (200, {"state": "default"}))
+        status, _, body = request_json(self.base_url + "/legacy?__scenario=alternate")
+        self.assertEqual((status, body), (200, {"state": "alternate"}))
+
+        self._stop_server()
+        self._start_server()
+        status, _, listing = request_json(self.base_url + "/_mockdock/request-response-rules")
+        saved = next(item for item in listing["routes"] if item["id"] == route_id)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in saved["rules"]], [item["id"] for item in rules])
+        self.assertEqual(saved["selected"], "default")
+
+        status, headers, body = request_json(
+            self.base_url + "/accounts?user_id=42",
+            "POST",
+            {"account": {"status": "active"}},
+            {"X-Account-Mode": "live"},
+        )
+        self.assertEqual((status, body), (200, {"state": "complete"}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
+
+    def test_empty_rules_keep_selected_default_across_restart(self):
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+
+        scenario_url = self.base_url + "/accounts?__scenario=alternate"
+        status, _, body = request_json(scenario_url, "POST", {})
+        self.assertEqual((status, body), (200, {"state": "alternate"}))
+
+        status, _, result = request_json(
+            rules_endpoint,
+            "PUT",
+            {"route_id": "POST /accounts", "rules": [], "default_response_id": "default"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["rules"], [])
+
+        self._stop_server()
+        self._start_server()
+        scenario_url = self.base_url + "/accounts?__scenario=alternate"
+        status, _, body = request_json(scenario_url, "POST", {})
+        self.assertEqual((status, body), (200, {"state": "default"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

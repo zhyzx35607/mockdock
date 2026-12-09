@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import yaml
@@ -19,6 +19,7 @@ from mockdock.scenario_sequences import interpolate, validate_sequence
 
 from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
+from mockdock.request_response_rules import RequestResponseRuleStore
 from mockdock.webhook import playground
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
@@ -276,6 +277,12 @@ def _handler(
     sequence_lock = threading.Lock()
     openapi_routes = list(routes)
     variant_store = ResponseVariantStore(openapi_routes, response_variants_path)
+    rules_path = (
+        response_variants_path.with_suffix(".request-response-rules.json")
+        if response_variants_path is not None
+        else None
+    )
+    rule_store = RequestResponseRuleStore(openapi_routes, rules_path)
     saved_har_entries: list[dict[str, Any]] = []
     har_routes = _load_har_routes(har_store_path)
     for route in har_routes:
@@ -451,6 +458,8 @@ def _handler(
             route: dict[str, Any],
             selected: str | None = None,
             selected_variant: str | None = None,
+            request_query: dict[str, list[str]] | None = None,
+            request_body: Any = None,
         ) -> dict[str, Any]:
             if route.get("har_imported"):
                 return {
@@ -462,13 +471,120 @@ def _handler(
             parsed = urlsplit(self.path)
             query = parse_qs(parsed.query, keep_blank_values=True)
             query_variant = next(iter(query.get("__mockdock_variant", [])), None)
+            explicit_variant = selected_variant or self.headers.get("X-Mockdock-Variant")
+            if explicit_variant or query_variant:
+                response = variant_store.response(
+                    identifier, explicit_variant, query_variant
+                )
+                if response["id"] in {explicit_variant, query_variant}:
+                    return response
+            matched_rule = rule_store.match(
+                identifier,
+                request_query if request_query is not None else query,
+                self.headers,
+                request_body,
+            )
+            if matched_rule is not None:
+                response = variant_store.response(
+                    identifier, matched_rule["response_variant_id"]
+                )
+                response["matched_rule"] = matched_rule
+                return response
+            if rule_store.has_rules(identifier):
+                # Once rules are configured, their selected default must be stable
+                # for unmatched requests instead of being overridden by the UI's
+                # automatically attached OpenAPI scenario selection.
+                return variant_store.response(identifier)
             return variant_store.response(
                 identifier,
-                selected_variant or self.headers.get("X-Mockdock-Variant"),
+                explicit_variant,
                 query_variant,
                 selected,
                 global_scenario,
             )
+
+        def _request_response_rules_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/request-response-rules"
+            if path != base_path:
+                return False
+            if method == "GET":
+                variants = {
+                    item["id"]: item
+                    for item in variant_store.list_routes(openapi_routes)
+                }
+                route_rules = rule_store.list_routes(openapi_routes)
+                for route in route_rules:
+                    response_route = variants.get(route["id"], {})
+                    route["selected"] = response_route.get("selected")
+                    route["variants"] = response_route.get("variants", [])
+                self._send_json({"routes": route_rules})
+                return True
+            if method != "PUT":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            identifier = payload.get("route_id")
+            rules = payload.get("rules")
+            default_response_id = payload.get("default_response_id")
+            if not isinstance(identifier, str) or not identifier:
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            try:
+                existing_route = next(
+                    route for route in variant_store.list_routes(openapi_routes)
+                    if route["id"] == identifier
+                )
+            except StopIteration:
+                self._send_json({"error": f"未找到路由：{identifier}"}, 404)
+                return True
+            valid_variants = {variant["id"] for variant in existing_route["variants"]}
+            if not isinstance(default_response_id, str) or default_response_id not in valid_variants:
+                self._send_json({"error": "默认响应必须选择此接口已有的响应变体"}, 400)
+                return True
+            if not isinstance(rules, list):
+                self._send_json({"error": "rules 必须是有序规则数组"}, 400)
+                return True
+            for rule in rules:
+                variant_id = rule.get("response_variant_id") if isinstance(rule, dict) else None
+                if not isinstance(variant_id, str) or variant_id not in valid_variants:
+                    self._send_json({"error": "每条规则都必须选择此接口已有的响应变体"}, 400)
+                    return True
+            old_default = existing_route["selected"]
+            try:
+                variant_store.select(identifier, default_response_id)
+                normalized_rules = rule_store.replace(identifier, rules)
+            except KeyError as error:
+                self._send_json({"error": str(error).strip("'")}, 404)
+            except ValueError as error:
+                try:
+                    if old_default:
+                        variant_store.select(identifier, old_default)
+                except (KeyError, OSError, ValueError):
+                    pass
+                self._send_json({"error": str(error)}, 400)
+            except OSError as error:
+                try:
+                    if old_default:
+                        variant_store.select(identifier, old_default)
+                except (KeyError, OSError, ValueError):
+                    pass
+                self._send_json({"error": f"无法保存请求响应规则：{error}"}, 500)
+            else:
+                self._send_json(
+                    {
+                        "route_id": identifier,
+                        "rules": normalized_rules,
+                        "default_response_id": default_response_id,
+                    }
+                )
+            return True
 
         def _response_variants_api(self, path: str, method: str) -> bool:
             base_path = "/_mockdock/response-variants"
@@ -509,6 +625,22 @@ def _handler(
                     self._send_json({"variant": result})
                 elif method == "DELETE" and path == base_path:
                     variant_id = payload.get("variant_id")
+                    route_rules = next(
+                        (
+                            item
+                            for item in rule_store.list_routes(openapi_routes)
+                            if item["id"] == identifier
+                        ),
+                        None,
+                    )
+                    if route_rules and any(
+                        rule["response_variant_id"] == variant_id
+                        for rule in route_rules["rules"]
+                    ):
+                        self._send_json(
+                            {"error": "此响应变体仍被请求规则引用，请先修改规则"}, 409
+                        )
+                        return True
                     variant_store.delete(identifier, variant_id)
                     self._send_json({"deleted": variant_id})
                 else:
@@ -580,6 +712,8 @@ def _handler(
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
+            if self._request_response_rules_api(path, method):
+                return
             if self._response_variants_api(path, method):
                 return
             if self._webhook_api(path, method):
@@ -789,11 +923,28 @@ def _handler(
             query = parse_qs(parsed.query, keep_blank_values=True)
             route = self._matching_route(method, path, query)
             if route:
+                request_body = self._request_body()
                 selected = self.headers.get("X-Mockdock-Scenario") or next(
                     iter(query.get("__scenario", [])), None
                 )
-                response = self._response(route, selected)
-                request_body = self._request_body()
+                response = self._response(
+                    route,
+                    selected,
+                    request_query=query,
+                    request_body=request_body,
+                )
+                response_headers = dict(response.get("headers", {}))
+                response_name = str(response.get("name", response.get("id", "响应")))
+                response_headers["X-Mockdock-Response-Name"] = quote(
+                    response_name, safe=""
+                )
+                matched_rule = response.pop("matched_rule", None)
+                if matched_rule is not None:
+                    response_headers["X-Mockdock-Matched-Rule"] = quote(
+                        str(matched_rule.get("name", matched_rule.get("id", "规则"))),
+                        safe="",
+                    )
+                response["headers"] = response_headers
                 playground.dispatch(
                     {
                         "method": method,

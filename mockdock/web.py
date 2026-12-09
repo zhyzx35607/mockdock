@@ -48,6 +48,22 @@ def index_html():
     .variant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .variant-actions .error, .variant-status.error { color: #ae3434; }
     .variant-status { color: #71808c; font-size: 12px; }
+    .rule-list { display: grid; gap: 10px; margin-top: 12px; }
+    .rule-card { padding: 13px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fff; }
+    .rule-head, .rule-controls, .condition-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .rule-head input[type="text"] { flex: 1; min-width: 140px; }
+    .rule-head .rule-enabled { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .rule-enabled input, .rule-condition input[type="checkbox"] { width: auto; min-height: auto; }
+    .rule-controls { margin-top: 9px; }
+    .rule-controls select { flex: 1; min-width: 150px; }
+    .rule-card button { min-height: 34px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344754; background: #fff; cursor: pointer; }
+    .rule-card button:hover { background: #f4f7f8; }
+    .rule-condition { display: grid; grid-template-columns: minmax(105px, .75fr) minmax(120px, 1fr) minmax(100px, .7fr) minmax(120px, 1fr) auto; align-items: center; gap: 7px; margin-top: 8px; }
+    .rule-condition select, .rule-condition input { min-width: 0; min-height: 36px; padding: 7px 8px; }
+    .rule-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .rule-status { min-height: 18px; margin: 10px 0 0; color: #71808c; font-size: 12px; }
+    .rule-status.error { color: #ae3434; }
+    .response-rule-info { padding: 9px 14px; border-top: 1px solid #e1e7eb; color: #445563; background: #fff; font-size: 12px; }
     .scenario-description { min-height: 20px; margin: -5px 0 16px; color: #70808e; font-size: 13px; }
     .scenario-summary { padding: 1px 14px 10px; border: 1px solid #e5eaed; border-radius: 7px; background: #fbfcfc; }
     .scenario-hint { margin: -8px 0 16px; color: #71808c; font-size: 12px; }
@@ -149,7 +165,7 @@ def index_html():
     .har-ok { color: #14765b; font-size: 12px; }
     .notice { margin: 15px 0 0; padding: 12px 14px; border-radius: 6px; color: #275844; background: #edf8f2; font-size: 13px; line-height: 1.6; }
     .notice.error { color: #ae3434; background: #fff2f1; }
-    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
 
   </style>
 </head>
@@ -246,8 +262,11 @@ def index_html():
       let sequenceDraft = [];
       let savedSequences = [];
       let responseVariants = new Map();
+      let requestRules = new Map();
+      const requestRuleDrafts = new Map();
       const creatingVariantFor = new Set();
       let responseVariantLoadError = '';
+      let requestRuleLoadError = '';
       const routesPage = document.querySelector('#routes-page');
       const sequencesTab = document.querySelector('#sequences-tab');
       const importPage = document.querySelector('#import-page');
@@ -880,8 +899,13 @@ def index_html():
                   selected: saved.selected === source.id ? remaining[0].id : saved.selected,
                   variants: remaining
                 });
+                const ruleState = requestRules.get(routeId);
+                if (ruleState) requestRules.set(routeId, { ...ruleState, selected: responseVariants.get(routeId).selected });
+                const ruleDraft = requestRuleDrafts.get(routeId);
+                if (ruleDraft && ruleDraft.default_response_id === source.id) ruleDraft.default_response_id = responseVariants.get(routeId).selected;
                 creatingVariantFor.delete(routeId);
                 renderResponseVariantPanel(route, '响应变体已删除');
+                refreshRequestRulePanel(route, '响应变体已删除');
               } catch (error) {
                 status.textContent = '删除失败：' + error.message;
                 status.className = 'variant-status error';
@@ -928,6 +952,7 @@ def index_html():
                 responseVariants.set(routeId, { ...saved, variants: variants.concat(result.variant) });
                 creatingVariantFor.delete(routeId);
                 renderResponseVariantPanel(route, '变体已创建，可从上方选择并设为当前响应');
+                refreshRequestRulePanel(route, '响应变体已创建');
               } else {
                 const result = await responseVariantApi('/_mockdock/response-variants', {
                   method: 'PATCH',
@@ -939,6 +964,7 @@ def index_html():
                   variants: variants.map(item => item.id === source.id ? result.variant : item)
                 });
                 renderResponseVariantPanel(route, '响应变体已保存');
+                refreshRequestRulePanel(route, '响应变体已保存');
               }
             } catch (error) {
               status.textContent = '保存失败：' + error.message;
@@ -956,6 +982,7 @@ def index_html():
               responseVariantLoadError = '';
               if (routes[active] === route) {
                 panel.replaceWith(renderResponseVariantPanel(route, '响应变体配置已加载'));
+                refreshRequestRulePanel(route, '响应变体配置已加载');
               }
             }).catch(error => {
               responseVariantLoadError = error.message;
@@ -978,14 +1005,295 @@ def index_html():
               body: JSON.stringify({ route_id: routeId, variant_id: selection.value })
             });
             responseVariants.set(routeId, { ...saved, selected: selection.value });
+            const ruleState = requestRules.get(routeId);
+            if (ruleState) requestRules.set(routeId, { ...ruleState, selected: selection.value });
+            const ruleDraft = requestRuleDrafts.get(routeId);
+            if (ruleDraft) ruleDraft.default_response_id = selection.value;
             creatingVariantFor.delete(routeId);
             renderResponseVariantPanel(route, '当前响应已保存并生效');
+            refreshRequestRulePanel(route, '当前响应已保存并生效');
           } catch (error) {
             selection.disabled = false;
             status.textContent = '切换失败：' + error.message;
             status.className = 'variant-status error';
           }
         });
+        return panel;
+      }
+
+      async function requestResponseRuleApi(options) {
+        const response = await fetch('/_mockdock/request-response-rules', options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function refreshRequestRulePanel(route, notice = '') {
+        const current = document.querySelector('#request-response-rules');
+        if (current && routes[active] === route) {
+          current.replaceWith(renderRequestResponseRulesPanel(route, notice));
+        }
+      }
+
+      function renderRequestResponseRulesPanel(route, notice = '', failed = false) {
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const saved = requestRules.get(routeId);
+        const variantState = responseVariants.get(routeId) || saved || {};
+        const variants = variantState.variants || [];
+        const panel = el('section', undefined, 'variant-panel');
+        panel.id = 'request-response-rules';
+        panel.append(el('h2', '请求响应规则', 'section-title'));
+        panel.append(el('p', '按顺序检查查询参数、请求头和 JSON 字段；一条规则中的条件必须全部满足。规则选择已有响应变体，未命中时使用默认响应。', 'scenario-description'));
+
+        const defaultField = el('select');
+        defaultField.setAttribute('aria-label', '默认响应');
+        variants.forEach(variant => {
+          const option = el('option', variant.name + ' · HTTP ' + variant.status);
+          option.value = variant.id;
+          option.selected = variant.id === (saved && saved.selected || variantState.selected);
+          defaultField.append(option);
+        });
+        if (!defaultField.value && variants.length) defaultField.value = variants[0].id;
+        defaultField.disabled = !saved || variants.length === 0;
+        panel.append(field('默认响应', defaultField, '未命中任何已启用规则时返回'));
+
+        const status = el('p', notice || (saved ? '' : '无法读取请求响应规则：' + (requestRuleLoadError || '请重试加载。')), 'rule-status' + (failed || !saved ? ' error' : ''));
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        panel.append(status);
+
+        if (!saved) {
+          const reload = el('button', '重新加载规则', 'secondary');
+          reload.type = 'button';
+          reload.addEventListener('click', async () => {
+            reload.disabled = true;
+            try {
+              const result = await requestResponseRuleApi();
+              requestRules = new Map((result.routes || []).map(item => [item.id, item]));
+              requestRuleLoadError = '';
+              refreshRequestRulePanel(route, '规则配置已加载');
+            } catch (error) {
+              status.textContent = '读取失败：' + error.message;
+              status.className = 'rule-status error';
+              reload.disabled = false;
+            }
+          });
+          panel.append(reload);
+          return panel;
+        }
+
+        let editing = requestRuleDrafts.get(routeId);
+        if (!editing) {
+          editing = {
+            rules: JSON.parse(JSON.stringify(saved.rules || [])),
+            default_response_id: saved.selected || variantState.selected || (variants[0] && variants[0].id) || ''
+          };
+          requestRuleDrafts.set(routeId, editing);
+        }
+        const draft = editing.rules;
+        let defaultResponseId = editing.default_response_id;
+        defaultField.value = defaultResponseId;
+        defaultField.addEventListener('change', () => {
+          defaultResponseId = defaultField.value;
+          editing.default_response_id = defaultResponseId;
+        });
+
+        const ruleList = el('div', undefined, 'rule-list');
+        const conditionSources = [
+          ['query', '查询参数'],
+          ['header', '请求头'],
+          ['json', 'JSON 字段']
+        ];
+        const renderRules = () => {
+          ruleList.replaceChildren();
+          if (!draft.length) ruleList.append(el('p', '尚未添加规则，将始终使用默认响应。', 'hint'));
+          draft.forEach((rule, ruleIndex) => {
+            const card = el('section', undefined, 'rule-card');
+            const head = el('div', undefined, 'rule-head');
+            const name = el('input');
+            name.type = 'text';
+            name.maxLength = 100;
+            name.value = rule.name || '';
+            name.setAttribute('aria-label', '规则名称');
+            name.addEventListener('input', () => { rule.name = name.value; });
+            const enabledLabel = el('label', undefined, 'rule-enabled');
+            const enabled = document.createElement('input');
+            enabled.type = 'checkbox';
+            enabled.checked = rule.enabled !== false;
+            enabled.addEventListener('change', () => { rule.enabled = enabled.checked; });
+            enabledLabel.append(enabled, el('span', '启用'));
+            head.append(name, enabledLabel);
+            const responseChoice = el('select');
+            responseChoice.setAttribute('aria-label', '规则返回的响应变体');
+            variants.forEach(variant => {
+              const option = el('option', variant.name + ' · HTTP ' + variant.status);
+              option.value = variant.id;
+              option.selected = variant.id === rule.response_variant_id;
+              responseChoice.append(option);
+            });
+            responseChoice.value = rule.response_variant_id || (variants[0] && variants[0].id) || '';
+            responseChoice.disabled = variants.length === 0;
+            responseChoice.addEventListener('change', () => { rule.response_variant_id = responseChoice.value; });
+            const controls = el('div', undefined, 'rule-controls');
+            const up = el('button', '上移', 'secondary');
+            up.type = 'button';
+            up.disabled = ruleIndex === 0;
+            up.addEventListener('click', () => {
+              [draft[ruleIndex - 1], draft[ruleIndex]] = [draft[ruleIndex], draft[ruleIndex - 1]];
+              refreshRequestRulePanel(route, '顺序已调整，记得保存');
+            });
+            const down = el('button', '下移', 'secondary');
+            down.type = 'button';
+            down.disabled = ruleIndex === draft.length - 1;
+            down.addEventListener('click', () => {
+              [draft[ruleIndex], draft[ruleIndex + 1]] = [draft[ruleIndex + 1], draft[ruleIndex]];
+              refreshRequestRulePanel(route, '顺序已调整，记得保存');
+            });
+            const remove = el('button', '删除规则', 'secondary');
+            remove.type = 'button';
+            remove.addEventListener('click', () => {
+              draft.splice(ruleIndex, 1);
+              refreshRequestRulePanel(route, '规则已删除，记得保存');
+            });
+            controls.append(responseChoice, up, down, remove);
+            card.append(head, controls);
+
+            const conditions = el('div', undefined, 'rule-conditions');
+            (rule.conditions || []).forEach((condition, conditionIndex) => {
+              const row = el('div', undefined, 'rule-condition');
+              const sourceChoice = el('select');
+              sourceChoice.setAttribute('aria-label', '条件来源');
+              conditionSources.forEach(([value, label]) => {
+                const option = el('option', label);
+                option.value = value;
+                option.selected = condition.source === value;
+                sourceChoice.append(option);
+              });
+              sourceChoice.addEventListener('change', () => {
+                condition.source = sourceChoice.value;
+                key.placeholder = condition.source === 'json' ? '例如 account.state' : '条件名称';
+                expected.placeholder = condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值';
+                if (condition.op === 'equals') {
+                  if (condition.source === 'json') {
+                    try { condition.value = JSON.parse(expected.value); }
+                    catch (_) { condition.value = expected.value; }
+                  } else {
+                    condition.value = expected.value;
+                  }
+                }
+              });
+              const key = el('input');
+              key.type = 'text';
+              key.maxLength = 200;
+              key.placeholder = condition.source === 'json' ? '例如 account.state' : '条件名称';
+              key.value = condition.key || '';
+              key.setAttribute('aria-label', '条件名称或 JSON 路径');
+              key.addEventListener('input', () => { condition.key = key.value; });
+              const operation = el('select');
+              operation.setAttribute('aria-label', '条件操作');
+              [['equals', '等于'], ['missing', '不存在']].forEach(([value, label]) => {
+                const option = el('option', label);
+                option.value = value;
+                option.selected = condition.op === value;
+                operation.append(option);
+              });
+              const expected = el('input');
+              expected.type = 'text';
+              expected.placeholder = condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值';
+              expected.value = condition.value === undefined ? '' : (typeof condition.value === 'string' ? condition.value : JSON.stringify(condition.value));
+              expected.disabled = condition.op === 'missing';
+              expected.setAttribute('aria-label', '条件比较值');
+              expected.addEventListener('input', () => {
+                if (condition.source !== 'json') condition.value = expected.value;
+                else {
+                  try { condition.value = JSON.parse(expected.value); }
+                  catch (_) { condition.value = expected.value; }
+                }
+              });
+              operation.addEventListener('change', () => {
+                condition.op = operation.value;
+                expected.disabled = operation.value === 'missing';
+              });
+              const removeCondition = el('button', '删除');
+              removeCondition.type = 'button';
+              removeCondition.setAttribute('aria-label', '删除此条件');
+              removeCondition.addEventListener('click', () => {
+                rule.conditions.splice(conditionIndex, 1);
+                refreshRequestRulePanel(route, '条件已删除，记得保存');
+              });
+              row.append(sourceChoice, key, operation, expected, removeCondition);
+              conditions.append(row);
+            });
+            const addCondition = el('button', '添加条件', 'secondary');
+            addCondition.type = 'button';
+            addCondition.addEventListener('click', () => {
+              if (!Array.isArray(rule.conditions)) rule.conditions = [];
+              rule.conditions.push({ source: 'query', key: '', op: 'equals', value: '' });
+              refreshRequestRulePanel(route, '条件已添加，填写条件后保存');
+            });
+            card.append(conditions, addCondition);
+            ruleList.append(card);
+          });
+        };
+        renderRules();
+        panel.append(ruleList);
+
+        const actions = el('div', undefined, 'rule-actions');
+        const addRule = el('button', '新增规则', 'secondary');
+        addRule.type = 'button';
+        addRule.addEventListener('click', () => {
+          let id = 'rule_' + Date.now().toString(36);
+          while (draft.some(rule => rule.id === id)) id += 'x';
+          draft.push({
+            id,
+            name: '规则 ' + (draft.length + 1),
+            enabled: true,
+            response_variant_id: variants[0] ? variants[0].id : '',
+            conditions: [{ source: 'query', key: '', op: 'equals', value: '' }]
+          });
+          refreshRequestRulePanel(route, '新规则已添加，完成条件后保存');
+        });
+        const saveRules = el('button', '保存规则', 'send');
+        saveRules.type = 'button';
+        saveRules.addEventListener('click', async () => {
+          if (!defaultResponseId) {
+            status.textContent = '请先为此接口添加响应变体';
+            status.className = 'rule-status error';
+            return;
+          }
+          saveRules.disabled = true;
+          status.textContent = '正在保存…';
+          status.className = 'rule-status';
+          try {
+            const result = await requestResponseRuleApi({
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId, rules: draft, default_response_id: defaultResponseId })
+            });
+            const current = requestRules.get(routeId) || {};
+            requestRules.set(routeId, {
+              ...current,
+              rules: result.rules || draft,
+              selected: result.default_response_id || defaultResponseId
+            });
+            requestRuleDrafts.delete(routeId);
+            if (responseVariants.has(routeId)) {
+              responseVariants.set(routeId, { ...responseVariants.get(routeId), selected: defaultResponseId });
+            }
+            refreshRequestRulePanel(route, '规则和默认响应已保存');
+            const variantPanel = document.querySelector('#response-variants');
+            if (variantPanel && routes[active] === route) {
+              variantPanel.replaceWith(renderResponseVariantPanel(route, '默认响应已同步'));
+            }
+          } catch (error) {
+            status.textContent = '保存失败：' + error.message;
+            status.className = 'rule-status error';
+            saveRules.disabled = false;
+          }
+        });
+        actions.append(addRule, saveRules);
+        panel.append(actions);
         return panel;
       }
 
@@ -1064,6 +1372,7 @@ def index_html():
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
         detail.append(title, subtitle);
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
+        detail.append(renderRequestResponseRulesPanel(route, requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : '', Boolean(requestRuleLoadError)));
 
         const scenarioSummary = el('section', undefined, 'scenario-summary');
         scenarioSummary.append(el('h2', '接口响应场景', 'section-title'));
@@ -1270,8 +1579,9 @@ def index_html():
         responseStatus.id = 'response-status';
         const duration = el('span', '', 'hint');
         responseHead.append(responseStatus, duration);
+        const ruleOutcome = el('div', '等待请求结果', 'response-rule-info');
         const responseBody = el('pre', '等待请求');
-        response.append(responseHead, responseBody);
+        response.append(responseHead, ruleOutcome, responseBody);
         detail.append(response);
 
         async function sendRequest() {
@@ -1289,6 +1599,14 @@ def index_html():
             const text = await result.text();
             let display = text;
             try { display = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
+            const decodeHeader = value => {
+              if (!value) return '';
+              try { return decodeURIComponent(value); } catch (_) { return value; }
+            };
+            const matchedRule = decodeHeader(result.headers.get('X-Mockdock-Matched-Rule'));
+            const responseName = decodeHeader(result.headers.get('X-Mockdock-Response-Name'));
+            ruleOutcome.textContent = (matchedRule ? '命中规则：' + matchedRule : '未命中规则') +
+              (responseName ? ' · 返回响应：' + responseName : '');
             responseStatus.textContent = result.status + ' ' + result.statusText;
             responseStatus.className = result.ok ? '' : 'error';
             duration.textContent = Math.round(performance.now() - started) + ' 毫秒';
@@ -1302,6 +1620,7 @@ def index_html():
             status.className = 'error';
           } finally {
             sendButton.disabled = false;
+            sendButton.textContent = '重新发送请求';
             scenarioSelect.disabled = !scenarioNames.length;
             detailScenarioSelect.disabled = !scenarioNames.length;
           }
@@ -1552,6 +1871,14 @@ def index_html():
             responseVariantLoadError = '';
           } catch (error) {
             responseVariantLoadError = error.message;
+          }
+          try {
+            const ruleResult = await requestResponseRuleApi();
+            requestRules = new Map((ruleResult.routes || []).map(route => [route.id, route]));
+            requestRuleDrafts.clear();
+            requestRuleLoadError = '';
+          } catch (error) {
+            requestRuleLoadError = error.message;
           }
           const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
           Object.entries(document.paths || {}).forEach(([path, pathItem]) => {
