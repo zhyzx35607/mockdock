@@ -1,20 +1,24 @@
 # Mockdock
 
-Mockdock 根据 OpenAPI 文档启动本地模拟 API，并提供网页试请求入口。接口可配置多组具名响应场景，让前端开发者无需修改接口文档，就能演练成功、空结果和业务错误等情况。
+Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景、多步流程演练和 Webhook 回调记录。
 
 ## 功能
 
 - 读取 OpenAPI 3.x JSON 或 YAML 文档并提供真实 HTTP 接口。
-- 使用 `x-mockdock-scenarios` 为每个操作配置场景名称、说明、状态码、响应头和响应体。
-- 在网页路由详情和试请求区域切换场景，并向本地模拟服务发送真实请求。
-- 在网页中编排多步接口流程，引用前一步响应字段，并逐步查看请求与响应。
-- 通过中文 CLI 参数设置全局默认场景，也可在单次 HTTP 请求中指定场景。
-- 根据 OpenAPI 参数和请求体定义生成请求示例，支持路径、查询、请求头、Cookie 参数及请求体；可填入示例或复制 `curl` 请求。
+- 使用 `x-mockdock-scenarios` 为每个 OpenAPI 操作配置场景名称、说明、状态码、响应头和响应体。
+- 从 HAR 中选择带完整 JSON 响应体的记录，保存为本地模拟路由并立即生效。
+- 在管理页预览 HAR 接口、选择导入记录，并查看缺失响应体或不支持的记录原因。
+- 按 HTTP 方法、路径和 HAR 记录中的查询参数匹配导入路由。
+- 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
+- 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
+- 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
+- 查看 Webhook 回调事件、请求和响应，并重放失败事件。
+- 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
 - 未配置具名场景的接口继续使用 OpenAPI 响应示例或 Schema 生成默认响应。
 
 ## 安装与启动
 
-需要 Python 3.10 或更高版本。在仓库根目录安装并启动内置示例：
+需要 Python 3.10 或更高版本。在仓库根目录安装依赖，并启动内置示例服务：
 
 ```sh
 python3 -m pip install -e .
@@ -23,15 +27,31 @@ python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8
 
 打开 <http://127.0.0.1:8000/> 查看路由并试请求。示例中的 `GET /users` 配有成功、空结果和业务错误场景，其他接口展示无场景时的 OpenAPI 默认响应行为。
 
-也可以在启动时设置全局默认场景：
+也可以使用英文参数别名或短参数：
 
 ```sh
-python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000 --场景 empty
+python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 ```
 
-全局场景只应用于配置了同名场景的接口；其他接口继续使用各自默认场景或 OpenAPI 响应。中文参数同时支持 `-s`、`-p` 短参数，英文别名为 `--spec`、`--host`、`--port`、`--scenario`。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
+中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
 
-## 配置响应场景
+## 从浏览器 HAR 导入接口
+
+1. 在浏览器开发者工具的「网络」面板中访问要模拟的页面，并触发所需接口。确认目标请求有响应内容。
+2. 在网络请求列表中导出 HAR，并选择包含响应内容的导出选项。Chrome 和 Edge 可在列表上打开菜单并选择「将所有内容另存为 HAR（已清理）」；其他浏览器也可使用对应的 HAR 导出功能。
+3. 打开 Mockdock 管理页中的「导入 HAR」，拖入文件或选择 HAR 文件。页面会展示方法、路径、状态码和 JSON 响应预览。没有完整响应体或响应不是 JSON 的记录会标明原因，且不能勾选导入。
+4. 勾选需要回放的接口并生成路由。导入路由会保存到当前 OpenAPI 文件旁的 Mockdock HAR 状态文件，并在当前服务中立即生效。
+5. 将客户端请求的主机和端口改为 Mockdock 地址，然后使用相同的方法、路径和查询参数请求。管理页也会显示导入路由的匹配方式。
+
+例如，若 HAR 中有 `GET /api/catalog?category=books&limit=2`，可向本地 Mockdock 服务请求：
+
+```sh
+curl 'http://127.0.0.1:8000/api/catalog?category=books&limit=2'
+```
+
+项目提供一份不含个人数据的原创示例 [examples/browser-export.har](examples/browser-export.har)，可用它预览导入界面。真实浏览器导出的 HAR 仍应按上述步骤从开发者工具导出。
+
+## 配置 OpenAPI 响应场景
 
 在 OpenAPI 的具体操作上添加 `x-mockdock-scenarios` 扩展。`default` 指定该接口的默认场景；每个场景可设置说明、HTTP 状态码、响应头和 JSON 响应体：
 
@@ -64,13 +84,11 @@ paths:
               message: 用户服务暂时不可用
 ```
 
-完整示例见 [examples/openapi.yaml](examples/openapi.yaml)。场景属于具体的 HTTP 操作，因此同一路径的不同方法可以配置不同场景。未设置具名场景的旧 OpenAPI 接口仍可直接使用。
+完整示例见 [examples/openapi.yaml](examples/openapi.yaml)。场景属于具体的 HTTP 操作，因此同一路径的不同方法可以配置不同场景。未设置具名场景的 OpenAPI 接口仍可使用响应示例或 Schema 生成默认响应。
 
-## 切换场景并发送请求
+## 请求场景接口
 
-网页首页选择路由后，可在接口详情和“试请求”区域选择场景。选择后页面会立即向本地模拟 API 发出真实 HTTP 请求，并展示返回状态码和响应体。
-
-也可以通过查询参数切换单次请求，无需重启服务：
+网页首页选择路由后，可在接口详情和“试请求”区域选择场景。选择后页面会立即向本地模拟 API 发出真实 HTTP 请求，并展示返回状态码和响应体。也可以通过查询参数切换单次请求，无需重启服务：
 
 ```sh
 curl -i 'http://127.0.0.1:8000/users'
@@ -84,7 +102,7 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
 curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 ```
 
-单次请求中的 `X-Mockdock-Scenario` 或 `__scenario` 优先于 CLI 全局场景；同时提供时请求头优先。若请求指定的场景不属于当前接口，会尝试 CLI 全局场景，再回退到接口 `default`；没有场景配置的接口使用 OpenAPI 默认响应。
+单次请求中的 `X-Mockdock-Scenario` 或 `__scenario` 优先于 CLI 全局场景；同时提供时请求头优先。若请求指定的场景不属于当前接口，会尝试 CLI 全局场景，再回退到接口 `default`；没有场景配置的接口使用 OpenAPI 默认响应。全局默认场景可通过 `--场景` 设置，且只应用于配置了同名场景的接口。
 
 ## 编排多步接口流程
 
@@ -146,7 +164,7 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 
 ## 检查与测试
 
-按 CI 流程安装项目、运行场景功能测试和代码编译检查：
+安装项目、运行测试和代码编译检查：
 
 ```sh
 python -m pip install -e .
@@ -154,4 +172,4 @@ python -m unittest discover -s tests -v
 python -m compileall -q mockdock tests
 ```
 
-测试会通过中文 CLI 启动示例服务，检查场景请求、Webhook 回调及多步图书流程的字段传递和响应，同时检查网页入口。
+测试会检查 HAR 解析与导入行为，也会通过中文 CLI 启动示例服务，验证场景请求、Webhook 回调、多步图书流程的字段传递和响应，以及网页入口。

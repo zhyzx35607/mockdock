@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -157,12 +160,100 @@ def _json_bytes(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
 
 
+def _query_mapping(query: Any) -> dict[str, list[str]]:
+    if not isinstance(query, dict):
+        return {}
+    return {
+        str(name): [str(item) for item in (values if isinstance(values, list) else [values])]
+        for name, values in query.items()
+    }
+
+
+def _har_route(entry: dict[str, Any]) -> dict[str, Any]:
+    path = str(entry["path"])
+    body = entry["response_body"]
+    return {
+        "method": str(entry["method"]).upper(),
+        "path": path,
+        "summary": "HAR 导入路由",
+        "request_example": {},
+        "response_example": body,
+        "response_preview": json.dumps(body, ensure_ascii=False, separators=(",", ":")),
+        "status": int(entry["status"]),
+        "pattern": _route_pattern(path),
+        "operation": {},
+        "query_params": _query_mapping(entry.get("query")),
+        "har_imported": True,
+    }
+
+
+def _load_har_routes(store_path: Path | None) -> list[dict[str, Any]]:
+    if store_path is None or not store_path.exists():
+        return []
+    with store_path.open("r", encoding="utf-8") as handle:
+        saved = json.load(handle)
+    entries = saved.get("routes", []) if isinstance(saved, dict) else []
+    if not isinstance(entries, list):
+        raise ValueError(f"HAR 路由保存文件格式错误：{store_path}")
+    return [_har_route(entry) for entry in entries]
+
+
+def _persist_har_routes(store_path: Path | None, entries: list[dict[str, Any]]) -> str:
+    if store_path is None:
+        return "仅保存在当前进程中"
+    # Only the fields needed to replay a response are saved. Request and response
+    # headers are deliberately excluded, including Cookie and authorization data.
+    saved_entries = [
+        {
+            "method": entry["method"],
+            "path": entry["path"],
+            "query": _query_mapping(entry.get("query")),
+            "status": int(entry["status"]),
+            "content_type": entry.get("content_type", "application/json"),
+            "response_body": entry["response_body"],
+        }
+        for entry in entries
+    ]
+    payload = json.dumps({"routes": saved_entries}, ensure_ascii=False, indent=2)
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    handle_fd, temporary_name = tempfile.mkstemp(
+        prefix=store_path.name + ".", suffix=".tmp", dir=store_path.parent
+    )
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        os.replace(temporary_name, store_path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+    return str(store_path)
+
+
 def _handler(
     routes: list[dict[str, Any]],
     document: dict[str, Any],
     global_scenario: str | None = None,
+    har_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences: list[dict[str, Any]] = []
+    openapi_routes = list(routes)
+    saved_har_entries: list[dict[str, Any]] = []
+    har_routes = _load_har_routes(har_store_path)
+    for route in har_routes:
+        saved_har_entries.append(
+            {
+                "method": route["method"],
+                "path": route["path"],
+                "query": route["query_params"],
+                "status": route["status"],
+                "response_body": route["response_example"],
+            }
+        )
+    routes[:] = openapi_routes + har_routes
+    har_lock = threading.Lock()
 
     class MockHandler(BaseHTTPRequestHandler):
         server_version = "Mockdock/0.1.0"
@@ -190,19 +281,34 @@ def _handler(
             if self.command != "HEAD":
                 self.wfile.write(payload)
 
-        def _matching_route(self, method: str, path: str) -> dict[str, Any] | None:
-            matches = [
+        def _matching_route(
+            self,
+            method: str,
+            path: str,
+            query: dict[str, list[str]] | None = None,
+        ) -> dict[str, Any] | None:
+            request_query = query or {}
+            path_matches = [
                 route
                 for route in routes
                 if route["method"] == method and route["pattern"].fullmatch(path)
             ]
+            har_matches = [route for route in path_matches if route.get("har_imported")]
+            matches = (
+                [route for route in har_matches if route.get("query_params", {}) == request_query]
+                if har_matches
+                else path_matches
+            )
             if not matches:
                 return None
             return max(
                 matches,
-                key=lambda route: sum(
-                    not (part.startswith("{") and part.endswith("}"))
-                    for part in route["path"].strip("/").split("/")
+                key=lambda route: (
+                    bool(route.get("har_imported")),
+                    sum(
+                        not (part.startswith("{") and part.endswith("}"))
+                        for part in route["path"].strip("/").split("/")
+                    ),
                 ),
             )
 
@@ -410,7 +516,7 @@ def _handler(
             if path == "/_mockdock/routes" and method == "GET":
                 visible = [
                     {
-                        key: route[key]
+                        key: route.get(key)
                         for key in (
                             "method",
                             "path",
@@ -419,6 +525,22 @@ def _handler(
                             "request_examples",
                             "response_example",
                         )
+                    }
+                    | {
+                        "response_preview": route.get(
+                            "response_preview",
+                            json.dumps(
+                                route["response_example"],
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                            ),
+                        ),
+                        "status": route["status"],
+                        "match_method": route["method"],
+                        "match_path": route["path"],
+                        "match_query": route.get("query_params"),
+                        "query_matching": "精确匹配查询参数" if route.get("har_imported") else "忽略查询参数",
+                        "is_har": bool(route.get("har_imported")),
                     }
                     for route in routes
                 ]
@@ -467,9 +589,96 @@ def _handler(
                     self._send_json({"error": "未找到模拟路由"}, 404)
                 return
 
-            route = self._matching_route(method, path)
+            if path in {"/_mockdock/har/preview", "/_mockdock/har/import"} and method == "POST":
+                size = int(self.headers.get("Content-Length", "0") or 0)
+                body = self.rfile.read(size) if size else b""
+                try:
+                    request = json.loads(body or b"{}")
+                except json.JSONDecodeError:
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(request, dict) or not isinstance(request.get("har"), dict):
+                    self._send_json({"error": "请求中缺少有效 HAR 文档"}, 400)
+                    return
+                try:
+                    from mockdock.har_import.parser import parse_har
+
+                    entries = parse_har(request["har"])
+                except (TypeError, ValueError) as exc:
+                    self._send_json({"error": str(exc)}, 400)
+                    return
+                if path.endswith("/preview"):
+                    self._send_json({"entries": entries})
+                    return
+
+                selected = request.get("selected")
+                if not isinstance(selected, list) or any(
+                    isinstance(index, bool) or not isinstance(index, int) for index in selected
+                ):
+                    self._send_json({"error": "请选择要导入的 JSON 接口"}, 400)
+                    return
+                by_index = {entry["index"]: entry for entry in entries}
+                selected_entries = []
+                for index in dict.fromkeys(selected):
+                    entry = by_index.get(index)
+                    if entry is None or not entry.get("selectable"):
+                        self._send_json({"error": "所选条目缺少完整的 JSON 响应体"}, 400)
+                        return
+                    selected_entries.append(entry)
+                if not selected_entries:
+                    self._send_json({"error": "请至少选择一个可导入的 JSON 接口"}, 400)
+                    return
+
+                with har_lock:
+                    merged = list(saved_har_entries)
+                    for entry in selected_entries:
+                        identity = (
+                            entry["method"].upper(),
+                            entry["path"],
+                            json.dumps(_query_mapping(entry.get("query")), sort_keys=True, ensure_ascii=False),
+                        )
+                        merged = [
+                            current
+                            for current in merged
+                            if (
+                                current["method"].upper(),
+                                current["path"],
+                                json.dumps(_query_mapping(current.get("query")), sort_keys=True, ensure_ascii=False),
+                            ) != identity
+                        ]
+                        merged.append(
+                            {
+                                "method": entry["method"].upper(),
+                                "path": entry["path"],
+                                "query": _query_mapping(entry.get("query")),
+                                "status": int(entry["status"]),
+                                "content_type": entry.get("content_type", "application/json"),
+                                "response_body": entry["response_body"],
+                            }
+                        )
+                    try:
+                        saved_to = _persist_har_routes(har_store_path, merged)
+                    except OSError as exc:
+                        self._send_json({"error": f"无法保存导入路由：{exc}"}, 500)
+                        return
+                    saved_har_entries[:] = merged
+                    routes[:] = openapi_routes + [_har_route(entry) for entry in merged]
+                imported = [
+                    {
+                        "method": entry["method"],
+                        "path": entry["path"],
+                        "query": entry.get("query", {}),
+                        "status": entry["status"],
+                        "response_preview": json.dumps(entry["response_body"], ensure_ascii=False, separators=(",", ":")),
+                    }
+                    for entry in selected_entries
+                ]
+                self._send_json({"routes": imported, "saved_to": saved_to})
+                return
+
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            route = self._matching_route(method, path, query)
             if route:
-                query = parse_qs(parsed.query)
                 selected = self.headers.get("X-Mockdock-Scenario") or next(
                     iter(query.get("__scenario", [])), None
                 )
@@ -490,6 +699,13 @@ def _handler(
                     item for item in routes if item["pattern"].fullmatch(path)
                 ]
                 if matching_path:
+                    query_mismatch = any(
+                        item["method"] == method and item.get("har_imported")
+                        for item in matching_path
+                    )
+                    if query_mismatch:
+                        self._send_json({"error": "未找到匹配查询参数的模拟路由", "path": path}, 404)
+                        return
                     allowed = sorted({item["method"] for item in matching_path})
                     self._send_json({"error": "请求方法不受支持", "allowed": allowed}, 405)
                 else:
@@ -527,11 +743,18 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 0,
     global_scenario: str | None = None,
+    har_store_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server instance for embedding or end-to-end checks."""
     document, routes = _load_routes(Path(spec_path).expanduser())
     return ThreadingHTTPServer(
-        (host, port), _handler(routes, document, global_scenario)
+        (host, port),
+        _handler(
+            routes,
+            document,
+            global_scenario,
+            Path(har_store_path).expanduser() if har_store_path is not None else None,
+        ),
     )
 
 
@@ -540,11 +763,18 @@ def make_server(
     host: str = "127.0.0.1",
     port: int = 8000,
     global_scenario: str | None = None,
+    har_store_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server from a loaded OpenAPI document."""
     routes = _build_routes(document)
     return ThreadingHTTPServer(
-        (host, port), _handler(routes, document, global_scenario)
+        (host, port),
+        _handler(
+            routes,
+            document,
+            global_scenario,
+            Path(har_store_path).expanduser() if har_store_path is not None else None,
+        ),
     )
 
 

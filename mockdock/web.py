@@ -13,10 +13,15 @@ def index_html():
     :root { color-scheme: light; font-family: Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif; color: #202b37; background: #f4f6f8; }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    header { display: flex; align-items: center; gap: 14px; padding: 18px 28px; color: #f8fafc; background: #172a3a; }
+    header { display: flex; align-items: center; gap: 14px; padding: 14px 28px; color: #f8fafc; background: #172a3a; }
     header strong { font-size: 19px; letter-spacing: .02em; }
     header span { color: #bfd0dc; font-size: 13px; }
+    .tabs { display: flex; gap: 6px; margin-left: auto; }
+    .tab { padding: 9px 13px; border: 1px solid transparent; border-radius: 6px; color: #dbe6eb; background: transparent; font: inherit; cursor: pointer; }
+    .tab:hover, .tab.active { border-color: #526675; color: #fff; background: #263c4c; }
     main { display: grid; grid-template-columns: minmax(245px, 310px) minmax(0, 1fr); gap: 20px; max-width: 1440px; margin: 0 auto; padding: 22px; }
+    main.import-page { display: block; }
+    [hidden] { display: none !important; }
     aside, article { background: #fff; border: 1px solid #e2e7eb; border-radius: 10px; box-shadow: 0 3px 12px #10203008; }
     aside { overflow: hidden; align-self: start; }
     .side-title { padding: 16px 18px; border-bottom: 1px solid #edf0f2; font-weight: 650; }
@@ -104,6 +109,37 @@ def index_html():
     .result-label { margin: 0 0 6px; color: #687985; font-size: 12px; font-weight: 650; }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view { padding: 12px; } .sequence-panel { padding: 18px; } .sequence-top { grid-template-columns: 1fr; } .step-fields { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
+
+    .import-card { padding: 24px; }
+    .import-card h1 { margin-bottom: 8px; }
+    .import-intro { margin: 0 0 20px; color: #70808e; font-size: 14px; line-height: 1.7; }
+    .dropzone { display: grid; justify-items: center; gap: 9px; padding: 26px 18px; border: 1px dashed #aebdc6; border-radius: 8px; color: #536570; background: #f8fafb; text-align: center; }
+    .dropzone.dragging { border-color: #167b60; background: #eff8f4; }
+    .dropzone strong { color: #263642; }
+    .file-button { display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border: 1px solid #cfd7dd; border-radius: 6px; color: #263642; background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .file-name { min-height: 18px; color: #71808c; font-size: 12px; }
+    .import-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 18px 0 12px; }
+    .import-controls label { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; }
+    .import-controls input[type=checkbox], .har-row input[type=checkbox] { width: 16px; min-height: 16px; margin: 0; accent-color: #167b60; }
+    button.import-action { min-height: 40px; padding: 0 17px; border: 0; border-radius: 6px; color: #fff; background: #167b60; font-weight: 650; cursor: pointer; }
+    button.import-action:hover { background: #10664f; }
+    button.import-action.secondary { border: 1px solid #cfd7dd; color: #263642; background: #fff; }
+    #har-status { color: #71808c; font-size: 13px; }
+    .har-table-wrap { overflow: auto; border: 1px solid #e1e7eb; border-radius: 7px; }
+    .har-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .har-table th, .har-table td { padding: 11px 10px; border-bottom: 1px solid #edf0f2; text-align: left; vertical-align: top; }
+    .har-table th { color: #536570; background: #f7f9fa; font-weight: 650; white-space: nowrap; }
+    .har-table tr:last-child td { border-bottom: 0; }
+    .har-method { color: #14765b; font: 700 11px/1.6 "IBM Plex Mono", monospace; white-space: nowrap; }
+    .har-path { min-width: 180px; overflow-wrap: anywhere; font: 12px/1.6 "IBM Plex Mono", monospace; }
+    .har-query { min-width: 150px; max-width: 240px; color: #657682; overflow-wrap: anywhere; font: 11px/1.5 "IBM Plex Mono", monospace; }
+    .har-preview { min-width: 220px; max-width: 380px; max-height: 100px; overflow: auto; margin: 0; color: #435561; background: transparent; font: 11px/1.5 "IBM Plex Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .har-reason { color: #ae3434; font-size: 12px; }
+    .har-ok { color: #14765b; font-size: 12px; }
+    .notice { margin: 15px 0 0; padding: 12px 14px; border-radius: 6px; color: #275844; background: #edf8f2; font-size: 13px; line-height: 1.6; }
+    .notice.error { color: #ae3434; background: #fff2f1; }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields { grid-template-columns: 1fr; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
+
   </style>
 </head>
 <body>
@@ -111,8 +147,10 @@ def index_html():
   <nav class="workspace-switch" aria-label="工作区">
     <button id="routes-tab" class="active" type="button">接口试跑</button>
     <button id="sequences-tab" type="button">流程演练</button>
+    <button id="import-tab" type="button">导入 HAR</button>
   </nav>
-  <main>
+  <main id="routes-page">
+
     <aside><div class="side-title">接口列表</div><nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav></aside>
     <article id="detail">
       <div class="empty">请选择一个接口</div>
@@ -152,6 +190,32 @@ def index_html():
       <section id="sequence-results" class="sequence-results" aria-live="polite"></section>
     </div>
   </section>
+  <main id="import-page" class="import-page" hidden>
+    <section class="import-card" aria-labelledby="import-title">
+      <h1 id="import-title">从 HAR 生成本地接口</h1>
+      <p class="import-intro">拖入浏览器导出的 HAR 文件，预览其中的 HTTP JSON 响应，再选择要保存并立即回放的接口。Cookie、Authorization 和 Set-Cookie 不会导入。</p>
+      <div class="dropzone" id="har-dropzone">
+        <strong>将 HAR 文件拖到这里</strong>
+        <span>也可以从电脑选择 .har 或 .json 文件</span>
+        <label class="file-button" for="har-file">选择 HAR 文件</label>
+        <input id="har-file" type="file" accept=".har,.json,application/json" hidden>
+        <span class="file-name" id="har-file-name">尚未选择文件</span>
+      </div>
+      <div class="import-controls">
+        <button class="import-action secondary" id="har-preview-button" type="button" disabled>读取并预览</button>
+        <label><input id="har-select-all" type="checkbox" disabled> 全选可导入接口</label>
+        <button class="import-action" id="har-save-button" type="button" disabled>生成并保存路由</button>
+        <span id="har-status" role="status" aria-live="polite">选择 HAR 文件后即可预览。</span>
+      </div>
+      <div class="har-table-wrap">
+        <table class="har-table">
+          <thead><tr><th>导入</th><th>方法</th><th>路径</th><th>匹配查询参数</th><th>状态</th><th>响应预览</th><th>结果</th></tr></thead>
+          <tbody id="har-entries"><tr><td class="empty" colspan="7">读取 HAR 后显示接口记录。</td></tr></tbody>
+        </table>
+      </div>
+      <div id="har-result" aria-live="polite"></div>
+    </section>
+  </main>
   <script>
     (() => {
       const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
@@ -170,6 +234,24 @@ def index_html():
       let webhookEvents = [];
       let sequenceDraft = [];
       let savedSequences = [];
+      const routesPage = document.querySelector('#routes-page');
+      const sequencesTab = document.querySelector('#sequences-tab');
+      const importPage = document.querySelector('#import-page');
+      const routesTab = document.querySelector('#routes-tab');
+      const importTab = document.querySelector('#import-tab');
+      const harFile = document.querySelector('#har-file');
+      const harDropzone = document.querySelector('#har-dropzone');
+      const harFileName = document.querySelector('#har-file-name');
+      const harPreviewButton = document.querySelector('#har-preview-button');
+      const harSelectAll = document.querySelector('#har-select-all');
+      const harSaveButton = document.querySelector('#har-save-button');
+      const harStatus = document.querySelector('#har-status');
+      const harEntries = document.querySelector('#har-entries');
+      const harResult = document.querySelector('#har-result');
+      let harText = '';
+      let harDocument = null;
+      let harPreviewRows = [];
+      let chosenHarFile = null;
 
       function el(tag, text, className) {
         const node = document.createElement(tag);
@@ -177,6 +259,207 @@ def index_html():
         if (className) node.className = className;
         return node;
       }
+
+      function showPage(page) {
+        routesPage.hidden = page !== 'routes';
+        sequenceView.hidden = page !== 'sequences';
+        importPage.hidden = page !== 'import';
+        routesTab.classList.toggle('active', page === 'routes');
+        sequencesTab.classList.toggle('active', page === 'sequences');
+        importTab.classList.toggle('active', page === 'import');
+      }
+
+      routesTab.addEventListener('click', () => showPage('routes'));
+      sequencesTab.addEventListener('click', async () => {
+        showPage('sequences');
+        sequenceStatus.textContent = '';
+        sequenceStatus.className = 'hint';
+        try {
+          await loadSavedSequences();
+        } catch (error) {
+          sequenceStatus.textContent = '无法读取已保存流程：' + error.message;
+          sequenceStatus.className = 'error';
+        }
+      });
+      importTab.addEventListener('click', () => showPage('import'));
+
+      function updateImportControls() {
+        const selected = harEntries.querySelectorAll('input[type="checkbox"]:checked').length;
+        harSaveButton.disabled = !harDocument || selected === 0;
+        harSelectAll.disabled = !harDocument || !harPreviewRows.some(entry => entry.selectable);
+      }
+
+      function queryText(query) {
+        if (!query || !Object.keys(query).length) return '无';
+        return Object.entries(query).map(([key, values]) => {
+          const list = Array.isArray(values) ? values : [values];
+          return key + '=' + list.join(',');
+        }).join('&');
+      }
+
+      function renderHarRows(entries) {
+        harEntries.replaceChildren();
+        if (!entries.length) {
+          harEntries.append(el('tr', undefined));
+          harEntries.firstChild.append(el('td', 'HAR 中没有可识别的 HTTP 请求。', 'empty'));
+          harEntries.firstChild.firstChild.colSpan = 7;
+          harSelectAll.checked = false;
+          updateImportControls();
+          return;
+        }
+        entries.forEach(entry => {
+          const row = el('tr', undefined, 'har-row');
+          const selectionCell = el('td');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.dataset.index = String(entry.index);
+          checkbox.disabled = !entry.selectable;
+          checkbox.checked = Boolean(entry.selectable);
+          checkbox.setAttribute('aria-label', '选择 ' + entry.method + ' ' + entry.path);
+          checkbox.addEventListener('change', () => {
+            const eligible = harEntries.querySelectorAll('input[type="checkbox"]:not(:disabled)');
+            const checked = harEntries.querySelectorAll('input[type="checkbox"]:not(:disabled):checked');
+            harSelectAll.checked = eligible.length > 0 && checked.length === eligible.length;
+            updateImportControls();
+          });
+          selectionCell.append(checkbox);
+          row.append(selectionCell);
+          row.append(el('td', entry.method || '—', 'har-method'));
+          row.append(el('td', entry.path || '—', 'har-path'));
+          row.append(el('td', queryText(entry.query), 'har-query'));
+          row.append(el('td', entry.status == null ? '—' : String(entry.status)));
+          row.append(el('td', undefined));
+          const preview = el('pre', entry.response_preview || '无响应体', 'har-preview');
+          row.lastChild.append(preview);
+          row.append(el('td', entry.selectable ? '可导入 JSON' : (entry.reason || '不可导入'), entry.selectable ? 'har-ok' : 'har-reason'));
+          harEntries.append(row);
+        });
+        harSelectAll.checked = entries.some(entry => entry.selectable) && entries.filter(entry => entry.selectable).every(entry => {
+          const checkbox = harEntries.querySelector('input[data-index="' + entry.index + '"]');
+          return checkbox && checkbox.checked;
+        });
+        updateImportControls();
+      }
+
+      async function selectHarFile(file) {
+        chosenHarFile = file;
+        harDocument = null;
+        harPreviewRows = [];
+        harResult.replaceChildren();
+        harText = '';
+        harFileName.textContent = file ? file.name : '尚未选择文件';
+        harPreviewButton.disabled = true;
+        harSelectAll.checked = false;
+        harSelectAll.disabled = true;
+        harSaveButton.disabled = true;
+        harEntries.replaceChildren();
+        harEntries.append(el('tr', undefined));
+        harEntries.firstChild.append(el('td', file ? '点击“读取并预览”分析 HAR 记录。' : '读取 HAR 后显示接口记录。', 'empty'));
+        harEntries.firstChild.firstChild.colSpan = 7;
+        harStatus.textContent = file ? '正在读取 HAR 文件…' : '选择 HAR 文件后即可预览。';
+        harStatus.className = '';
+        if (file) {
+          try {
+            const contents = await file.text();
+            if (chosenHarFile !== file) return;
+            harText = contents;
+            harPreviewButton.disabled = false;
+            harStatus.textContent = '文件已就绪。';
+          } catch (error) {
+            if (chosenHarFile !== file) return;
+            harStatus.textContent = '无法读取 HAR 文件：' + error.message;
+            harStatus.className = 'error';
+          }
+        }
+      }
+
+      harFile.addEventListener('change', () => selectHarFile(harFile.files[0]));
+      harDropzone.addEventListener('dragover', event => {
+        event.preventDefault();
+        harDropzone.classList.add('dragging');
+      });
+      harDropzone.addEventListener('dragleave', event => {
+        if (!harDropzone.contains(event.relatedTarget)) harDropzone.classList.remove('dragging');
+      });
+      harDropzone.addEventListener('drop', event => {
+        event.preventDefault();
+        harDropzone.classList.remove('dragging');
+        const file = Array.from(event.dataTransfer.files).find(item => /\.har$|\.json$/i.test(item.name) || item.type === 'application/json');
+        if (file) {
+          harFile.files = event.dataTransfer.files;
+          selectHarFile(file);
+        } else {
+          harStatus.textContent = '请选择 .har 或 JSON 文件。';
+          harStatus.className = 'error';
+        }
+      });
+
+      harPreviewButton.addEventListener('click', async () => {
+        harPreviewButton.disabled = true;
+        harStatus.textContent = '正在读取 HAR…';
+        harStatus.className = '';
+        try {
+          harDocument = JSON.parse(harText);
+          const response = await fetch('/_mockdock/har/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ har: harDocument })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          harPreviewRows = result.entries || [];
+          renderHarRows(harPreviewRows);
+          const eligible = harPreviewRows.filter(entry => entry.selectable).length;
+          const missing = harPreviewRows.filter(entry => !entry.has_response_body).length;
+          harStatus.textContent = '已读取 ' + harPreviewRows.length + ' 条记录，可导入 ' + eligible + ' 条 JSON 接口，其中 ' + missing + ' 条缺少响应体。';
+        } catch (error) {
+          harDocument = null;
+          harPreviewRows = [];
+          renderHarRows([]);
+          harStatus.textContent = error instanceof SyntaxError ? 'HAR 文件不是有效的 JSON。' : '读取失败：' + error.message;
+          harStatus.className = 'error';
+        } finally {
+          harPreviewButton.disabled = !harText;
+        }
+      });
+
+      harSelectAll.addEventListener('change', () => {
+        harEntries.querySelectorAll('input[type="checkbox"]:not(:disabled)').forEach(checkbox => {
+          checkbox.checked = harSelectAll.checked;
+        });
+        updateImportControls();
+      });
+
+      harSaveButton.addEventListener('click', async () => {
+        const selected = Array.from(harEntries.querySelectorAll('input[type="checkbox"]:checked')).map(checkbox => Number(checkbox.dataset.index));
+        if (!selected.length || !harDocument) return;
+        harSaveButton.disabled = true;
+        harStatus.textContent = '正在生成并保存路由…';
+        harStatus.className = '';
+        harResult.replaceChildren();
+        try {
+          const response = await fetch('/_mockdock/har/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ har: harDocument, selected })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          const saved = result.saved_to ? ' 已保存到 ' + result.saved_to + '。' : '';
+          const notice = el('p', '已生成 ' + (result.routes || []).length + ' 条路由，并已在当前模拟服务启用。重启 Mockdock 后会自动加载。' + saved, 'notice');
+          harResult.replaceChildren(notice);
+          harStatus.textContent = '路由已保存并开始回放。';
+          try {
+            await refreshHarRoutes();
+          } catch (error) {
+            harStatus.textContent = '路由已保存并开始回放，但接口列表刷新失败：' + error.message;
+          }
+        } catch (error) {
+          harStatus.textContent = '保存失败：' + error.message;
+          harStatus.className = 'error';
+          harSaveButton.disabled = false;
+        }
+      });
 
       function field(labelText, input, hint) {
         const wrap = el('div', undefined, 'field');
@@ -431,8 +714,98 @@ def index_html():
           const button = el('button', undefined, 'route' + (active === index ? ' active' : ''));
           button.type = 'button';
           button.append(el('span', route.method.toUpperCase(), 'method'), el('span', route.path, 'route-path'));
+          if (route.isHar) button.title = 'HAR 导入 · ' + route.matching;
           button.addEventListener('click', () => showRoute(index));
           routeList.append(button);
+        });
+      }
+
+      function importedRoute(route) {
+        return {
+          method: route.method.toLowerCase(),
+          path: route.path,
+          summary: 'HAR 导入接口 · ' + route.status,
+          status: route.status,
+          responsePreview: route.response_preview,
+          matchQuery: route.match_query || {},
+          matching: route.query_matching || '精确匹配查询参数',
+          isHar: true
+        };
+      }
+
+      async function refreshHarRoutes() {
+        const response = await fetch('/_mockdock/routes');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const result = await response.json();
+        routes = routes.filter(route => !route.isHar).concat((result.routes || []).filter(route => route.is_har).map(importedRoute));
+        active = -1;
+        renderRoutes();
+        const lastImported = routes.map((route, index) => route.isHar ? index : -1).filter(index => index >= 0).pop();
+        if (lastImported !== undefined) {
+          showPage('routes');
+          showRoute(lastImported);
+        }
+      }
+
+      function showImportedRoute(route) {
+        detail.replaceChildren();
+        const title = el('h1', route.summary);
+        const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path, 'subtitle');
+        const matching = el('p', '匹配方式：方法、路径和查询参数精确匹配。', 'label');
+        const queryPreview = el('pre', queryText(route.matchQuery));
+        queryPreview.className = 'har-preview';
+        const matchDetails = el('div', undefined, 'field');
+        matchDetails.append(matching, queryPreview);
+        detail.append(title, subtitle, matchDetails);
+
+        const sendButton = el('button', '按记录参数发送', 'send');
+        sendButton.type = 'button';
+        const status = el('span', '请求尚未发送', 'status');
+        const actions = el('div', undefined, 'actions');
+        actions.append(sendButton, status);
+        detail.append(actions);
+
+        const response = el('section', undefined, 'response');
+        const responseHead = el('div', undefined, 'response-head');
+        const responseStatus = el('span', '响应结果', '');
+        responseStatus.id = 'response-status';
+        const duration = el('span', '', 'hint');
+        responseHead.append(responseStatus, duration);
+        const responseBody = el('pre', '等待请求');
+        response.append(responseHead, responseBody);
+        detail.append(response);
+
+        sendButton.addEventListener('click', async () => {
+          const query = new URLSearchParams();
+          Object.entries(route.matchQuery).forEach(([name, values]) => {
+            (Array.isArray(values) ? values : [values]).forEach(value => query.append(name, value));
+          });
+          const url = route.path + (query.size ? '?' + query.toString() : '');
+          sendButton.disabled = true;
+          status.textContent = '正在发送…';
+          status.className = '';
+          responseStatus.textContent = '请求中';
+          responseBody.textContent = '';
+          const started = performance.now();
+          try {
+            const result = await fetch(url, { method: route.method.toUpperCase() });
+            const text = await result.text();
+            let display = text;
+            try { display = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
+            responseStatus.textContent = result.status + ' ' + result.statusText;
+            responseStatus.className = result.ok ? '' : 'error';
+            duration.textContent = Math.round(performance.now() - started) + ' 毫秒';
+            responseBody.textContent = display || '(空响应)';
+            status.textContent = '已完成';
+          } catch (error) {
+            responseStatus.textContent = '请求失败';
+            responseStatus.className = 'error';
+            responseBody.textContent = error.message;
+            status.textContent = '无法连接到本地模拟服务';
+            status.className = 'error';
+          } finally {
+            sendButton.disabled = false;
+          }
         });
       }
 
@@ -440,6 +813,10 @@ def index_html():
         active = index;
         const route = routes[index];
         renderRoutes();
+        if (route.isHar) {
+          showImportedRoute(route);
+          return;
+        }
         detail.replaceChildren();
         const title = el('h1', route.operation.summary || route.path);
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
@@ -837,26 +1214,6 @@ def index_html():
         }
       }
 
-      document.querySelector('#routes-tab').addEventListener('click', event => {
-        document.querySelector('#routes-tab').classList.add('active');
-        document.querySelector('#sequences-tab').classList.remove('active');
-        document.querySelector('main').hidden = false;
-        sequenceView.hidden = true;
-      });
-      document.querySelector('#sequences-tab').addEventListener('click', async () => {
-        document.querySelector('#sequences-tab').classList.add('active');
-        document.querySelector('#routes-tab').classList.remove('active');
-        document.querySelector('main').hidden = true;
-        sequenceView.hidden = false;
-        sequenceStatus.textContent = '';
-        sequenceStatus.className = 'hint';
-        try {
-          await loadSavedSequences();
-        } catch (error) {
-          sequenceStatus.textContent = '无法读取已保存流程：' + error.message;
-          sequenceStatus.className = 'error';
-        }
-      });
       document.querySelector('#add-step').addEventListener('click', () => {
         const usedIds = new Set(sequenceDraft.map(step => step.id));
         let stepNumber = sequenceDraft.length + 1;
@@ -958,6 +1315,7 @@ def index_html():
             sequenceDraft[0].method = routes[0].method.toUpperCase();
             renderSequenceSteps();
           }
+          routes.push(...(examples.routes || []).filter(route => route.is_har).map(importedRoute));
           renderRoutes();
           if (routes.length) showRoute(0);
         } catch (error) {

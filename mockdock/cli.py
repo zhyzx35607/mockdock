@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from mockdock.openapi import OpenAPILoadError, load_openapi
 
@@ -40,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         document=document,
         global_scenario=args.scenario,
+        har_store_path=Path(args.spec).expanduser().with_suffix(
+            Path(args.spec).expanduser().suffix + ".mockdock-har.json"
+        ),
     )
     address, port = server.server_address[:2]
     print(f"Mockdock 已启动：http://{address}:{port}/")
