@@ -22,24 +22,17 @@ def reserve_port():
         return listener.getsockname()[1]
 
 
-def get_response(url):
-    try:
-        response = urlopen(url, timeout=2)
-    except HTTPError as error:
-        response = error
-    with response:
-        return response.status, response.read()
-
-
-def get_response_with_headers(url, headers):
-    request = Request(url, headers=headers)
+def get_response(url, headers=None):
+    request = Request(url, headers=headers or {})
     try:
         response = urlopen(request, timeout=2)
     except HTTPError as error:
         response = error
     with response:
-        response_headers = {name.lower(): value for name, value in response.headers.items()}
-        return response.status, response.read(), response_headers
+        response_headers = {
+            name.lower(): value for name, value in response.headers.items()
+        }
+        return response.status, response_headers, response.read()
 
 
 class ScenarioSmokeTest(unittest.TestCase):
@@ -133,7 +126,7 @@ class ScenarioSmokeTest(unittest.TestCase):
         scenario_map = self.scenario_map
         request_path = self.request_path
 
-        status, body = get_response(f"{self.base_url}{request_path}")
+        status, _, body = get_response(f"{self.base_url}{request_path}")
         configured_global = scenario_map[self.global_scenario]
         self.assertEqual(status, configured_global["status"])
         self.assertEqual(json.loads(body), configured_global["body"])
@@ -142,7 +135,7 @@ class ScenarioSmokeTest(unittest.TestCase):
 
         for name in self.scenario_names:
             with self.subTest(scenario=name):
-                status, body = get_response(
+                status, _, body = get_response(
                     f"{self.base_url}{request_path}?"
                     f"{urlencode({'__scenario': name})}"
                 )
@@ -153,11 +146,13 @@ class ScenarioSmokeTest(unittest.TestCase):
 
         self.assertNotEqual(responses[0], responses[1])
 
-    def test_request_header_overrides_cli_default_and_query(self):
+    def test_scenario_header_overrides_cli_default_and_query(self):
         selected_name = next(
-            name for name in self.scenario_names if name != self.global_scenario
+            name
+            for name, scenario in self.scenario_map.items()
+            if name != self.global_scenario and scenario.get("headers")
         )
-        status, body, headers = get_response_with_headers(
+        status, headers, body = get_response(
             f"{self.base_url}{self.request_path}?"
             f"{urlencode({'__scenario': self.global_scenario})}",
             {"X-Mockdock-Scenario": selected_name},
@@ -167,14 +162,14 @@ class ScenarioSmokeTest(unittest.TestCase):
         self.assertEqual(status, configured["status"])
         self.assertEqual(json.loads(body), configured["body"])
         for name, value in configured.get("headers", {}).items():
-            self.assertEqual(headers[name.lower()], value)
+            self.assertEqual(headers[name.lower()], str(value))
 
     def test_missing_default_keeps_openapi_response_until_selected(self):
-        status, body = get_response(f"{self.base_url}{self.defaultless_path}")
+        status, _, body = get_response(f"{self.base_url}{self.defaultless_path}")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), self.defaultless_example)
 
-        status, body = get_response(
+        status, _, body = get_response(
             f"{self.base_url}{self.defaultless_path}?"
             f"{urlencode({'__scenario': 'named-only'})}"
         )
@@ -183,20 +178,25 @@ class ScenarioSmokeTest(unittest.TestCase):
         self.assertNotEqual(json.loads(body), self.defaultless_example)
 
     def test_web_entry_exposes_scenario_selection(self):
-        status, body = get_response(self.base_url)
+        status, _, body = get_response(self.base_url)
         page = body.decode("utf-8")
         self.assertEqual(status, 200)
         self.assertIn("<select", page)
-        self.assertIn("场景", page)
+        self.assertIn("接口响应场景", page)
+        self.assertIn("响应场景", page)
         self.assertIn("__scenario", page)
-        self.assertIn("scenarioSelect.addEventListener('change', sendRequest)", page)
-        self.assertIn("aria-label', '响应场景'", page)
+        self.assertRegex(page, r"\bfetch\(")
 
-        status, body = get_response(f"{self.base_url}/__mockdock/openapi")
+        status, _, body = get_response(f"{self.base_url}/__mockdock/openapi")
         self.assertEqual(status, 200)
         web_document = json.loads(body)
         self.assertEqual(
             web_document["x-mockdock-global-scenario"], self.global_scenario
+        )
+        operation = web_document["paths"][self.request_path]["get"]
+        self.assertEqual(
+            list(operation["x-mockdock-scenarios"]["scenarios"]),
+            self.scenario_names,
         )
 
 

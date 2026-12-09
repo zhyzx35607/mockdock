@@ -31,6 +31,9 @@ def index_html():
     .field { display: grid; gap: 7px; margin: 16px 0; }
     label, .label { color: #445563; font-size: 13px; font-weight: 600; }
     .hint { color: #82909a; font-weight: 400; }
+    .section-title { margin: 24px 0 4px; font-size: 15px; font-weight: 650; }
+    .scenario-description { min-height: 20px; margin: -5px 0 16px; color: #70808e; font-size: 13px; }
+    .scenario-summary { padding: 1px 14px 10px; border: 1px solid #e5eaed; border-radius: 7px; background: #fbfcfc; }
     .scenario-hint { margin: -8px 0 16px; color: #71808c; font-size: 12px; }
     input, select, textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid #cfd7dd; border-radius: 6px; color: #263642; background: #fff; font: 13px/1.5 inherit; }
     textarea { min-height: 150px; resize: vertical; font-family: "IBM Plex Mono", monospace; }
@@ -199,6 +202,16 @@ def index_html():
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
         detail.append(title, subtitle);
 
+        const scenarioSummary = el('section', undefined, 'scenario-summary');
+        scenarioSummary.append(el('h2', '接口响应场景', 'section-title'));
+        const detailScenarioSelect = el('select');
+        detailScenarioSelect.setAttribute('aria-label', '接口详情中的响应场景');
+        const detailScenarioHint = el('p', '', 'scenario-description');
+        scenarioSummary.append(field('查看场景', detailScenarioSelect, ''), detailScenarioHint);
+        detail.append(scenarioSummary);
+
+        detail.append(el('h2', '试请求', 'section-title'));
+
         const requestExample = route.request_examples || { parameters: [] };
         const parameters = requestExample.parameters || [];
         const requestParameters = parameters.filter(parameter => ['path', 'query', 'header', 'cookie'].includes(parameter.in));
@@ -281,6 +294,11 @@ def index_html():
           scenarioSelect.append(el('option', '默认响应'));
           scenarioSelect.disabled = true;
         }
+        Array.from(scenarioSelect.options).forEach(option => {
+          detailScenarioSelect.append(option.cloneNode(true));
+        });
+        detailScenarioSelect.value = scenarioSelect.value;
+        detailScenarioSelect.disabled = scenarioSelect.disabled;
         detail.append(field('响应场景', scenarioSelect, scenarioNames.length ? '' : '（此接口未配置具名场景）'));
         const scenarioHint = el('p', '', 'scenario-hint');
         scenarioHint.setAttribute('aria-live', 'polite');
@@ -289,13 +307,22 @@ def index_html():
             ? null
             : scenarios.get(scenarioSelect.value);
           if (!selected) {
-            scenarioHint.textContent = '使用 OpenAPI 文档中的默认响应';
+            const message = hasOpenAPIDefault && scenarioSelect.value === openAPIDefaultName
+              ? '使用 OpenAPI 文档中的默认响应'
+              : '此接口未配置具名场景，将使用 OpenAPI 默认响应';
+            scenarioHint.textContent = message;
+            detailScenarioHint.textContent = message;
             return;
           }
           const status = selected.status || 200;
           scenarioHint.textContent = '本次试请求将返回 HTTP ' + status + (selected.description ? ' · ' + selected.description : '');
+          detailScenarioHint.textContent = 'HTTP ' + status + (selected.description ? ' · ' + selected.description : '') + (configuredDefault === scenarioSelect.value ? ' · 接口默认场景' : '');
         };
         scenarioSelect.addEventListener('change', updateScenarioHint);
+        detailScenarioSelect.addEventListener('change', () => {
+          scenarioSelect.value = detailScenarioSelect.value;
+          scenarioSelect.dispatchEvent(new Event('change'));
+        });
         updateScenarioHint();
         detail.append(scenarioHint);
 
@@ -388,6 +415,7 @@ def index_html():
           const request = currentRequest();
           sendButton.disabled = true;
           scenarioSelect.disabled = true;
+          detailScenarioSelect.disabled = true;
           updateRequestStatus('正在发送…');
           status.className = '';
           responseStatus.textContent = '请求中';
@@ -412,6 +440,7 @@ def index_html():
           } finally {
             sendButton.disabled = false;
             scenarioSelect.disabled = !scenarioNames.length;
+            detailScenarioSelect.disabled = !scenarioNames.length;
           }
         }
 
