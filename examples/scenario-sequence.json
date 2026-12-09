@@ -1,0 +1,27 @@
+{
+  "name": "图书列表到详情",
+  "steps": [
+    {
+      "id": "book_list",
+      "name": "查询图书列表",
+      "method": "GET",
+      "path": "/api/books"
+    },
+    {
+      "id": "book_detail",
+      "name": "查询列表中的第一本图书",
+      "method": "GET",
+      "path": "/api/books/{{steps.book_list.body.0.id}}"
+    },
+    {
+      "id": "copy_book",
+      "name": "提交这本图书的信息",
+      "method": "POST",
+      "path": "/api/books",
+      "body": {
+        "title": "{{steps.book_detail.body.title}}",
+        "author": "{{steps.book_detail.body.author}}"
+      }
+    }
+  ]
+}

@@ -73,11 +73,45 @@ def index_html():
     .event-section pre { max-height: 260px; }
     .empty { padding: 18px; color: #778692; font-size: 13px; }
     .error { color: #ae3434 !important; }
+    .workspace-switch { display: flex; gap: 8px; max-width: 1440px; margin: 18px auto 0; padding: 0 22px; }
+    .workspace-switch button { padding: 9px 14px; border: 1px solid #d5dde2; border-radius: 6px; color: #415260; background: #fff; font: inherit; cursor: pointer; }
+    .workspace-switch button.active { border-color: #167b60; color: #fff; background: #167b60; }
+    .sequence-view { max-width: 1440px; margin: 0 auto; padding: 22px; }
+    .sequence-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .sequence-top { display: grid; grid-template-columns: minmax(180px, 1fr) auto; align-items: end; gap: 16px; }
+    .sequence-top .field { margin: 8px 0 0; }
+    .sequence-top input { max-width: 520px; }
+    .sequence-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sequence-controls button, .step-actions button { min-height: 38px; padding: 0 13px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344957; background: #fff; font: inherit; cursor: pointer; }
+    .sequence-controls button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .sequence-controls button.primary:hover { background: #10664f; }
+    .sequence-controls input[type=file] { display: none; }
+    .sequence-toolbar { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; }
+    .sequence-toolbar select { max-width: 360px; }
+    .sequence-hint { margin: 8px 0 18px; color: #778692; font-size: 13px; line-height: 1.6; }
+    .step-card { margin: 14px 0; padding: 17px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .step-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-weight: 650; }
+    .step-fields { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 0 14px; }
+    .step-fields .wide { grid-column: 1 / -1; }
+    .step-fields textarea { min-height: 90px; }
+    .step-actions { display: flex; gap: 6px; }
+    .step-actions button { min-height: 30px; padding: 0 9px; font-size: 12px; }
+    .sequence-results { margin-top: 20px; }
+    .sequence-result { margin: 12px 0; border: 1px solid #dfe6ea; border-radius: 8px; overflow: hidden; }
+    .sequence-result > summary { padding: 12px 15px; color: #344957; background: #f6f8f9; cursor: pointer; font-weight: 650; }
+    .sequence-result-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+    .sequence-result-content pre { max-height: 280px; min-height: 50px; border-radius: 5px; }
+    .result-label { margin: 0 0 6px; color: #687985; font-size: 12px; font-weight: 650; }
+    @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view { padding: 12px; } .sequence-panel { padding: 18px; } .sequence-top { grid-template-columns: 1fr; } .step-fields { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
   </style>
 </head>
 <body>
   <header><strong>Mockdock</strong><span>本地模拟接口与请求试跑</span></header>
+  <nav class="workspace-switch" aria-label="工作区">
+    <button id="routes-tab" class="active" type="button">接口试跑</button>
+    <button id="sequences-tab" type="button">流程演练</button>
+  </nav>
   <main>
     <aside><div class="side-title">接口列表</div><nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav></aside>
     <article id="detail">
@@ -97,17 +131,45 @@ def index_html():
       </div>
     </section>
   </main>
+  <section id="sequence-view" class="sequence-view" hidden>
+    <div class="sequence-panel">
+      <h1>多步骤接口流程</h1>
+      <p class="subtitle">按顺序发送请求，并在后续步骤中引用前一步的响应字段。</p>
+      <div class="sequence-top">
+        <div class="field"><label for="sequence-name">流程名称</label><input id="sequence-name" type="text" value="新建流程" maxlength="100"></div>
+        <div class="sequence-controls">
+          <button id="add-step" type="button">添加步骤</button>
+          <button id="import-sequence" type="button">导入 JSON 流程</button>
+          <input id="sequence-file" type="file" accept=".json,application/json">
+          <button id="save-sequence" type="button">保存流程</button>
+          <button id="run-sequence" class="primary" type="button">运行流程</button>
+        </div>
+      </div>
+      <div class="sequence-toolbar"><label for="saved-sequences">已保存流程</label><select id="saved-sequences"><option value="">选择已保存流程</option></select></div>
+      <p class="sequence-hint">字段引用语法：<code>{{steps.步骤ID.body.字段路径}}</code>，例如 <code>{{steps.create_user.body.id}}</code>。</p>
+      <div id="sequence-steps"></div>
+      <div id="sequence-status" class="hint" role="status"></div>
+      <section id="sequence-results" class="sequence-results" aria-live="polite"></section>
+    </div>
+  </section>
   <script>
     (() => {
       const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
       const routeList = document.querySelector('#routes');
       const detail = document.querySelector('#detail');
+      const sequenceView = document.querySelector('#sequence-view');
+      const sequenceSteps = document.querySelector('#sequence-steps');
+      const sequenceStatus = document.querySelector('#sequence-status');
+      const sequenceResults = document.querySelector('#sequence-results');
+      const sequenceName = document.querySelector('#sequence-name');
       let routes = [];
       let active = -1;
       let fieldCounter = 0;
       let webhookConfig = { url: '' };
       let selectedEventId = null;
       let webhookEvents = [];
+      let sequenceDraft = [];
+      let savedSequences = [];
 
       function el(tag, text, className) {
         const node = document.createElement(tag);
@@ -629,6 +691,251 @@ def index_html():
         scenarioSelect.addEventListener('change', sendRequest);
       }
 
+      function editorStep(step = {}, number = sequenceDraft.length + 1) {
+        return {
+          id: step.id || 'step_' + number,
+          name: step.name || '',
+          method: (step.method || 'GET').toUpperCase(),
+          path: step.path || (routes[0] && routes[0].path) || '/',
+          headersText: JSON.stringify(step.headers || {}, null, 2),
+          queryText: JSON.stringify(step.query || {}, null, 2),
+          bodyText: step.body === undefined ? '' : JSON.stringify(step.body, null, 2),
+          scenario: step.scenario || ''
+        };
+      }
+
+      function parseEditorSteps() {
+        return sequenceDraft.map((step, index) => {
+          const parseObject = (value, label) => {
+            const parsed = JSON.parse(value || '{}');
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              throw new Error('第 ' + (index + 1) + ' 步的' + label + '必须是 JSON 对象');
+            }
+            return parsed;
+          };
+          return {
+            id: step.id.trim(), name: step.name.trim(), method: step.method,
+            path: step.path.trim(), headers: parseObject(step.headersText, '请求头'),
+            query: parseObject(step.queryText, '查询参数'),
+            body: JSON.parse(step.bodyText.trim() ? step.bodyText : 'null'), scenario: step.scenario.trim()
+          };
+        });
+      }
+
+      function renderSequenceSteps() {
+        sequenceSteps.replaceChildren();
+        if (!sequenceDraft.length) {
+          sequenceSteps.append(el('div', '请添加接口步骤，或导入一个流程 JSON 文件。', 'empty'));
+          return;
+        }
+        sequenceDraft.forEach((step, index) => {
+          const card = el('section', undefined, 'step-card');
+          const title = el('div', undefined, 'step-title');
+          title.append(el('span', '步骤 ' + (index + 1)));
+          const controls = el('div', undefined, 'step-actions');
+          [['上移', -1], ['下移', 1]].forEach(([label, offset]) => {
+            const button = el('button', label);
+            button.type = 'button';
+            button.disabled = index + offset < 0 || index + offset >= sequenceDraft.length;
+            button.addEventListener('click', () => {
+              [sequenceDraft[index], sequenceDraft[index + offset]] = [sequenceDraft[index + offset], sequenceDraft[index]];
+              renderSequenceSteps();
+            });
+            controls.append(button);
+          });
+          const remove = el('button', '删除');
+          remove.type = 'button';
+          remove.addEventListener('click', () => {
+            sequenceDraft.splice(index, 1);
+            renderSequenceSteps();
+          });
+          controls.append(remove);
+          title.append(controls);
+          card.append(title);
+
+          const fields = el('div', undefined, 'step-fields');
+          const addInput = (labelText, property, value, options) => {
+            const input = options && options.select ? el('select') : el('input');
+            if (options && options.select) {
+              options.select.forEach(method => {
+                const option = el('option', method);
+                option.value = method;
+                input.append(option);
+              });
+              input.value = value;
+            } else {
+              input.type = 'text';
+              input.value = value;
+            }
+            input.addEventListener('input', () => { step[property] = input.value; });
+            fields.append(field(labelText, input));
+            return input;
+          };
+          addInput('步骤 ID', 'id', step.id);
+          addInput('步骤名称', 'name', step.name);
+          addInput('请求方法', 'method', step.method, { select: methods.map(method => method.toUpperCase()) });
+          addInput('请求路径', 'path', step.path);
+          addInput('场景名称', 'scenario', step.scenario);
+          [['请求头 JSON', 'headersText'], ['查询参数 JSON', 'queryText'], ['请求体 JSON', 'bodyText']].forEach(([labelText, property]) => {
+            const textarea = el('textarea');
+            textarea.value = step[property];
+            textarea.addEventListener('input', () => { step[property] = textarea.value; });
+            const wrapper = field(labelText, textarea);
+            wrapper.classList.add('wide');
+            fields.append(wrapper);
+          });
+          card.append(fields);
+          sequenceSteps.append(card);
+        });
+      }
+
+      function fillSequence(sequence) {
+        sequenceName.value = sequence.name || '新建流程';
+        sequenceDraft = (sequence.steps || []).map((step, index) => editorStep(step, index + 1));
+        sequenceStatus.textContent = '';
+        sequenceResults.replaceChildren();
+        renderSequenceSteps();
+      }
+
+      function showSequenceResults(result) {
+        sequenceResults.replaceChildren(el('h2', '执行结果'));
+        (result.steps || []).forEach((item, index) => {
+          const response = item.response || {};
+          const title = (item.name || item.id || '步骤 ' + (index + 1)) + ' · ' + (item.error ? '失败' : response.status || '完成');
+          const card = el('details', undefined, 'sequence-result');
+          card.open = Boolean(item.error) || index === 0;
+          card.append(el('summary', (index + 1) + '. ' + title));
+          const content = el('div', undefined, 'sequence-result-content');
+          const requestPanel = el('div');
+          requestPanel.append(el('p', '实际请求', 'result-label'));
+          requestPanel.append(el('pre', JSON.stringify(item.request || {}, null, 2)));
+          const responsePanel = el('div');
+          responsePanel.append(el('p', item.error ? '错误' : '响应', 'result-label'));
+          responsePanel.append(el('pre', JSON.stringify(item.error ? { error: item.error, response } : response, null, 2)));
+          content.append(requestPanel, responsePanel);
+          card.append(content);
+          sequenceResults.append(card);
+        });
+      }
+
+      async function loadSavedSequences(selectedName) {
+        const response = await fetch('/_mockdock/sequences');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        savedSequences = data.sequences || [];
+        const select = document.querySelector('#saved-sequences');
+        select.replaceChildren(el('option', '选择已保存流程'));
+        select.firstChild.value = '';
+        savedSequences.forEach((sequence, index) => {
+          const option = el('option', sequence.name || '流程 ' + (index + 1));
+          option.value = String(index);
+          select.append(option);
+        });
+        if (selectedName) {
+          const selectedIndex = savedSequences.findIndex(sequence => sequence.name === selectedName);
+          if (selectedIndex >= 0) select.value = String(selectedIndex);
+        }
+      }
+
+      document.querySelector('#routes-tab').addEventListener('click', event => {
+        document.querySelector('#routes-tab').classList.add('active');
+        document.querySelector('#sequences-tab').classList.remove('active');
+        document.querySelector('main').hidden = false;
+        sequenceView.hidden = true;
+      });
+      document.querySelector('#sequences-tab').addEventListener('click', async () => {
+        document.querySelector('#sequences-tab').classList.add('active');
+        document.querySelector('#routes-tab').classList.remove('active');
+        document.querySelector('main').hidden = true;
+        sequenceView.hidden = false;
+        sequenceStatus.textContent = '';
+        sequenceStatus.className = 'hint';
+        try {
+          await loadSavedSequences();
+        } catch (error) {
+          sequenceStatus.textContent = '无法读取已保存流程：' + error.message;
+          sequenceStatus.className = 'error';
+        }
+      });
+      document.querySelector('#add-step').addEventListener('click', () => {
+        const usedIds = new Set(sequenceDraft.map(step => step.id));
+        let stepNumber = sequenceDraft.length + 1;
+        while (usedIds.has('step_' + stepNumber)) stepNumber += 1;
+        sequenceDraft.push(editorStep({ id: 'step_' + stepNumber, name: '新步骤' }));
+        renderSequenceSteps();
+      });
+      document.querySelector('#saved-sequences').addEventListener('change', event => {
+        if (!event.target.value) return;
+        const sequence = savedSequences[Number(event.target.value)];
+        if (sequence) fillSequence(sequence);
+      });
+      document.querySelector('#import-sequence').addEventListener('click', () => document.querySelector('#sequence-file').click());
+      document.querySelector('#sequence-file').addEventListener('change', async event => {
+        const file = event.target.files[0];
+        if (!file) return;
+        try {
+          const imported = JSON.parse(await file.text());
+          const sequence = imported.sequence || imported;
+          if (!Array.isArray(sequence.steps)) throw new Error('文件中缺少 steps 数组');
+          fillSequence(sequence);
+          sequenceStatus.textContent = '已导入 ' + file.name;
+          sequenceStatus.className = '';
+        } catch (error) {
+          sequenceStatus.textContent = '导入失败：' + error.message;
+          sequenceStatus.className = 'error';
+        } finally {
+          event.target.value = '';
+        }
+      });
+      document.querySelector('#save-sequence').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const sequence = { name: sequenceName.value.trim(), steps: parseEditorSteps() };
+          if (!sequence.name) throw new Error('请填写流程名称');
+          const response = await fetch('/_mockdock/sequences', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sequence)
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
+          const saved = data.sequence || sequence;
+          fillSequence(saved);
+          await loadSavedSequences(saved.name);
+          sequenceStatus.textContent = '已保存流程';
+          sequenceStatus.className = '';
+        } catch (error) {
+          sequenceStatus.textContent = '保存失败：' + error.message;
+          sequenceStatus.className = 'error';
+        } finally {
+          button.disabled = false;
+        }
+      });
+      document.querySelector('#run-sequence').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        sequenceStatus.textContent = '正在按顺序执行…';
+        sequenceStatus.className = '';
+        sequenceResults.replaceChildren();
+        try {
+          const steps = parseEditorSteps();
+          const response = await fetch('/_mockdock/run-sequence', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ steps })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          showSequenceResults(result);
+          sequenceStatus.textContent = (result.steps || []).some(item => item.error) ? '流程执行中有步骤失败' : '流程执行完成';
+          sequenceStatus.className = (result.steps || []).some(item => item.error) ? 'error' : '';
+        } catch (error) {
+          sequenceStatus.textContent = '流程执行失败：' + error.message;
+          sequenceStatus.className = 'error';
+        } finally {
+          button.disabled = false;
+        }
+      });
+      sequenceDraft.push(editorStep({ id: 'step_1', name: '步骤 1' }));
+      renderSequenceSteps();
+
       async function loadDocument() {
         try {
           const [documentResponse, routesResponse] = await Promise.all([
@@ -646,6 +953,11 @@ def index_html():
               if (operation) routes.push({ document, path, method, operation, request_examples: byRoute.get(method.toUpperCase() + ' ' + path) });
             });
           });
+          if (routes.length && sequenceDraft.length === 1 && sequenceDraft[0].path === '/') {
+            sequenceDraft[0].path = routes[0].path;
+            sequenceDraft[0].method = routes[0].method.toUpperCase();
+            renderSequenceSteps();
+          }
           renderRoutes();
           if (routes.length) showRoute(0);
         } catch (error) {

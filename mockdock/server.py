@@ -7,9 +7,12 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 import yaml
+from mockdock.scenario_sequences import interpolate, validate_sequence
 
 from mockdock.request_examples import generate_request_example
 from mockdock.scenarios import resolve_response
@@ -159,6 +162,8 @@ def _handler(
     document: dict[str, Any],
     global_scenario: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    saved_sequences: list[dict[str, Any]] = []
+
     class MockHandler(BaseHTTPRequestHandler):
         server_version = "Mockdock/0.1.0"
 
@@ -200,6 +205,102 @@ def _handler(
                     for part in route["path"].strip("/").split("/")
                 ),
             )
+
+        def _read_json(self) -> Any:
+            size = int(self.headers.get("Content-Length", "0") or 0)
+            body = self.rfile.read(size) if size else b"{}"
+            return json.loads(body)
+
+        def _sequence_base_url(self) -> str:
+            address, port = self.server.server_address[:2]
+            if address in {"", "0.0.0.0"}:
+                address = "127.0.0.1"
+            elif address == "::":
+                address = "::1"
+            if ":" in address and not address.startswith("["):
+                address = f"[{address}]"
+            return f"http://{address}:{port}"
+
+        def _run_sequence(self, value: Any) -> None:
+            try:
+                sequence = validate_sequence(value)
+            except (TypeError, ValueError) as error:
+                self._send_json({"error": str(error)}, 400)
+                return
+
+            results: dict[str, dict[str, Any]] = {}
+            completed = []
+            base_url = self._sequence_base_url()
+            for configured_step in sequence["steps"]:
+                request_info = None
+                try:
+                    step = interpolate(configured_step, results)
+                    headers = {str(key): str(item) for key, item in step["headers"].items()}
+                    if step["scenario"]:
+                        headers["X-Mockdock-Scenario"] = step["scenario"]
+                    path = step["path"]
+                    if path.startswith(("/_mockdock/", "/__mockdock/")):
+                        raise ValueError("流程步骤不能调用 Mockdock 管理接口")
+                    if step["query"]:
+                        query = urlencode(step["query"], doseq=True)
+                        path += ("&" if "?" in path else "?") + query
+                    body = None
+                    if step["body"] is not None:
+                        body = json.dumps(step["body"], ensure_ascii=False).encode("utf-8")
+                        if not any(name.lower() == "content-type" for name in headers):
+                            headers["Content-Type"] = "application/json"
+                    request_info = {
+                        "method": step["method"],
+                        "path": path,
+                        "headers": headers,
+                        "body": step["body"],
+                    }
+                    request = Request(
+                        base_url + path,
+                        data=body,
+                        headers=headers,
+                        method=step["method"],
+                    )
+                    try:
+                        response = urlopen(request, timeout=10)
+                    except HTTPError as error:
+                        response = error
+                    with response:
+                        response_body = response.read()
+                        try:
+                            decoded_body = json.loads(response_body) if response_body else None
+                        except (UnicodeDecodeError, json.JSONDecodeError):
+                            decoded_body = response_body.decode("utf-8", errors="replace")
+                        response_info = {
+                            "status": response.status,
+                            "headers": dict(response.headers.items()),
+                            "body": decoded_body,
+                        }
+                    results[step["id"]] = response_info
+                    completed.append(
+                        {
+                            "id": step["id"],
+                            "name": step["name"],
+                            "step": {"id": step["id"], "name": step["name"]},
+                            "request": request_info,
+                            "response": response_info,
+                            "status": response_info["status"],
+                        }
+                    )
+                except (TypeError, ValueError, URLError, OSError) as error:
+                    completed.append(
+                        {
+                            "id": configured_step["id"],
+                            "name": configured_step["name"],
+                            "step": {"id": configured_step["id"], "name": configured_step["name"]},
+                            "request": request_info,
+                            "response": None,
+                            "status": None,
+                            "error": str(error),
+                        }
+                    )
+                    break
+            self._send_json({"name": sequence["name"], "steps": completed})
 
         def _response(self, route: dict[str, Any], selected: str | None = None) -> dict[str, Any]:
             extension = route["operation"].get("x-mockdock-scenarios")
@@ -279,6 +380,32 @@ def _handler(
             parsed = urlsplit(self.path)
             path = parsed.path
             if self._webhook_api(path, method):
+                return
+            if path == "/_mockdock/sequences" and method == "GET":
+                self._send_json({"sequences": saved_sequences})
+                return
+            if path == "/_mockdock/sequences" and method == "POST":
+                try:
+                    sequence = validate_sequence(self._read_json())
+                except (json.JSONDecodeError, TypeError, ValueError) as error:
+                    message = str(error) or "请求内容必须是有效 JSON"
+                    self._send_json({"error": message}, 400)
+                    return
+                for index, saved in enumerate(saved_sequences):
+                    if saved["name"] == sequence["name"]:
+                        saved_sequences[index] = sequence
+                        break
+                else:
+                    saved_sequences.append(sequence)
+                self._send_json({"sequence": sequence})
+                return
+            if path == "/_mockdock/run-sequence" and method == "POST":
+                try:
+                    request = self._read_json()
+                except json.JSONDecodeError:
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                self._run_sequence(request)
                 return
             if path == "/_mockdock/routes" and method == "GET":
                 visible = [
