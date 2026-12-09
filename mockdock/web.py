@@ -37,6 +37,17 @@ def index_html():
     label, .label { color: #445563; font-size: 13px; font-weight: 600; }
     .hint { color: #82909a; font-weight: 400; }
     .section-title { margin: 24px 0 4px; font-size: 15px; font-weight: 650; }
+    .variant-panel { margin: 20px 0; padding: 16px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .variant-panel .section-title { margin-top: 0; }
+    .variant-toolbar { display: flex; align-items: center; gap: 10px; }
+    .variant-toolbar select { flex: 1; min-width: 0; }
+    .variant-editor { margin-top: 12px; padding-top: 4px; border-top: 1px solid #e5eaed; }
+    .variant-fields { display: grid; grid-template-columns: 1fr 150px; gap: 0 12px; }
+    .variant-fields .wide { grid-column: 1 / -1; }
+    .variant-fields textarea { min-height: 105px; }
+    .variant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .variant-actions .error, .variant-status.error { color: #ae3434; }
+    .variant-status { color: #71808c; font-size: 12px; }
     .scenario-description { min-height: 20px; margin: -5px 0 16px; color: #70808e; font-size: 13px; }
     .scenario-summary { padding: 1px 14px 10px; border: 1px solid #e5eaed; border-radius: 7px; background: #fbfcfc; }
     .scenario-hint { margin: -8px 0 16px; color: #71808c; font-size: 12px; }
@@ -138,7 +149,7 @@ def index_html():
     .har-ok { color: #14765b; font-size: 12px; }
     .notice { margin: 15px 0 0; padding: 12px 14px; border-radius: 6px; color: #275844; background: #edf8f2; font-size: 13px; line-height: 1.6; }
     .notice.error { color: #ae3434; background: #fff2f1; }
-    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields { grid-template-columns: 1fr; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
 
   </style>
 </head>
@@ -234,6 +245,9 @@ def index_html():
       let webhookEvents = [];
       let sequenceDraft = [];
       let savedSequences = [];
+      let responseVariants = new Map();
+      const creatingVariantFor = new Set();
+      let responseVariantLoadError = '';
       const routesPage = document.querySelector('#routes-page');
       const sequencesTab = document.querySelector('#sequences-tab');
       const importPage = document.querySelector('#import-page');
@@ -747,6 +761,234 @@ def index_html():
         }
       }
 
+      async function responseVariantApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function renderResponseVariantPanel(route, notice = '', failed = false) {
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const saved = responseVariants.get(routeId);
+        const panel = el('section', undefined, 'variant-panel');
+        panel.id = 'response-variants';
+        const title = el('h2', '响应变体', 'section-title');
+        const help = el('p', '选择的变体会保存为此接口的当前响应，并由本地模拟服务返回。', 'scenario-description');
+        const toolbar = el('div', undefined, 'variant-toolbar');
+        const selection = el('select');
+        selection.id = 'response-variant-select';
+        selection.setAttribute('aria-label', '当前响应变体');
+        const variants = saved ? saved.variants : [];
+        const selected = saved && variants.find(item => item.id === saved.selected);
+        variants.forEach(variant => {
+          const option = el('option', variant.name + ' · HTTP ' + variant.status);
+          option.value = variant.id;
+          option.selected = variant.id === saved.selected;
+          selection.append(option);
+        });
+        selection.disabled = !saved || variants.length === 0;
+        const addButton = el('button', saved
+          ? (creatingVariantFor.has(routeId) ? '取消新增' : '新增变体')
+          : '重新加载配置', 'secondary');
+        addButton.id = 'response-variant-create';
+        addButton.type = 'button';
+        toolbar.append(selection, addButton);
+        panel.append(title, help, toolbar);
+
+        const status = el('p', notice || (saved ? '' : '无法读取此接口的响应变体配置：' + (responseVariantLoadError || '请重试加载。')), 'variant-status' + (failed || !saved ? ' error' : ''));
+        status.id = 'response-variant-status';
+        status.setAttribute('role', 'status');
+        panel.append(status);
+
+        const creating = creatingVariantFor.has(routeId);
+        if (saved && (selected || creating)) {
+          let generatedId = 'variant_' + Date.now().toString(36);
+          while (variants.some(item => item.id === generatedId)) generatedId += 'x';
+          const source = creating ? (selected || variants[0]) : selected;
+          const editor = el('div', undefined, 'variant-editor');
+          editor.id = 'response-variant-editor';
+          const fields = el('div', undefined, 'variant-fields');
+          const idInput = el('input');
+          idInput.id = 'response-variant-id';
+          idInput.type = 'text';
+          idInput.value = creating ? generatedId : source.id;
+          idInput.readOnly = !creating;
+          idInput.maxLength = 100;
+          fields.append(field('变体 ID', idInput, creating ? '（创建后不可修改）' : ''));
+
+          const nameInput = el('input');
+          nameInput.id = 'response-variant-name';
+          nameInput.type = 'text';
+          nameInput.maxLength = 100;
+          nameInput.value = creating ? '新建响应' : source.name;
+          fields.append(field('名称', nameInput));
+
+          const descriptionInput = el('input');
+          descriptionInput.id = 'response-variant-description';
+          descriptionInput.type = 'text';
+          descriptionInput.maxLength = 200;
+          descriptionInput.value = creating ? '' : (source.description || '');
+          fields.append(field('说明', descriptionInput));
+
+          const statusInput = el('input');
+          statusInput.id = 'response-variant-status-code';
+          statusInput.type = 'number';
+          statusInput.min = '200';
+          statusInput.max = '599';
+          statusInput.step = '1';
+          statusInput.value = creating ? '200' : String(source.status);
+          fields.append(field('HTTP 状态码', statusInput));
+
+          const headersInput = el('textarea');
+          headersInput.id = 'response-variant-headers';
+          headersInput.value = JSON.stringify(creating ? {} : source.headers, null, 2);
+          fields.append(field('响应头 JSON', headersInput, '（可选）'));
+          fields.lastChild.classList.add('wide');
+
+          const bodyInput = el('textarea');
+          bodyInput.id = 'response-variant-body';
+          bodyInput.value = JSON.stringify(source.body, null, 2);
+          fields.append(field('响应体 JSON', bodyInput));
+          fields.lastChild.classList.add('wide');
+          editor.append(fields);
+
+          const actions = el('div', undefined, 'variant-actions');
+          const saveButton = el('button', creating ? '创建变体' : '保存变体', 'send');
+          saveButton.id = 'response-variant-save';
+          saveButton.type = 'button';
+          actions.append(saveButton);
+          if (!creating) {
+            const deleteButton = el('button', '删除变体', 'secondary');
+            deleteButton.id = 'response-variant-delete';
+            deleteButton.type = 'button';
+            deleteButton.disabled = variants.length <= 1;
+            actions.append(deleteButton);
+            deleteButton.addEventListener('click', async () => {
+              if (!window.confirm('删除响应变体“' + source.name + '”？')) return;
+              deleteButton.disabled = true;
+              try {
+                await responseVariantApi('/_mockdock/response-variants', {
+                  method: 'DELETE',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ route_id: routeId, variant_id: source.id })
+                });
+                const remaining = variants.filter(item => item.id !== source.id);
+                responseVariants.set(routeId, {
+                  ...saved,
+                  selected: saved.selected === source.id ? remaining[0].id : saved.selected,
+                  variants: remaining
+                });
+                creatingVariantFor.delete(routeId);
+                renderResponseVariantPanel(route, '响应变体已删除');
+              } catch (error) {
+                status.textContent = '删除失败：' + error.message;
+                status.className = 'variant-status error';
+                deleteButton.disabled = false;
+              }
+            });
+          }
+          editor.append(actions);
+          panel.append(editor);
+
+          saveButton.addEventListener('click', async () => {
+            let variant;
+            try {
+              const statusCode = Number(statusInput.value);
+              if (!Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) {
+                throw new Error('HTTP 状态码必须是 200 到 599 之间的整数');
+              }
+              const headers = JSON.parse(headersInput.value || '{}');
+              if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+                throw new Error('响应头必须是 JSON 对象');
+              }
+              variant = {
+                id: idInput.value.trim(),
+                name: nameInput.value.trim(),
+                description: descriptionInput.value.trim(),
+                status: statusCode,
+                headers,
+                body: JSON.parse(bodyInput.value || 'null')
+              };
+              if (!variant.id || !variant.name) throw new Error('变体 ID 和名称不能为空');
+            } catch (error) {
+              status.textContent = '无法保存：' + error.message;
+              status.className = 'variant-status error';
+              return;
+            }
+            saveButton.disabled = true;
+            try {
+              if (creating) {
+                const result = await responseVariantApi('/_mockdock/response-variants', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ route_id: routeId, variant })
+                });
+                responseVariants.set(routeId, { ...saved, variants: variants.concat(result.variant) });
+                creatingVariantFor.delete(routeId);
+                renderResponseVariantPanel(route, '变体已创建，可从上方选择并设为当前响应');
+              } else {
+                const result = await responseVariantApi('/_mockdock/response-variants', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ route_id: routeId, variant_id: source.id, variant })
+                });
+                responseVariants.set(routeId, {
+                  ...saved,
+                  variants: variants.map(item => item.id === source.id ? result.variant : item)
+                });
+                renderResponseVariantPanel(route, '响应变体已保存');
+              }
+            } catch (error) {
+              status.textContent = '保存失败：' + error.message;
+              status.className = 'variant-status error';
+              saveButton.disabled = false;
+            }
+          });
+        }
+
+        addButton.addEventListener('click', () => {
+          if (!saved) {
+            addButton.disabled = true;
+            responseVariantApi('/_mockdock/response-variants').then(result => {
+              responseVariants = new Map((result.routes || []).map(item => [item.id, item]));
+              responseVariantLoadError = '';
+              if (routes[active] === route) {
+                panel.replaceWith(renderResponseVariantPanel(route, '响应变体配置已加载'));
+              }
+            }).catch(error => {
+              responseVariantLoadError = error.message;
+              status.textContent = '读取失败：' + error.message;
+              status.className = 'variant-status error';
+              addButton.disabled = false;
+            });
+            return;
+          }
+          if (creatingVariantFor.has(routeId)) creatingVariantFor.delete(routeId);
+          else creatingVariantFor.add(routeId);
+          renderResponseVariantPanel(route);
+        });
+        selection.addEventListener('change', async () => {
+          selection.disabled = true;
+          try {
+            await responseVariantApi('/_mockdock/response-variants/selected', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId, variant_id: selection.value })
+            });
+            responseVariants.set(routeId, { ...saved, selected: selection.value });
+            creatingVariantFor.delete(routeId);
+            renderResponseVariantPanel(route, '当前响应已保存并生效');
+          } catch (error) {
+            selection.disabled = false;
+            status.textContent = '切换失败：' + error.message;
+            status.className = 'variant-status error';
+          }
+        });
+        return panel;
+      }
+
       function showImportedRoute(route) {
         detail.replaceChildren();
         const title = el('h1', route.summary);
@@ -821,6 +1063,7 @@ def index_html():
         const title = el('h1', route.operation.summary || route.path);
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
         detail.append(title, subtitle);
+        detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
 
         const scenarioSummary = el('section', undefined, 'scenario-summary');
         scenarioSummary.append(el('h2', '接口响应场景', 'section-title'));
@@ -1303,6 +1546,13 @@ def index_html():
           if (!routesResponse.ok) throw new Error('HTTP ' + routesResponse.status);
           const document = await documentResponse.json();
           const examples = await routesResponse.json();
+          try {
+            const variantResult = await responseVariantApi('/_mockdock/response-variants');
+            responseVariants = new Map((variantResult.routes || []).map(route => [route.id, route]));
+            responseVariantLoadError = '';
+          } catch (error) {
+            responseVariantLoadError = error.message;
+          }
           const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
           Object.entries(document.paths || {}).forEach(([path, pathItem]) => {
             methods.forEach(method => {
