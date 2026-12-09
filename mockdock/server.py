@@ -13,6 +13,7 @@ import yaml
 
 from mockdock.request_examples import generate_request_example
 from mockdock.scenarios import resolve_response
+from mockdock.webhook import playground
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 
@@ -220,9 +221,65 @@ def _handler(
                 "body": route["response_example"],
             }
 
+        def _request_body(self) -> Any:
+            size = int(self.headers.get("Content-Length", "0") or 0)
+            raw = self.rfile.read(size) if size else b""
+            if not raw:
+                return None
+            try:
+                return json.loads(raw)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                return raw.decode("utf-8", errors="replace")
+
+        def _webhook_api(self, path: str, method: str) -> bool:
+            if path == "/_mockdock/webhook/config":
+                if method == "GET":
+                    self._send_json(playground.config())
+                elif method == "POST":
+                    payload = self._request_body() or {}
+                    if not isinstance(payload, dict):
+                        self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                        return True
+                    try:
+                        self._send_json(playground.configure(payload.get("url", "")))
+                    except ValueError as error:
+                        self._send_json({"error": str(error)}, 400)
+                else:
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+
+            if path == "/_mockdock/webhook/events" and method == "GET":
+                self._send_json({"events": playground.events()})
+                return True
+
+            parts = path.split("/")
+            if len(parts) == 5 and parts[:3] == ["", "_mockdock", "webhook"] and parts[3] == "events":
+                if method == "GET":
+                    event = playground.event(parts[4])
+                    if event is None:
+                        self._send_json({"error": "未找到 Webhook 事件"}, 404)
+                    else:
+                        self._send_json(event)
+                    return True
+
+            if len(parts) == 6 and parts[:4] == ["", "_mockdock", "webhook", "events"] and parts[5] == "replay" and method == "POST":
+                event = playground.replay(parts[4])
+                if event is None:
+                    self._send_json({"error": "未找到 Webhook 事件"}, 404)
+                else:
+                    self._send_json(event)
+                return True
+
+            if path.startswith("/_mockdock/webhook/"):
+                self._send_json({"error": "未找到 Webhook 管理接口"}, 404)
+                return True
+            return False
+
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
+            if self._webhook_api(path, method):
+                return
             if path == "/_mockdock/routes" and method == "GET":
                 visible = [
                     {
@@ -290,6 +347,16 @@ def _handler(
                     iter(query.get("__scenario", [])), None
                 )
                 response = self._response(route, selected)
+                request_body = self._request_body()
+                playground.dispatch(
+                    {
+                        "method": method,
+                        "path": self.path,
+                        "headers": dict(self.headers.items()),
+                        "body": request_body,
+                    },
+                    response,
+                )
                 self._send_json(response["body"], response["status"], response["headers"])
             else:
                 matching_path = [

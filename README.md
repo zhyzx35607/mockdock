@@ -85,6 +85,26 @@ curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 
 单次请求中的 `X-Mockdock-Scenario` 或 `__scenario` 优先于 CLI 全局场景；同时提供时请求头优先。若请求指定的场景不属于当前接口，会尝试 CLI 全局场景，再回退到接口 `default`；没有场景配置的接口使用 OpenAPI 默认响应。
 
+## 配置 Webhook 并查看回调
+
+在网页首页的 Webhook 区域填写接收地址并保存。之后对任一模拟接口发送真实 HTTP 请求，Mockdock 会向该地址发送包含事件编号、触发请求和模拟响应的 JSON 回调。网页会记录发送时间、请求头、请求体和接收端响应；选择事件可查看详情、复制回调请求内容，失败事件可手动重放。
+
+仓库提供无需外部服务的本地接收示例。先在一个终端启动接收端：
+
+```sh
+python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
+```
+
+在 Mockdock 网页中将回调地址设为 `http://127.0.0.1:9000/webhook`，再从网页试请求或直接触发模拟接口，例如：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/api/books \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Webhook 演示"}'
+```
+
+本地接收端会在终端显示收到的事件并返回 `202`。若接收端暂时不可用，失败记录会保留在网页中，启动接收端后即可重放。
+
 ## 检查与测试
 
 按 CI 流程安装项目、运行场景功能测试和代码编译检查：

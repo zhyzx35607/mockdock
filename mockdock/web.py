@@ -49,9 +49,31 @@ def index_html():
     .response-head { display: flex; gap: 14px; align-items: center; padding: 11px 14px; background: #f7f9fa; font-size: 13px; }
     #response-status { font: 700 13px "IBM Plex Mono", monospace; }
     pre { min-height: 70px; max-height: 440px; overflow: auto; margin: 0; padding: 15px; color: #dce9ee; background: #172a3a; font: 12px/1.65 "IBM Plex Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #webhook-panel { grid-column: 1 / -1; padding: 22px; }
+    .webhook-grid { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(280px, 1.2fr); gap: 20px; }
+    .webhook-title { margin: 0 0 5px; font-size: 18px; }
+    .webhook-help { margin: 0 0 15px; color: #70808e; font-size: 13px; }
+    .webhook-config { display: flex; gap: 8px; }
+    .webhook-config input { min-width: 0; }
+    .webhook-config button, .event-actions button { min-height: 38px; padding: 0 13px; border: 1px solid #cfd7dd; border-radius: 6px; color: #263642; background: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .webhook-config button:hover, .event-actions button:hover { background: #f2f6f7; }
+    .event-list { max-height: 250px; overflow: auto; border: 1px solid #e1e7eb; border-radius: 7px; }
+    .event-item { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid #edf0f2; text-align: left; color: inherit; background: #fff; cursor: pointer; }
+    .event-item:last-child { border-bottom: 0; }
+    .event-item:hover, .event-item.active { background: #f0f5f7; }
+    .event-route { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px "IBM Plex Mono", monospace; }
+    .event-time, .event-meta { color: #778692; font-size: 11px; }
+    .event-status { grid-row: span 2; align-self: center; color: #14765b; font-size: 12px; font-weight: 650; }
+    .event-status.failed { color: #ae3434; }
+    .event-detail { margin-top: 12px; border: 1px solid #e1e7eb; border-radius: 7px; overflow: hidden; }
+    .event-actions { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f7f9fa; }
+    .event-actions strong { margin-right: auto; font-size: 13px; }
+    .event-section { border-top: 1px solid #e1e7eb; }
+    .event-section summary { padding: 10px 12px; color: #445563; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .event-section pre { max-height: 260px; }
     .empty { padding: 18px; color: #778692; font-size: 13px; }
     .error { color: #ae3434 !important; }
-    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
   </style>
 </head>
 <body>
@@ -62,6 +84,18 @@ def index_html():
       <div class="empty">请选择一个接口</div>
       <div class="field"><label for="scenario-select">响应场景</label><select id="scenario-select" disabled><option>加载接口后选择场景</option></select></div>
     </article>
+    <section id="webhook-panel" aria-label="Webhook 回调">
+      <h2 class="webhook-title">Webhook 回调</h2>
+      <p class="webhook-help">配置接收地址后，每次请求模拟接口都会发送一次回调。失败记录可以在这里查看并重放。</p>
+      <div class="webhook-grid">
+        <div>
+          <div class="field"><label for="webhook-url">回调地址</label><div class="webhook-config"><input id="webhook-url" type="url" placeholder="http://127.0.0.1:9001/webhook"><button id="save-webhook" type="button">保存配置</button></div></div>
+          <div id="webhook-config-status" class="hint" role="status">正在读取回调配置…</div>
+          <div class="field"><div class="label">事件记录</div><div id="webhook-events" class="event-list"><div class="empty">正在加载记录…</div></div></div>
+        </div>
+        <div id="webhook-event-detail" class="empty">发送一次模拟请求后，可在此查看回调详情。</div>
+      </div>
+    </section>
   </main>
   <script>
     (() => {
@@ -71,6 +105,9 @@ def index_html():
       let routes = [];
       let active = -1;
       let fieldCounter = 0;
+      let webhookConfig = { url: '' };
+      let selectedEventId = null;
+      let webhookEvents = [];
 
       function el(tag, text, className) {
         const node = document.createElement(tag);
@@ -91,6 +128,150 @@ def index_html():
       function displayValue(value) {
         if (value === undefined || value === null) return '';
         return typeof value === 'object' ? JSON.stringify(value) : String(value);
+      }
+
+      async function webhookApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || result.message || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function eventStatus(event) {
+        const latest = event.attempts && event.attempts.length ? event.attempts[event.attempts.length - 1] : event;
+        return { latest, failed: latest.status === 'failed' || latest.ok === false };
+      }
+
+      function formatTime(value) {
+        if (!value) return '时间未知';
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN');
+      }
+
+      function pretty(value) {
+        if (value === undefined || value === null || value === '') return '(空)';
+        return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      }
+
+      async function loadWebhookConfig() {
+        const status = document.querySelector('#webhook-config-status');
+        try {
+          const data = await webhookApi('/_mockdock/webhook/config');
+          webhookConfig = data.config || data;
+          document.querySelector('#webhook-url').value = webhookConfig.url || '';
+          status.textContent = webhookConfig.url ? '回调已启用：' + webhookConfig.url : '尚未配置回调地址';
+          status.className = 'hint';
+        } catch (error) {
+          status.textContent = '读取配置失败：' + error.message;
+          status.className = 'hint error';
+        }
+      }
+
+      async function showEvent(eventId) {
+        const pane = document.querySelector('#webhook-event-detail');
+        selectedEventId = eventId;
+        pane.replaceChildren(el('div', '正在读取回调详情…', 'empty'));
+        try {
+          const result = await webhookApi('/_mockdock/webhook/events/' + encodeURIComponent(eventId));
+          const event = result.event || result;
+          const state = eventStatus(event);
+          pane.replaceChildren();
+          const actions = el('div', undefined, 'event-actions');
+          actions.append(el('strong', '回调详情 · ' + formatTime(event.sent_at || event.created_at)));
+          const copyButton = el('button', '复制请求内容');
+          copyButton.type = 'button';
+          copyButton.addEventListener('click', async () => {
+            const callbackHeaders = event.callback_headers || { 'Content-Type': 'application/json; charset=utf-8', 'X-Mockdock-Event-ID': event.id };
+            const text = 'POST ' + (event.callback_url || webhookConfig.url || '') + '\n' + Object.entries(callbackHeaders).map(([name, value]) => name + ': ' + value).join('\n') + '\n\n' + pretty(event.callback_payload);
+            try { await navigator.clipboard.writeText(text); copyButton.textContent = '已复制'; }
+            catch (_) { copyButton.textContent = '复制失败'; }
+            setTimeout(() => { copyButton.textContent = '复制请求内容'; }, 1600);
+          });
+          actions.append(copyButton);
+          if (state.failed) {
+            const replayButton = el('button', '重放回调');
+            replayButton.type = 'button';
+            replayButton.addEventListener('click', async () => {
+              replayButton.disabled = true;
+              replayButton.textContent = '正在重放…';
+              try {
+                await webhookApi('/_mockdock/webhook/events/' + encodeURIComponent(event.id) + '/replay', { method: 'POST' });
+                await refreshWebhookEvents();
+                await showEvent(event.id);
+              } catch (error) {
+                replayButton.disabled = false;
+                replayButton.textContent = '重放失败：' + error.message;
+              }
+            });
+            actions.append(replayButton);
+          }
+          pane.append(actions);
+
+          const request = event.request || event.request_info || {};
+          const requestSection = el('details', undefined, 'event-section');
+          requestSection.open = true;
+          requestSection.append(el('summary', '触发请求 · ' + (request.method || '') + ' ' + (request.path || '')));
+          requestSection.append(el('pre', pretty(request)));
+          pane.append(requestSection);
+
+          const callbackSection = el('details', undefined, 'event-section');
+          callbackSection.open = true;
+          callbackSection.append(el('summary', '发送时间：' + formatTime(event.sent_at)));
+          const callbackRequest = { url: event.callback_url || webhookConfig.url || '', headers: event.callback_headers || { 'Content-Type': 'application/json; charset=utf-8', 'X-Mockdock-Event-ID': event.id }, body: event.callback_payload };
+          callbackSection.append(el('pre', pretty(callbackRequest)));
+          pane.append(callbackSection);
+
+          const latest = state.latest;
+          const receiverSection = el('details', undefined, 'event-section');
+          receiverSection.open = true;
+          const responseLabel = latest.response_status ? '接收端响应 · HTTP ' + latest.response_status : '接收端响应';
+          receiverSection.append(el('summary', responseLabel + (state.failed ? ' · 失败' : ' · 成功')));
+          receiverSection.append(el('pre', pretty({ headers: latest.response_headers || {}, body: latest.response_body || '', error: latest.error || null })));
+          pane.append(receiverSection);
+        } catch (error) {
+          pane.replaceChildren(el('div', '读取回调详情失败：' + error.message, 'empty error'));
+        }
+        renderWebhookEvents();
+      }
+
+      function renderWebhookEvents() {
+        const list = document.querySelector('#webhook-events');
+        list.replaceChildren();
+        if (!webhookEvents.length) {
+          list.append(el('div', '还没有回调记录', 'empty'));
+          return;
+        }
+        webhookEvents.forEach(event => {
+          const state = eventStatus(event);
+          const item = el('button', undefined, 'event-item' + (selectedEventId === event.id ? ' active' : ''));
+          item.type = 'button';
+          const request = event.request || event.request_info || {};
+          const attempts = event.attempts ? event.attempts.length : 1;
+          item.append(el('span', (request.method || '') + ' ' + (request.path || event.id), 'event-route'));
+          const status = el('span', state.failed ? '失败' : '成功', 'event-status' + (state.failed ? ' failed' : ''));
+          item.append(status, el('span', formatTime(event.sent_at || event.created_at), 'event-time'), el('span', attempts + ' 次发送', 'event-meta'));
+          item.addEventListener('click', () => showEvent(event.id));
+          list.append(item);
+        });
+      }
+
+      async function refreshWebhookEvents() {
+        try {
+          const previousSelected = webhookEvents.find(event => event.id === selectedEventId);
+          const data = await webhookApi('/_mockdock/webhook/events');
+          webhookEvents = data.events || data;
+          if (!Array.isArray(webhookEvents)) webhookEvents = [];
+          renderWebhookEvents();
+          if (selectedEventId && webhookEvents.some(event => event.id === selectedEventId)) {
+            const updatedSelected = webhookEvents.find(event => event.id === selectedEventId);
+            if (JSON.stringify(previousSelected) !== JSON.stringify(updatedSelected)) showEvent(selectedEventId);
+          } else if (webhookEvents.length && !selectedEventId) {
+            showEvent(webhookEvents[0].id);
+          }
+        } catch (error) {
+          document.querySelector('#webhook-events').replaceChildren(el('div', '读取记录失败：' + error.message, 'empty error'));
+        }
       }
 
       function parameterValue(parameter, input) {
@@ -472,7 +653,25 @@ def index_html():
           detail.replaceChildren(el('div', '请确认模拟服务已启动并提供 /__mockdock/openapi。', 'empty'));
         }
       }
+      document.querySelector('#save-webhook').addEventListener('click', async () => {
+        const button = document.querySelector('#save-webhook');
+        const status = document.querySelector('#webhook-config-status');
+        const url = document.querySelector('#webhook-url').value.trim();
+        button.disabled = true;
+        try {
+          const result = await webhookApi('/_mockdock/webhook/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+          webhookConfig = result.config || result;
+          status.textContent = webhookConfig.url ? '配置已保存：' + webhookConfig.url : '已清除回调地址';
+          status.className = 'hint';
+        } catch (error) {
+          status.textContent = '保存失败：' + error.message;
+          status.className = 'hint error';
+        } finally { button.disabled = false; }
+      });
       loadDocument();
+      loadWebhookConfig();
+      refreshWebhookEvents();
+      setInterval(refreshWebhookEvents, 3000);
     })();
   </script>
 </body>
