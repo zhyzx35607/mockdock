@@ -67,7 +67,13 @@ class ResponseVariantStore:
                 for item in scenarios
             ]
             names = {item["id"] for item in self._variants[identifier]}
-            self._selected[identifier] = str(default) if str(default) in names else self._variants[identifier][0]["id"]
+            openapi_default = next(
+                (item.name for item in scenarios if item.is_openapi_default), None
+            )
+            initial = default if str(default) in names else openapi_default
+            self._selected[identifier] = (
+                str(initial) if initial in names else self._variants[identifier][0]["id"]
+            )
 
         if path is not None and path.is_file():
             self._load()
