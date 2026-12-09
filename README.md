@@ -128,9 +128,9 @@ curl -i 'http://127.0.0.1:8000/users?__mockdock_variant=business-error'
 
 ## 编排多步接口流程
 
-打开首页并选择“流程演练”，即可导入、编辑、保存和运行多个接口请求。先启动示例服务，再打开 [examples/scenario-sequence.json](examples/scenario-sequence.json) 并导入。点击“运行流程”后，页面按步骤发送请求，并逐步展示每一步使用的请求参数、HTTP 状态码和响应内容。
+启动 Mockdock 后打开首页，选择“流程演练”。点击“导入 JSON 流程”，选择 [examples/scenario-sequence.json](examples/scenario-sequence.json)，再点击“运行流程”。示例依次读取图书列表、查询列表中的第一本图书，并提交该图书的标题和作者。结果区会按执行顺序显示各步骤实际发送的请求、响应状态码、响应头和响应体。
 
-流程文件使用 JSON 格式，包含流程名称和步骤列表。每个步骤可以设置 `id`、名称、HTTP 方法、路径、请求头、查询参数、请求体和场景。后续步骤可以使用模板 `{{steps.<步骤 id>.body.<字段路径>}}` 引用前一步响应体中的值。数组索引使用点号数字，例如 `{{steps.book_list.body.0.id}}`。完整模板会保留响应值的数据类型，也可以嵌入路径或请求体字符串中。示例先读取图书列表，再用第一本书的编号查询详情，最后把详情中的书名和作者填入新增请求。
+流程文件使用 JSON 格式，包含流程名称和按执行顺序排列的 `steps` 数组。每个步骤可设置 `id`、名称、HTTP 方法、路径、请求头、查询参数、请求体和响应场景。后续步骤可在这些请求字段中引用前一步的响应值，模板格式为 `{{steps.<步骤 id>.body.<字段路径>}}`。数组索引使用点号数字，例如 `{{steps.book_list.body.0.id}}`。也可引用响应状态码和响应头，例如 `{{steps.create_book.status}}`、`{{steps.create_book.headers.Content-Type}}`。独占整个字段的模板会保留响应值类型，嵌入字符串的模板会转换为文本。
 
 ```json
 {
@@ -162,7 +162,7 @@ curl -i 'http://127.0.0.1:8000/users?__mockdock_variant=business-error'
 }
 ```
 
-网页保存的流程会保留在当前模拟服务进程中，服务重启后可以重新导入 JSON 文件。编辑器也支持直接调整步骤和请求内容，再运行查看完整流程。
+导入后可在编辑器中调整请求字段、添加或排序步骤，再保存并运行。保存的流程可在“已保存流程”中再次打开，并会写入 OpenAPI 文档同目录下的 `<文档名>.scenario-sequences.json` 文件。服务重启后会自动加载已保存流程。
 
 ## 配置 Webhook 并查看回调
 

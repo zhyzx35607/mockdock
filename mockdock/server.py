@@ -232,14 +232,48 @@ def _persist_har_routes(store_path: Path | None, entries: list[dict[str, Any]]) 
     return str(store_path)
 
 
+def _load_sequences(store_path: Path | None) -> list[dict[str, Any]]:
+    if store_path is None or not store_path.exists():
+        return []
+    with store_path.open("r", encoding="utf-8") as handle:
+        saved = json.load(handle)
+    entries = saved.get("sequences", []) if isinstance(saved, dict) else []
+    if not isinstance(entries, list):
+        raise ValueError(f"流程保存文件格式错误：{store_path}")
+    return [validate_sequence(entry) for entry in entries]
+
+
+def _persist_sequences(store_path: Path | None, sequences: list[dict[str, Any]]) -> str:
+    if store_path is None:
+        return "仅保存在当前进程中"
+    payload = json.dumps({"sequences": sequences}, ensure_ascii=False, indent=2)
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    handle_fd, temporary_name = tempfile.mkstemp(
+        prefix=store_path.name + ".", suffix=".tmp", dir=store_path.parent
+    )
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        os.replace(temporary_name, store_path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+    return str(store_path)
+
+
 def _handler(
     routes: list[dict[str, Any]],
     document: dict[str, Any],
     global_scenario: str | None = None,
     har_store_path: Path | None = None,
     response_variants_path: Path | None = None,
+    sequence_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
-    saved_sequences: list[dict[str, Any]] = []
+    saved_sequences = _load_sequences(sequence_store_path)
+    sequence_lock = threading.Lock()
     openapi_routes = list(routes)
     variant_store = ResponseVariantStore(openapi_routes, response_variants_path)
     saved_har_entries: list[dict[str, Any]] = []
@@ -551,7 +585,9 @@ def _handler(
             if self._webhook_api(path, method):
                 return
             if path == "/_mockdock/sequences" and method == "GET":
-                self._send_json({"sequences": saved_sequences})
+                with sequence_lock:
+                    sequences = list(saved_sequences)
+                self._send_json({"sequences": sequences})
                 return
             if path == "/_mockdock/sequences" and method == "POST":
                 try:
@@ -560,13 +596,20 @@ def _handler(
                     message = str(error) or "请求内容必须是有效 JSON"
                     self._send_json({"error": message}, 400)
                     return
-                for index, saved in enumerate(saved_sequences):
-                    if saved["name"] == sequence["name"]:
-                        saved_sequences[index] = sequence
-                        break
-                else:
-                    saved_sequences.append(sequence)
-                self._send_json({"sequence": sequence})
+                with sequence_lock:
+                    updated = [
+                        saved
+                        for saved in saved_sequences
+                        if saved["name"] != sequence["name"]
+                    ]
+                    updated.append(sequence)
+                    try:
+                        saved_to = _persist_sequences(sequence_store_path, updated)
+                    except OSError as error:
+                        self._send_json({"error": f"无法保存流程：{error}"}, 500)
+                        return
+                    saved_sequences[:] = updated
+                self._send_json({"sequence": sequence, "saved_to": saved_to})
                 return
             if path == "/_mockdock/run-sequence" and method == "POST":
                 try:
@@ -811,6 +854,7 @@ def create_server(
     port: int = 0,
     global_scenario: str | None = None,
     har_store_path: str | Path | None = None,
+    sequence_store_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server instance for embedding or end-to-end checks."""
     document, routes = _load_routes(Path(spec_path).expanduser())
@@ -824,6 +868,9 @@ def create_server(
             global_scenario,
             Path(har_store_path).expanduser() if har_store_path is not None else None,
             variants_path,
+            Path(sequence_store_path).expanduser()
+            if sequence_store_path is not None
+            else expanded_spec_path.with_suffix(".scenario-sequences.json"),
         ),
     )
 
@@ -835,9 +882,13 @@ def make_server(
     global_scenario: str | None = None,
     har_store_path: str | Path | None = None,
     spec_path: str | Path | None = None,
+    sequence_store_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server from a loaded OpenAPI document."""
     routes = _build_routes(document)
+    sequence_path = Path(sequence_store_path).expanduser() if sequence_store_path else None
+    if sequence_path is None and spec_path is not None:
+        sequence_path = Path(spec_path).expanduser().with_suffix(".scenario-sequences.json")
     return ThreadingHTTPServer(
         (host, port),
         _handler(
@@ -848,6 +899,7 @@ def make_server(
             Path(spec_path).expanduser().with_suffix(".response-variants.json")
             if spec_path is not None
             else None,
+            sequence_path,
         ),
     )
 

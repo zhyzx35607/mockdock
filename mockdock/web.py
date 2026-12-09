@@ -229,7 +229,7 @@ def index_html():
   </main>
   <script>
     (() => {
-      const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
+      const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
       const routeList = document.querySelector('#routes');
       const detail = document.querySelector('#detail');
       const sequenceView = document.querySelector('#sequence-view');

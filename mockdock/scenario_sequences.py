@@ -104,11 +104,21 @@ def _resolve_reference(
     if step_id not in results:
         raise ValueError(f"模板引用了尚未执行的步骤：{step_id}")
     current: Any = results[step_id]
-    for segment in (section + ("." + field_path if field_path else "")).split("."):
-        if isinstance(current, dict) and segment in current:
-            current = current[segment]
+    for index, segment in enumerate(
+        (section + ("." + field_path if field_path else "")).split(".")
+    ):
+        if isinstance(current, dict):
+            key = segment
+            if section == "headers" and index == 1:
+                key = next(
+                    (name for name in current if str(name).lower() == segment.lower()),
+                    segment,
+                )
+            if key in current:
+                current = current[key]
+                continue
         elif isinstance(current, list) and segment.isdigit() and int(segment) < len(current):
             current = current[int(segment)]
-        else:
-            raise ValueError(f"步骤 {step_id} 的响应中不存在字段：{segment}")
+            continue
+        raise ValueError(f"步骤 {step_id} 的响应中不存在字段：{segment}")
     return current
