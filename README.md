@@ -102,4 +102,14 @@ python3 -m unittest discover -s tests -v
 
 启动示例服务后，可用上述 `curl` 命令确认成功、空结果和业务错误场景会返回不同的真实 HTTP 响应。
 
+官方 Petstore OpenAPI 实跑记录（2026-12-09）：从 Swagger Petstore 官方地址下载 OpenAPI 文档并启动服务：
+
+```sh
+curl -fsSL https://petstore3.swagger.io/api/v3/openapi.json -o /tmp/mockdock-petstore-openapi.json
+python3 -u -m mockdock --文档 /tmp/mockdock-petstore-openapi.json --主机 127.0.0.1 --端口 0
+# Mockdock 已启动：http://127.0.0.1:34797/
+```
+
+该文档为 OpenAPI 3.0.4，包含 13 条路径；服务的 `/_mockdock/routes` 返回 19 个接口。使用 Chromium 通过网页实测：在 `GET /pet/{petId}` 详情中将路径值改为 `999` 后点击“填入请求示例”，表单恢复为 `petId=1`，发送的实际请求为 `GET /pet/1` 并收到 `200 OK`；在 `GET /pet/findByStatus` 中将查询值改为 `sold` 后填入示例，表单恢复为 `status=available`，实际请求 `GET /pet/findByStatus?status=available` 返回 `200 OK`；在 `PUT /user/{username}` 中改动路径和 JSON 请求体后填入示例，表单恢复为 `username=示例名称` 和 OpenAPI 文档中的 JSON 示例，实际请求返回 `200 OK`。点击“复制请求”并读取浏览器剪贴板，内容为带 URL 编码路径、`Content-Type: application/json` 和 JSON 请求体的 `curl -X PUT` 命令。浏览器没有 JavaScript 错误。以上响应由以官方文档启动的本地 Mockdock 服务按文档响应示例返回。
+
 Chromium 实跑记录（2026-12-08）：执行上方启动命令并将端口设为 `0` 后，服务监听在 `127.0.0.1:44891`。在接口详情页选择 `POST /api/books`，将请求体改写后点击“填入请求示例”，表单恢复为 `{"title":"新书","author":"李四"}`；点击“发送请求”后，实际网络响应为 `201 Created`，响应体为 `{"id":"book-003","title":"新书","author":"李四"}`。随后选择 `GET /api/books`，将 `page` 从 `99` 改回示例值 `2` 并发送，实际请求携带 `q=百年孤独&page=2`，收到 `200 OK` 和文档中的图书列表响应。浏览器记录到 POST、GET 的网络状态分别为 `201`、`200`，没有页面 JavaScript 错误。这些是示例服务按 OpenAPI 返回的静态响应示例。

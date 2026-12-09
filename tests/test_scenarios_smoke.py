@@ -12,7 +12,6 @@ from urllib.request import urlopen
 
 from mockdock.openapi import load_openapi
 
-
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "openapi.yaml"
 

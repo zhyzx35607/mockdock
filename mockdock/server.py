@@ -10,9 +10,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import yaml
+
 from mockdock.request_examples import generate_request_example
 from mockdock.scenarios import resolve_response
-
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 
@@ -41,7 +41,7 @@ def _sample(schema: Any, document: dict[str, Any], depth: int = 0) -> Any:
         return schema["example"]
     if "default" in schema:
         return schema["default"]
-    if "enum" in schema and schema["enum"]:
+    if schema.get("enum"):
         return schema["enum"][0]
     if "const" in schema:
         return schema["const"]
@@ -110,10 +110,15 @@ def _route_pattern(path: str) -> re.Pattern[str]:
 
 
 def _build_routes(document: dict[str, Any]) -> list[dict[str, Any]]:
-    if not isinstance(document, dict) or not isinstance(document.get("paths"), dict):
+    if not isinstance(document, dict):
+        raise TypeError("OpenAPI 文档必须是对象")
+    if "paths" not in document:
         raise ValueError("OpenAPI 文档缺少有效的 paths 定义")
+    paths = document["paths"]
+    if not isinstance(paths, dict):
+        raise TypeError("OpenAPI 文档的 paths 必须是对象")
     routes = []
-    for path, path_item in document["paths"].items():
+    for path, path_item in paths.items():
         if not isinstance(path_item, dict):
             continue
         for method, operation in path_item.items():
@@ -168,13 +173,13 @@ def _handler(
             payload = _json_bytes(value)
             self.send_response(status)
             response_headers = {"content-type": ("Content-Type", "application/json; charset=utf-8")}
-            for name, value in (headers or {}).items():
+            for name, header_value in (headers or {}).items():
                 lowered = str(name).lower()
                 if lowered not in {"content-length", "connection", "transfer-encoding"}:
-                    response_headers[lowered] = (str(name), str(value))
+                    response_headers[lowered] = (str(name), str(header_value))
             response_headers["content-length"] = ("Content-Length", str(len(payload)))
-            for name, value in response_headers.values():
-                self.send_header(name, value)
+            for name, header_value in response_headers.values():
+                self.send_header(name, header_value)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(payload)
@@ -296,28 +301,28 @@ def _handler(
                 else:
                     self._send_json({"error": "未找到模拟路由", "path": path}, 404)
 
-        def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        def do_GET(self) -> None:
             self._dispatch("GET")
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             self._dispatch("POST")
 
-        def do_PUT(self) -> None:  # noqa: N802
+        def do_PUT(self) -> None:
             self._dispatch("PUT")
 
-        def do_PATCH(self) -> None:  # noqa: N802
+        def do_PATCH(self) -> None:
             self._dispatch("PATCH")
 
-        def do_DELETE(self) -> None:  # noqa: N802
+        def do_DELETE(self) -> None:
             self._dispatch("DELETE")
 
-        def do_OPTIONS(self) -> None:  # noqa: N802
+        def do_OPTIONS(self) -> None:
             self._dispatch("OPTIONS")
 
-        def do_HEAD(self) -> None:  # noqa: N802
+        def do_HEAD(self) -> None:
             self._dispatch("HEAD")
 
-        def do_TRACE(self) -> None:  # noqa: N802
+        def do_TRACE(self) -> None:
             self._dispatch("TRACE")
 
     return MockHandler

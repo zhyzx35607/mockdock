@@ -10,7 +10,6 @@ from urllib.request import Request, urlopen
 from mockdock.openapi import load_openapi
 from mockdock.request_examples import generate_request_example
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "examples" / "openapi.yaml"
 
