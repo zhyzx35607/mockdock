@@ -18,7 +18,7 @@ import yaml
 from mockdock.scenario_sequences import interpolate, validate_sequence
 
 from mockdock.request_examples import generate_request_example
-from mockdock.scenarios import resolve_response
+from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
 from mockdock.webhook import playground
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
@@ -237,9 +237,11 @@ def _handler(
     document: dict[str, Any],
     global_scenario: str | None = None,
     har_store_path: Path | None = None,
+    response_variants_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences: list[dict[str, Any]] = []
     openapi_routes = list(routes)
+    variant_store = ResponseVariantStore(openapi_routes, response_variants_path)
     saved_har_entries: list[dict[str, Any]] = []
     har_routes = _load_har_routes(har_store_path)
     for route in har_routes:
@@ -267,14 +269,16 @@ def _handler(
             status: int = 200,
             headers: dict[str, str] | None = None,
         ) -> None:
-            payload = _json_bytes(value)
             self.send_response(status)
+            no_body = status in {204, 205, 304}
+            payload = b"" if no_body else _json_bytes(value)
             response_headers = {"content-type": ("Content-Type", "application/json; charset=utf-8")}
             for name, header_value in (headers or {}).items():
                 lowered = str(name).lower()
                 if lowered not in {"content-length", "connection", "transfer-encoding"}:
                     response_headers[lowered] = (str(name), str(header_value))
-            response_headers["content-length"] = ("Content-Length", str(len(payload)))
+            if not no_body:
+                response_headers["content-length"] = ("Content-Length", str(len(payload)))
             for name, header_value in response_headers.values():
                 self.send_header(name, header_value)
             self.end_headers()
@@ -408,25 +412,82 @@ def _handler(
                     break
             self._send_json({"name": sequence["name"], "steps": completed})
 
-        def _response(self, route: dict[str, Any], selected: str | None = None) -> dict[str, Any]:
-            extension = route["operation"].get("x-mockdock-scenarios")
-            scenarios = extension.get("scenarios") if isinstance(extension, dict) else None
-            if isinstance(scenarios, dict) and scenarios:
-                return resolve_response(
-                    route["operation"],
-                    selected,
-                    global_scenario,
-                    default_response={
-                        "status": route["status"],
-                        "headers": {},
-                        "body": route["response_example"],
-                    },
-                )
-            return {
-                "status": route["status"],
-                "headers": {},
-                "body": route["response_example"],
-            }
+        def _response(
+            self,
+            route: dict[str, Any],
+            selected: str | None = None,
+            selected_variant: str | None = None,
+        ) -> dict[str, Any]:
+            if route.get("har_imported"):
+                return {
+                    "status": route["status"],
+                    "headers": {},
+                    "body": route["response_example"],
+                }
+            identifier = route_id(route)
+            parsed = urlsplit(self.path)
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            query_variant = next(iter(query.get("__mockdock_variant", [])), None)
+            return variant_store.response(
+                identifier,
+                selected_variant or self.headers.get("X-Mockdock-Variant"),
+                query_variant,
+                selected,
+                global_scenario,
+            )
+
+        def _response_variants_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/response-variants"
+            if path not in {base_path, base_path + "/selected"}:
+                return False
+            if path == base_path and method == "GET":
+                self._send_json({"routes": variant_store.list_routes(openapi_routes)})
+                return True
+            allowed = {"POST", "PATCH", "DELETE"} if path == base_path else {"PUT"}
+            if method not in allowed:
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            identifier = payload.get("route_id")
+            if not isinstance(identifier, str) or not identifier:
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            try:
+                if method == "POST" and path == base_path:
+                    result = variant_store.create(identifier, payload.get("variant"))
+                    self._send_json({"variant": result}, 201)
+                elif method == "PUT" and path == base_path + "/selected":
+                    result = variant_store.select(identifier, payload.get("variant_id"))
+                    self._send_json({"variant": result})
+                elif method == "PATCH" and path == base_path:
+                    result = variant_store.update(
+                        identifier,
+                        payload.get("variant_id"),
+                        payload.get("variant"),
+                    )
+                    self._send_json({"variant": result})
+                elif method == "DELETE" and path == base_path:
+                    variant_id = payload.get("variant_id")
+                    variant_store.delete(identifier, variant_id)
+                    self._send_json({"deleted": variant_id})
+                else:
+                    self._send_json({"error": "未找到响应变体管理接口"}, 404)
+            except KeyError as error:
+                self._send_json({"error": str(error).strip("'")}, 404)
+            except VariantConflictError as error:
+                self._send_json({"error": str(error)}, 409)
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+            except OSError as error:
+                self._send_json({"error": f"无法保存响应变体：{error}"}, 500)
+            return True
 
         def _request_body(self) -> Any:
             size = int(self.headers.get("Content-Length", "0") or 0)
@@ -485,6 +546,8 @@ def _handler(
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
+            if self._response_variants_api(path, method):
+                return
             if self._webhook_api(path, method):
                 return
             if path == "/_mockdock/sequences" and method == "GET":
@@ -581,7 +644,11 @@ def _handler(
                     str(request.get("path", "/")),
                 )
                 if route:
-                    response = self._response(route, request.get("scenario"))
+                    response = self._response(
+                        route,
+                        request.get("scenario"),
+                        request.get("variant") or request.get("variant_id"),
+                    )
                     self._send_json(
                         {"status": response["status"], "body": response["body"]}
                     )
@@ -747,6 +814,8 @@ def create_server(
 ) -> ThreadingHTTPServer:
     """Create a server instance for embedding or end-to-end checks."""
     document, routes = _load_routes(Path(spec_path).expanduser())
+    expanded_spec_path = Path(spec_path).expanduser()
+    variants_path = expanded_spec_path.with_suffix(".response-variants.json")
     return ThreadingHTTPServer(
         (host, port),
         _handler(
@@ -754,6 +823,7 @@ def create_server(
             document,
             global_scenario,
             Path(har_store_path).expanduser() if har_store_path is not None else None,
+            variants_path,
         ),
     )
 
@@ -764,6 +834,7 @@ def make_server(
     port: int = 8000,
     global_scenario: str | None = None,
     har_store_path: str | Path | None = None,
+    spec_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server from a loaded OpenAPI document."""
     routes = _build_routes(document)
@@ -774,6 +845,9 @@ def make_server(
             document,
             global_scenario,
             Path(har_store_path).expanduser() if har_store_path is not None else None,
+            Path(spec_path).expanduser().with_suffix(".response-variants.json")
+            if spec_path is not None
+            else None,
         ),
     )
 

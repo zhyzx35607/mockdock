@@ -1,6 +1,6 @@
 # Mockdock
 
-Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景、多步流程演练和 Webhook 回调记录。
+Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景和可编辑的响应变体、多步流程演练和 Webhook 回调记录。
 
 ## 功能
 
@@ -11,6 +11,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 按 HTTP 方法、路径和 HAR 记录中的查询参数匹配导入路由。
 - 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
 - 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
+- 为每个 OpenAPI 接口创建、编辑、删除成功、空结果和业务错误等响应变体，并保存当前选择。
 - 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
 - 查看 Webhook 回调事件、请求和响应，并重放失败事件。
 - 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
@@ -104,6 +105,19 @@ curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 
 单次请求中的 `X-Mockdock-Scenario` 或 `__scenario` 优先于 CLI 全局场景；同时提供时请求头优先。若请求指定的场景不属于当前接口，会尝试 CLI 全局场景，再回退到接口 `default`；没有场景配置的接口使用 OpenAPI 默认响应。全局默认场景可通过 `--场景` 设置，且只应用于配置了同名场景的接口。
 
+## 管理响应变体
+
+在接口详情中打开响应变体管理，可以为 OpenAPI 接口新增、编辑和删除变体，并选择状态码、响应头和 JSON 响应体。变体和当前选择会保存到 OpenAPI 文件旁的 `*.response-variants.json` 文件，服务重启后仍然生效。已有的 `x-mockdock-scenarios` 会作为初始变体，因此原有场景配置可以继续使用。
+
+也可以通过请求头或查询参数为单次请求临时指定变体，不会更改已保存的当前选择：
+
+```sh
+curl -i -H 'X-Mockdock-Variant: business-error' http://127.0.0.1:8000/users
+curl -i 'http://127.0.0.1:8000/users?__mockdock_variant=business-error'
+```
+
+变体选择优先于请求场景和 CLI 全局场景；省略临时选择时使用该接口已保存的当前变体。HAR 导入路由仍使用导入时保存的响应。
+
 ## 编排多步接口流程
 
 打开首页并选择“流程演练”，即可导入、编辑、保存和运行多个接口请求。先启动示例服务，再打开 [examples/scenario-sequence.json](examples/scenario-sequence.json) 并导入。点击“运行流程”后，页面按步骤发送请求，并逐步展示每一步使用的请求参数、HTTP 状态码和响应内容。
@@ -172,4 +186,4 @@ python -m unittest discover -s tests -v
 python -m compileall -q mockdock tests
 ```
 
-测试会检查 HAR 解析与导入行为，也会通过中文 CLI 启动示例服务，验证场景请求、Webhook 回调、多步图书流程的字段传递和响应，以及网页入口。
+测试会检查 HAR 解析与导入行为，也会通过中文 CLI 启动示例服务，验证场景请求、响应变体管理与重启持久化、Webhook 回调、多步图书流程的字段传递和响应，以及网页入口。

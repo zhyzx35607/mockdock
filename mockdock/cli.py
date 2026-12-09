@@ -36,14 +36,14 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError as exc:
         parser.error(f"模拟服务尚未就绪：{exc}")
 
+    spec_path = Path(args.spec).expanduser()
     server = make_server(
         host=args.host,
         port=args.port,
         document=document,
         global_scenario=args.scenario,
-        har_store_path=Path(args.spec).expanduser().with_suffix(
-            Path(args.spec).expanduser().suffix + ".mockdock-har.json"
-        ),
+        spec_path=spec_path,
+        har_store_path=spec_path.with_suffix(spec_path.suffix + ".mockdock-har.json"),
     )
     address, port = server.server_address[:2]
     print(f"Mockdock 已启动：http://{address}:{port}/")
