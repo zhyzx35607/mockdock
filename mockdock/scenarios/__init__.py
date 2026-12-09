@@ -36,11 +36,20 @@ def list_scenarios(
     if not isinstance(configured, Mapping) or not configured:
         return [_default_scenario(operation, default_response)]
 
+    if isinstance(default_response, Mapping):
+        base_status = _http_status(default_response.get("status")) or 200
+        base_body = default_response.get("body", {})
+    else:
+        base_status, base_body = _example_response(operation)
+
     scenarios: list[Scenario] = []
     for name, definition in configured.items():
         if not isinstance(definition, Mapping):
             continue
-        status = _http_status(definition.get("status", 200))
+        name = str(name)
+        if not name:
+            continue
+        status = _http_status(definition["status"]) if "status" in definition else base_status
         if status is None:
             continue
         headers = definition.get("headers", {})
@@ -48,11 +57,11 @@ def list_scenarios(
             headers = {}
         scenarios.append(
             Scenario(
-                str(name),
+                name,
                 str(definition.get("description", "")),
                 status,
                 {str(key): str(value) for key, value in headers.items()},
-                definition.get("body"),
+                definition["body"] if "body" in definition else base_body,
             )
         )
     if not scenarios:

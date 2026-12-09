@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from mockdock.openapi import load_openapi
 
@@ -29,6 +29,17 @@ def get_response(url):
         response = error
     with response:
         return response.status, response.read()
+
+
+def get_response_with_headers(url, headers):
+    request = Request(url, headers=headers)
+    try:
+        response = urlopen(request, timeout=2)
+    except HTTPError as error:
+        response = error
+    with response:
+        response_headers = {name.lower(): value for name, value in response.headers.items()}
+        return response.status, response.read(), response_headers
 
 
 class ScenarioSmokeTest(unittest.TestCase):
@@ -142,6 +153,22 @@ class ScenarioSmokeTest(unittest.TestCase):
 
         self.assertNotEqual(responses[0], responses[1])
 
+    def test_request_header_overrides_cli_default_and_query(self):
+        selected_name = next(
+            name for name in self.scenario_names if name != self.global_scenario
+        )
+        status, body, headers = get_response_with_headers(
+            f"{self.base_url}{self.request_path}?"
+            f"{urlencode({'__scenario': self.global_scenario})}",
+            {"X-Mockdock-Scenario": selected_name},
+        )
+
+        configured = self.scenario_map[selected_name]
+        self.assertEqual(status, configured["status"])
+        self.assertEqual(json.loads(body), configured["body"])
+        for name, value in configured.get("headers", {}).items():
+            self.assertEqual(headers[name.lower()], value)
+
     def test_missing_default_keeps_openapi_response_until_selected(self):
         status, body = get_response(f"{self.base_url}{self.defaultless_path}")
         self.assertEqual(status, 200)
@@ -162,6 +189,8 @@ class ScenarioSmokeTest(unittest.TestCase):
         self.assertIn("<select", page)
         self.assertIn("场景", page)
         self.assertIn("__scenario", page)
+        self.assertIn("scenarioSelect.addEventListener('change', sendRequest)", page)
+        self.assertIn("aria-label', '响应场景'", page)
 
         status, body = get_response(f"{self.base_url}/__mockdock/openapi")
         self.assertEqual(status, 200)

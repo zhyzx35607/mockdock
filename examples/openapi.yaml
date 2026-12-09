@@ -134,10 +134,10 @@ paths:
             status: 200
             body:
               items:
-                  - id: 101
-                    name: 林晓
-                  - id: 102
-                    name: 陈川
+                - id: 101
+                  name: 林晓
+                - id: 102
+                  name: 陈川
           empty:
             description: 查询成功，但没有匹配的用户
             status: 200

@@ -16,7 +16,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API。开发者可以为同一�
 需要 Python 3.10 或更高版本。在仓库根目录安装依赖并启动示例服务：
 
 ```sh
-python3 -m pip install -r requirements.txt
+python3 -m pip install -e .
 python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
 ```
 
@@ -80,27 +80,30 @@ paths:
 也可以直接请求接口，在查询参数 `__scenario` 中指定场景名：
 
 ```sh
-curl 'http://127.0.0.1:8000/users?__scenario=empty'
-curl 'http://127.0.0.1:8000/users?__scenario=business-error'
+curl -i 'http://127.0.0.1:8000/users'
+curl -i 'http://127.0.0.1:8000/users?__scenario=empty'
+curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
 ```
 
 或使用请求头选择场景：
 
 ```sh
-curl -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
+curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 ```
 
 CLI 的 `--场景` 为启动服务时设置的全局场景。当该场景存在于当前接口时会优先使用，否则使用接口配置的默认场景。请求中的 `__scenario` 或 `X-Mockdock-Scenario` 优先级最高，可以按单次请求切换场景。
 
 ## 验证
 
-运行项目检查与功能测试：
+按 CI 流程安装项目、运行场景功能测试和代码编译检查：
 
 ```sh
-python3 -m unittest discover -s tests -v
+python -m pip install -e .
+python -m unittest discover -s tests -v
+python -m compileall -q mockdock tests
 ```
 
-启动示例服务后，可用上述 `curl` 命令确认成功、空结果和业务错误场景会返回不同的真实 HTTP 响应。
+启动示例服务后，可用上述 `curl -i` 命令确认成功、空结果和业务错误场景返回不同的真实 HTTP 状态码、响应头和响应体。
 
 官方 Petstore OpenAPI 实跑记录（2026-12-09）：从 Swagger Petstore 官方地址下载 OpenAPI 文档并启动服务：
 

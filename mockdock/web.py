@@ -67,6 +67,7 @@ def index_html():
       const detail = document.querySelector('#detail');
       let routes = [];
       let active = -1;
+      let fieldCounter = 0;
 
       function el(tag, text, className) {
         const node = document.createElement(tag);
@@ -78,7 +79,8 @@ def index_html():
       function field(labelText, input, hint) {
         const wrap = el('div', undefined, 'field');
         const label = el('label', labelText + (hint ? ' ' + hint : ''));
-        if (input.id) label.htmlFor = input.id;
+        if (!input.id) input.id = 'mockdock-field-' + (++fieldCounter);
+        label.htmlFor = input.id;
         wrap.append(label, input);
         return wrap;
       }
@@ -258,6 +260,7 @@ def index_html():
         const hasOpenAPIDefault = scenarioNames.length > 0 && !configuredDefault;
         const scenarioSelect = el('select');
         scenarioSelect.id = 'scenario-select';
+        scenarioSelect.setAttribute('aria-label', '响应场景');
         if (scenarioNames.length) {
           if (hasOpenAPIDefault) {
             const option = el('option', 'OpenAPI 默认响应');
@@ -371,11 +374,6 @@ def index_html():
         }
 
         updateRequestStatus('请求尚未发送');
-        scenarioSelect.addEventListener('change', () => {
-          status.className = '';
-          updateRequestStatus('请求尚未发送');
-        });
-
         const response = el('section', undefined, 'response');
         const responseHead = el('div', undefined, 'response-head');
         const responseStatus = el('span', '响应结果', '');
@@ -386,7 +384,7 @@ def index_html():
         response.append(responseHead, responseBody);
         detail.append(response);
 
-        sendButton.addEventListener('click', async () => {
+        async function sendRequest() {
           const request = currentRequest();
           sendButton.disabled = true;
           scenarioSelect.disabled = true;
@@ -415,7 +413,10 @@ def index_html():
             sendButton.disabled = false;
             scenarioSelect.disabled = !scenarioNames.length;
           }
-        });
+        }
+
+        sendButton.addEventListener('click', sendRequest);
+        scenarioSelect.addEventListener('change', sendRequest);
       }
 
       async function loadDocument() {
