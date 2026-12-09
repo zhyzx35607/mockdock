@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from mockdock.response_variants import ResponseVariantStore
 from mockdock.server import create_server
 
 
@@ -165,6 +166,39 @@ class ResponseVariantsSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(route["selected"], error["id"])
         self._assert_response(429, edited["body"], {"X-Error-Code": "ITEMS_RATE_LIMITED"})
+
+    def test_existing_scenario_ids_survive_persistence(self):
+        long_id = "legacy-" + "x" * 100
+        spaced_id = " legacy "
+        route = {
+            "method": "GET",
+            "path": "/items",
+            "status": 200,
+            "response_example": {"items": []},
+            "operation": {
+                "x-mockdock-scenarios": {
+                    "default": spaced_id,
+                    "scenarios": {
+                        long_id: {"status": 201, "body": {"source": "long"}},
+                        spaced_id: {"status": 202, "body": {"source": "spaced"}},
+                    },
+                }
+            },
+        }
+        route_identifier = "GET /items"
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "variants.json"
+            store = ResponseVariantStore([route], path)
+            store.update(route_identifier, long_id, {"name": "更新后的旧场景"})
+            store.select(route_identifier, spaced_id)
+
+            restored = ResponseVariantStore([route], path)
+            response = restored.response(route_identifier)
+
+        self.assertEqual(response["id"], spaced_id)
+        self.assertEqual(response["body"], {"source": "spaced"})
+        self.assertEqual(len(long_id), 107)
 
 
 if __name__ == "__main__":

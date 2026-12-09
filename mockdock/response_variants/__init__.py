@@ -90,7 +90,15 @@ class ResponseVariantStore:
             variants = entry.get("variants")
             if not isinstance(variants, list) or not variants:
                 continue
-            checked = [self._validate_variant(item) for item in variants]
+            existing = {item["id"]: item for item in self._variants[identifier]}
+            checked = []
+            for item in variants:
+                current = (
+                    existing.get(str(item.get("id", "")))
+                    if isinstance(item, Mapping)
+                    else None
+                )
+                checked.append(self._validate_variant(item, current))
             if len({item["id"] for item in checked}) != len(checked):
                 raise ValueError(f"响应变体文件包含重复 ID：{identifier}")
             selected = entry.get("selected")
@@ -104,11 +112,13 @@ class ResponseVariantStore:
         if not isinstance(value, Mapping):
             raise ValueError("响应变体必须是 JSON 对象")
         merged = {**(current or {}), **value}
-        identifier = str(merged.get("id", "")).strip()
+        raw_identifier = str(merged.get("id", ""))
+        is_existing_identifier = current is not None and raw_identifier == current["id"]
+        identifier = raw_identifier if is_existing_identifier else raw_identifier.strip()
         name = str(merged.get("name", identifier)).strip()
         status = merged.get("status", 200)
         headers = merged.get("headers", {})
-        if not identifier or len(identifier) > 100:
+        if not identifier or (len(identifier) > 100 and not is_existing_identifier):
             raise ValueError("变体 ID 不能为空且不能超过 100 个字符")
         if not name:
             raise ValueError("变体名称不能为空")
