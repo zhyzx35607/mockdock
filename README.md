@@ -55,6 +55,8 @@ curl 'http://127.0.0.1:8000/api/books' \
 
 返回 Mock 响应后，切回“请求日志”页并选择对应的 `GET /api/books` 或 `POST /api/books` 路由，即可展开查看这两次调用实际发送的参数、请求头和正文。记录保存在服务内存中，重启 Mockdock 后会清空。
 
+已通过 `node tests/browser/request-log-e2e-smoke.cjs` 完成端到端冒烟：真实启动 Mock 服务，以 curl 发送带查询参数/请求头的 GET 和带 JSON 请求体的 POST，并在页面核对两条记录的详情、剪贴板复制和清空后的空态。安装 `tests/browser` 中的 Playwright 依赖后可重复运行。
+
 ## 对比两个 OpenAPI 版本
 
 启动 Mockdock 并打开管理页，在顶部选择“版本对比”，分别选择旧版和新版 OpenAPI JSON/YAML 文件并开始比较。页面会汇总新增、删除和变更的接口，并显示操作参数、请求体及响应结构的差异。可按接口或变更类型筛选结果，选择接口跳转到对应详情，也可下载 JSON 差异报告供发布前评审。
