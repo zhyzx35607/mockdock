@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 from mockdock.scenario_sequences import interpolate, validate_sequence
+from mockdock.openapi_contract_diff import compare_openapi_documents
 
 from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
@@ -776,6 +777,33 @@ def _handler(
                 return True
             return False
 
+        def _openapi_diff_api(self, path: str, method: str) -> bool:
+            if path != "/_mockdock/openapi-diff":
+                return False
+            if method != "POST":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict) or not isinstance(payload.get("before"), str) or not isinstance(payload.get("after"), str):
+                self._send_json({"error": "before 和 after 必须是 OpenAPI 文档文本"}, 400)
+                return True
+            try:
+                before = yaml.safe_load(payload["before"])
+                after = yaml.safe_load(payload["after"])
+            except yaml.YAMLError as error:
+                self._send_json({"error": f"OpenAPI 文档格式无效：{error}"}, 400)
+                return True
+            for name, document in (("before", before), ("after", after)):
+                if not isinstance(document, dict) or not isinstance(document.get("paths"), dict):
+                    self._send_json({"error": f"{name} 文档必须包含对象类型的 paths"}, 400)
+                    return True
+            self._send_json({"changes": compare_openapi_documents(before, after)})
+            return True
+
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
@@ -784,6 +812,8 @@ def _handler(
             if self._response_variants_api(path, method):
                 return
             if self._webhook_api(path, method):
+                return
+            if self._openapi_diff_api(path, method):
                 return
             if path == "/_mockdock/sequences" and method == "GET":
                 with sequence_lock:

@@ -136,7 +136,34 @@ def index_html():
     .sequence-result-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; }
     .sequence-result-content pre { max-height: 280px; min-height: 50px; border-radius: 5px; }
     .result-label { margin: 0 0 6px; color: #687985; font-size: 12px; font-weight: 650; }
-    @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view { padding: 12px; } .sequence-panel { padding: 18px; } .sequence-top { grid-template-columns: 1fr; } .step-fields { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
+    main.diff-view { display: block; max-width: 1440px; margin: 0 auto; padding: 22px; }
+    .diff-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .diff-files, .diff-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+    .diff-files input { min-height: auto; padding: 8px; }
+    .diff-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .diff-actions button, .diff-change button { min-height: 38px; padding: 0 13px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344957; background: #fff; font: inherit; cursor: pointer; }
+    .diff-actions button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .diff-actions button:disabled { opacity: .55; cursor: wait; }
+    .diff-filters { grid-template-columns: minmax(220px, 1fr) minmax(150px, 220px); margin-top: 18px; }
+    .diff-filters input, .diff-filters select { min-width: 0; }
+    .diff-summary { margin: 17px 0 0; color: #526371; font-size: 13px; }
+    .diff-changes { display: grid; gap: 10px; margin-top: 12px; }
+    .diff-change { padding: 14px; border: 1px solid #dfe6ea; border-radius: 8px; }
+    .diff-change-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .diff-change-head strong { font: 650 13px "IBM Plex Mono", monospace; }
+    .diff-badge { padding: 3px 7px; border-radius: 5px; color: #35634f; background: #edf8f2; font-size: 11px; }
+    .diff-badge.deleted { color: #974545; background: #fff1ef; }
+    .diff-badge.changed { color: #785a18; background: #fff8e7; }
+    .diff-change p { margin: 8px 0; color: #526371; font-size: 13px; }
+    .diff-change details { margin: 8px 0; color: #61717c; font-size: 12px; }
+    .diff-change details pre { min-height: 30px; max-height: 260px; margin-top: 7px; border-radius: 5px; }
+    .diff-change button { min-height: 32px; padding: 0 10px; font-size: 12px; }
+    .diff-file { display: grid; gap: 7px; margin: 16px 0; color: #445563; font-size: 13px; font-weight: 600; }
+    .diff-file input { margin-top: 2px; color: #526371; font-weight: 400; }
+    .diff-status { min-height: 20px; margin: 14px 0 0; color: #71808c; font-size: 13px; }
+    .diff-status.error { color: #ae3434; }
+    .diff-empty { padding: 20px; border: 1px dashed #d5dde2; border-radius: 7px; color: #778692; text-align: center; }
+    @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
 
     .import-card { padding: 24px; }
@@ -176,6 +203,7 @@ def index_html():
   <nav class="workspace-switch" aria-label="工作区">
     <button id="routes-tab" class="active" type="button">接口试跑</button>
     <button id="sequences-tab" type="button">流程演练</button>
+    <button id="comparison-tab" type="button">版本对比</button>
     <button id="import-tab" type="button">导入 HAR</button>
   </nav>
   <main id="routes-page">
@@ -219,6 +247,28 @@ def index_html():
       <section id="sequence-results" class="sequence-results" aria-live="polite"></section>
     </div>
   </section>
+  <main id="comparison-page" class="diff-view" hidden>
+    <section class="diff-panel" aria-labelledby="comparison-title">
+      <h1 id="comparison-title">OpenAPI 版本对比</h1>
+      <p class="subtitle">选择较早和较新的 OpenAPI JSON/YAML 文件，查看接口、参数、请求体与响应结构的变化。</p>
+      <div class="diff-files">
+        <label class="diff-file" for="comparison-before">较早版本<input id="comparison-before" type="file" accept=".json,.yaml,.yml,application/json,text/yaml"></label>
+        <label class="diff-file" for="comparison-after">较新版本<input id="comparison-after" type="file" accept=".json,.yaml,.yml,application/json,text/yaml"></label>
+      </div>
+      <div class="diff-actions">
+        <button id="compare-openapi" class="primary" type="button">开始对比</button>
+        <button id="download-openapi-diff" type="button" disabled>下载当前差异报告</button>
+      </div>
+      <p id="comparison-status" class="diff-status" role="status" aria-live="polite">请选择两份 OpenAPI 文件。</p>
+      <div class="diff-filters">
+        <label class="field" for="comparison-query">筛选接口<input id="comparison-query" type="search" placeholder="输入方法、路径或变化说明" disabled></label>
+        <label class="field" for="comparison-type">变化类型<select id="comparison-type" disabled><option value="">全部变化</option><option value="added">新增</option><option value="removed">删除</option><option value="changed">变更</option></select></label>
+        <label class="field" for="comparison-kind">契约部分<select id="comparison-kind" disabled><option value="">全部部分</option><option value="operation">接口</option><option value="parameter">参数</option><option value="request_body">请求体</option><option value="response">响应</option></select></label>
+      </div>
+      <p id="comparison-summary" class="diff-summary"></p>
+      <div id="comparison-changes" class="diff-changes" aria-live="polite"><div class="diff-empty">对比后将在此显示变化。</div></div>
+    </section>
+  </main>
   <main id="import-page" class="import-page" hidden>
     <section class="import-card" aria-labelledby="import-title">
       <h1 id="import-title">从 HAR 生成本地接口</h1>
@@ -255,8 +305,22 @@ def index_html():
       const sequenceStatus = document.querySelector('#sequence-status');
       const sequenceResults = document.querySelector('#sequence-results');
       const sequenceName = document.querySelector('#sequence-name');
+      const comparisonPage = document.querySelector('#comparison-page');
+      const comparisonTab = document.querySelector('#comparison-tab');
+      const comparisonBefore = document.querySelector('#comparison-before');
+      const comparisonAfter = document.querySelector('#comparison-after');
+      const comparisonButton = document.querySelector('#compare-openapi');
+      const comparisonStatus = document.querySelector('#comparison-status');
+      const comparisonSummary = document.querySelector('#comparison-summary');
+      const comparisonChanges = document.querySelector('#comparison-changes');
+      const comparisonQuery = document.querySelector('#comparison-query');
+      const comparisonType = document.querySelector('#comparison-type');
+      const comparisonKind = document.querySelector('#comparison-kind');
+      const downloadDiffButton = document.querySelector('#download-openapi-diff');
       let routes = [];
       let active = -1;
+      let contractChanges = [];
+      let comparedFileNames = { before: '', after: '' };
       let fieldCounter = 0;
       let webhookConfig = { url: '' };
       let selectedEventId = null;
@@ -298,13 +362,16 @@ def index_html():
       function showPage(page) {
         routesPage.hidden = page !== 'routes';
         sequenceView.hidden = page !== 'sequences';
+        comparisonPage.hidden = page !== 'comparison';
         importPage.hidden = page !== 'import';
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
+        comparisonTab.classList.toggle('active', page === 'comparison');
         importTab.classList.toggle('active', page === 'import');
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
+      comparisonTab.addEventListener('click', () => showPage('comparison'));
       sequencesTab.addEventListener('click', async () => {
         showPage('sequences');
         sequenceStatus.textContent = '';
@@ -317,6 +384,161 @@ def index_html():
         }
       });
       importTab.addEventListener('click', () => showPage('import'));
+
+      const changeStatusLabels = { added: '新增', removed: '删除', changed: '变更' };
+      const changeKindLabels = { operation: '接口', parameter: '参数', request_body: '请求体', response: '响应' };
+
+      function visibleContractChanges() {
+        const query = comparisonQuery.value.trim().toLocaleLowerCase();
+        return contractChanges.filter(change => {
+          if (comparisonType.value && change.status !== comparisonType.value) return false;
+          if (comparisonKind.value && change.kind !== comparisonKind.value) return false;
+          const haystack = [change.method, change.path, change.field, change.summary].join(' ').toLocaleLowerCase();
+          return !query || haystack.includes(query);
+        });
+      }
+
+      function setComparisonReady(ready) {
+        comparisonQuery.disabled = !ready;
+        comparisonType.disabled = !ready;
+        comparisonKind.disabled = !ready;
+        downloadDiffButton.disabled = !ready;
+      }
+
+      function renderContractChanges() {
+        const changes = visibleContractChanges();
+        comparisonSummary.textContent = contractChanges.length
+          ? '共发现 ' + contractChanges.length + ' 项变化，当前显示 ' + changes.length + ' 项。'
+          : '';
+        comparisonChanges.replaceChildren();
+        if (!contractChanges.length) {
+          comparisonChanges.append(el('div', '两个版本没有发现接口契约变化。', 'diff-empty'));
+          return;
+        }
+        if (!changes.length) {
+          comparisonChanges.append(el('div', '没有符合当前筛选条件的变化。', 'diff-empty'));
+          return;
+        }
+        changes.forEach(change => {
+          const card = el('article', undefined, 'diff-change');
+          const heading = el('div', undefined, 'diff-change-head');
+          heading.append(el('strong', change.method + ' ' + change.path));
+          heading.append(el('span', changeStatusLabels[change.status] || change.status, 'diff-badge ' + change.status));
+          heading.append(el('span', changeKindLabels[change.kind] || change.kind, 'diff-badge'));
+          card.append(heading, el('p', change.summary + ' · ' + change.field));
+          const before = el('details');
+          before.append(el('summary', '较早版本定义'));
+          before.append(el('pre', pretty(change.before)));
+          const after = el('details');
+          after.append(el('summary', '较新版本定义'));
+          after.append(el('pre', pretty(change.after)));
+          card.append(before, after);
+
+          const routeIndex = routes.findIndex(route => !route.isHar &&
+            route.method.toUpperCase() === change.method && route.path === change.path);
+          const jump = el('button', '查看接口详情');
+          jump.type = 'button';
+          if (routeIndex < 0) {
+            jump.title = '当前模拟服务未加载此接口';
+            jump.addEventListener('click', () => {
+              comparisonStatus.textContent = '当前模拟服务未加载 ' + change.method + ' ' + change.path + '，无法跳转；请用包含该接口的 OpenAPI 文档启动服务后查看详情。';
+              comparisonStatus.className = 'diff-status';
+            });
+          } else {
+            jump.addEventListener('click', () => {
+              showPage('routes');
+              showRoute(routeIndex);
+              detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }
+          card.append(jump);
+          comparisonChanges.append(card);
+        });
+      }
+
+      [comparisonQuery, comparisonType, comparisonKind].forEach(control => {
+        control.addEventListener(control === comparisonQuery ? 'input' : 'change', renderContractChanges);
+      });
+
+      [comparisonBefore, comparisonAfter].forEach(input => input.addEventListener('change', () => {
+        contractChanges = [];
+        setComparisonReady(false);
+        comparisonSummary.textContent = '';
+        comparisonChanges.replaceChildren(el('div', '重新选择文件后，请再次开始对比。', 'diff-empty'));
+        comparisonStatus.textContent = '文件已更改，请重新开始对比。';
+        comparisonStatus.className = 'diff-status';
+      }));
+
+      comparisonButton.addEventListener('click', async () => {
+        const beforeFile = comparisonBefore.files[0];
+        const afterFile = comparisonAfter.files[0];
+        if (!beforeFile || !afterFile) {
+          comparisonStatus.textContent = '请先选择较早版本和较新版本文件。';
+          comparisonStatus.className = 'diff-status error';
+          return;
+        }
+        comparisonButton.disabled = true;
+        setComparisonReady(false);
+        comparisonStatus.textContent = '正在读取并比较 OpenAPI 文档…';
+        comparisonStatus.className = 'diff-status';
+        comparisonChanges.replaceChildren();
+        try {
+          const [before, after] = await Promise.all([beforeFile.text(), afterFile.text()]);
+          const response = await fetch('/_mockdock/openapi-diff', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ before, after })
+          });
+          let result = {};
+          try { result = await response.json(); } catch (_) {}
+          if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+          contractChanges = Array.isArray(result.changes) ? result.changes : [];
+          comparedFileNames = { before: beforeFile.name, after: afterFile.name };
+          comparisonQuery.value = '';
+          comparisonType.value = '';
+          comparisonKind.value = '';
+          setComparisonReady(true);
+          renderContractChanges();
+          comparisonStatus.textContent = contractChanges.length
+            ? '对比完成：' + beforeFile.name + ' → ' + afterFile.name
+            : '对比完成，两个版本没有发现接口契约变化。';
+        } catch (error) {
+          contractChanges = [];
+          renderContractChanges();
+          comparisonStatus.textContent = '对比失败：' + error.message;
+          comparisonStatus.className = 'diff-status error';
+        } finally {
+          comparisonButton.disabled = false;
+        }
+      });
+
+      downloadDiffButton.addEventListener('click', () => {
+        const changes = visibleContractChanges();
+        const report = {
+          title: 'OpenAPI 版本差异报告',
+          generated_at: new Date().toISOString(),
+          before_file: comparedFileNames.before,
+          after_file: comparedFileNames.after,
+          filters_applied: {
+            query: comparisonQuery.value.trim(),
+            status: comparisonType.value || null,
+            kind: comparisonKind.value || null
+          },
+          total_changes: contractChanges.length,
+          matching_changes: changes.length,
+          export_scope: 'filtered_changes',
+          changes
+        };
+        const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = el('a');
+        link.href = url;
+        link.download = 'openapi-diff-report.json';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      });
 
       function updateImportControls() {
         const selected = harEntries.querySelectorAll('input[type="checkbox"]:checked').length;

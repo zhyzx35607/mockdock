@@ -36,6 +36,12 @@ python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 
 中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
 
+## 对比两个 OpenAPI 版本
+
+启动 Mockdock 并打开管理页，在顶部选择“版本对比”，分别选择旧版和新版 OpenAPI JSON/YAML 文件并开始比较。页面会汇总新增、删除和变更的接口，并显示操作参数、请求体及响应结构的差异。可按接口或变更类型筛选结果，选择接口跳转到对应详情，也可下载 JSON 差异报告供发布前评审。
+
+例如，可以复制 [examples/openapi.yaml](examples/openapi.yaml) 并修改接口、参数或响应定义，再将原文件和修改后的文件作为两个版本导入。比较只读取上传的文档，不会替换当前模拟服务使用的 OpenAPI 文件。
+
 ## 从浏览器 HAR 导入接口
 
 1. 在浏览器开发者工具的「网络」面板中访问要模拟的页面，并触发所需接口。确认目标请求有响应内容。
