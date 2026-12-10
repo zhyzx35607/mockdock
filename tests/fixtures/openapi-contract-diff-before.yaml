@@ -1,0 +1,47 @@
+openapi: 3.0.3
+info:
+  title: Contract diff smoke sample
+  version: 1.0.0
+paths:
+  /api/books:
+    get:
+      summary: List books
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          example: classics
+      responses:
+        '200':
+          description: Books
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    title:
+                      type: string
+    post:
+      summary: Create book
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+      responses:
+        '201':
+          description: Created
+  /api/profile:
+    get:
+      summary: Current profile
+      responses:
+        '200':
+          description: Profile
