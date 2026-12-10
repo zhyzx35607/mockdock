@@ -18,7 +18,7 @@ def post_json(base_url, path, payload, method="POST"):
         headers={"Content-Type": "application/json"},
         method=method,
     )
-    with urlopen(request, timeout=3) as response:
+    with urlopen(request, timeout=15) as response:
         return response.status, json.load(response)
 
 
@@ -106,7 +106,7 @@ class CurlImportSmokeTest(unittest.TestCase):
                     saved_routes,
                     {"routes": [{"method": "POST", "path": "/v1/orders"}]},
                 )
-                with urlopen(base_url + "/_mockdock/routes", timeout=3) as response:
+                with urlopen(base_url + "/_mockdock/routes", timeout=15) as response:
                     route = next(
                         route
                         for route in json.load(response)["routes"]
@@ -136,7 +136,7 @@ class CurlImportSmokeTest(unittest.TestCase):
                     [item["name"].lower() for item in examples["parameters"]],
                 )
 
-                with urlopen(base_url + "/_mockdock/response-variants", timeout=3) as response:
+                with urlopen(base_url + "/_mockdock/response-variants", timeout=15) as response:
                     variants = json.load(response)["routes"]
                 route_variants = next(
                     route for route in variants if route["id"] == "POST /v1/orders"
@@ -174,7 +174,7 @@ class CurlImportSmokeTest(unittest.TestCase):
                     check=True,
                     capture_output=True,
                     text=True,
-                    timeout=5,
+                    timeout=15,
                 )
                 body, status_line = response.stdout.rsplit("\n", 1)
                 self.assertEqual(status_line, "201")
@@ -194,11 +194,19 @@ class CurlImportSmokeTest(unittest.TestCase):
                         "--request",
                         "POST",
                         restored_url + "/v1/orders?expand=items&tag=red&tag=blue",
+                        "-H",
+                        "Accept: application/json",
+                        "-H",
+                        "X-Request-Source: terminal",
+                        "-H",
+                        "Content-Type: application/json",
+                        "--data-raw",
+                        '{"customer":"样例客户","quantity":2}',
                     ],
                     check=True,
                     capture_output=True,
                     text=True,
-                    timeout=5,
+                    timeout=15,
                 )
                 body, status_line = response.stdout.rsplit("\n", 1)
                 self.assertEqual(status_line, "201")

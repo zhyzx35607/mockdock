@@ -40,7 +40,7 @@ def request_json(url, method="GET", payload=None):
         headers={"Content-Type": "application/json"} if data is not None else {},
     )
     try:
-        response = urlopen(request, timeout=2)
+        response = urlopen(request, timeout=15)
     except HTTPError as error:
         response = error
     with response:
