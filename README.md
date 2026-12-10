@@ -212,3 +212,13 @@ python -m compileall -q mockdock tests
 ```
 
 测试会检查 HAR 解析与导入行为，也会通过中文 CLI 启动示例服务，验证场景请求、响应变体管理与重启持久化、Webhook 回调、多步图书流程的字段传递和响应，以及网页入口。
+
+### 延迟和错误场景现场验证
+
+2026-12-10 使用 `examples/openapi.yaml` 的临时副本启动本地 CLI 服务 `127.0.0.1:18763`。通过 `POST /_mockdock/response-variants` 为 `GET /users` 创建 `round2-slow`（状态码 200、延迟 350 ms、`X-Scenario-Check: slow`）和 `round2-error`（状态码 503、文本正文、`Retry-After: 3`、`X-Scenario-Check: error`），再通过 `PUT /_mockdock/response-variants/selected` 依次切换 `success`、`round2-slow`、`round2-error`，最后恢复 `success`。每次切换后都用 `curl -i` 请求 `/users` 检查真实 HTTP 响应。
+
+- `success` 返回 200、`Content-Type: application/json; charset=utf-8`、命中场景 ID `success`，正文包含用户 101 和 102。恢复该场景后再次返回 200 和相同正文。
+- `round2-slow` 返回 200、`X-Scenario-Check: slow`、命中场景 ID `round2-slow`，正文为 `{"mode":"slow","ok":true}`。配置延迟 350 ms，`curl -w '%{time_total}'` 实测 0.767860 秒。
+- `round2-error` 返回 503、`Content-Type: text/plain; charset=utf-8`、`Retry-After: 3`、`X-Scenario-Check: error`、命中场景 ID `round2-error`，正文为 `上游错误验证`。
+
+相关测试 `python3 -m unittest discover -s tests -p 'test_latency_error_scenarios.py'` 通过 1 项。全量测试 `python3 -m unittest discover -s tests` 通过 16 项，用时 35.810 秒。`gitleaks detect --source . --no-git --redact --exit-code 1` 扫描未发现泄露项。
