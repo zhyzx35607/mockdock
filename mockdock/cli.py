@@ -4,19 +4,66 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import sys
 
 from mockdock.openapi import OpenAPILoadError, load_openapi
 
 
+class _ChineseHelpFormatter(argparse.HelpFormatter):
+    def _format_usage(self, usage, actions, groups, prefix=None):
+        result = super()._format_usage(usage, actions, groups, prefix)
+        return result.replace("usage:", "用法:", 1)
+
+
+class _ChineseArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: 错误: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ChineseArgumentParser(
         prog="mockdock",
         description="从 OpenAPI 文档启动本地模拟服务，并在网页中试请求。",
+        formatter_class=_ChineseHelpFormatter,
+        add_help=False,
     )
-    parser.add_argument("-s", "--文档", "--spec", dest="spec", required=True, help="OpenAPI JSON/YAML 文件路径")
-    parser.add_argument("--主机", "--host", dest="host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
-    parser.add_argument("-p", "--端口", "--port", dest="port", type=int, default=8000, help="监听端口，默认 8000")
-    parser.add_argument("--场景", "--scenario", dest="scenario", help="全局默认响应场景名称，可被请求级选择覆盖")
+    parser._action_groups[0].title = "位置参数"
+    parser._action_groups[1].title = "选项"
+    parser.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    parser.add_argument("-s", "--文档", "--spec", dest="spec", required=True, metavar="文件", help="OpenAPI JSON/YAML 文件路径")
+    parser.add_argument("--主机", "--host", dest="host", default="127.0.0.1", metavar="地址", help="监听地址，默认 127.0.0.1")
+    parser.add_argument("-p", "--端口", "--port", dest="port", type=int, default=8000, metavar="端口", help="监听端口，默认 8000")
+    parser.add_argument("--场景", "--scenario", dest="scenario", metavar="名称", help="全局默认响应场景名称，可被请求级选择覆盖")
+    parser.add_argument(
+        "--导出-postman",
+        "--export-postman",
+        dest="postman_output",
+        metavar="文件",
+        help="将 OpenAPI 路由导出为 Postman Collection v2.1 后退出；使用 - 输出到终端",
+    )
+    parser.add_argument(
+        "--集合名称",
+        "--collection-name",
+        dest="collection_name",
+        metavar="名称",
+        help="Postman 集合名称，默认使用 OpenAPI 文件名",
+    )
+    parser.add_argument(
+        "--环境地址",
+        "--base-url",
+        dest="base_url",
+        metavar="URL",
+        help="Postman 请求使用的 Mock 服务地址，默认根据主机和端口生成",
+    )
+    parser.add_argument(
+        "--不含响应示例",
+        "--no-response-examples",
+        dest="include_responses",
+        action="store_false",
+        default=True,
+        help="导出时省略响应示例",
+    )
     return parser
 
 
@@ -30,6 +77,27 @@ def main(argv: list[str] | None = None) -> int:
         document = load_openapi(args.spec)
     except OpenAPILoadError as exc:
         parser.error(str(exc))
+
+    if args.postman_output:
+        try:
+            from mockdock.postman_export import export_collection_json
+            from mockdock.server import _build_routes
+
+            collection = export_collection_json(
+                _build_routes(document),
+                collection_name=args.collection_name or Path(args.spec).stem,
+                base_url=args.base_url or f"http://{args.host}:{args.port}",
+                include_responses=args.include_responses,
+            )
+            if args.postman_output == "-":
+                print(collection)
+            else:
+                output_path = Path(args.postman_output).expanduser()
+                output_path.write_text(collection + "\n", encoding="utf-8")
+                print(f"已导出 Postman 集合：{output_path}")
+        except (OSError, ValueError, ImportError) as exc:
+            parser.error(f"Postman 集合导出失败：{exc}")
+        return 0
 
     try:
         from mockdock.server import make_server

@@ -1051,6 +1051,89 @@ def _handler(
             self._send_json({"changes": compare_openapi_documents(before, after)})
             return True
 
+        def _postman_export_api(self, path: str, method: str) -> bool:
+            if path != "/_mockdock/postman-export":
+                return False
+            if method != "POST":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+
+            name = payload.get("collection_name", payload.get("name", "Mockdock 接口集合"))
+            base_url = payload.get("base_url")
+            include_responses = payload.get("include_responses", True)
+            route_ids = payload.get("route_ids")
+            if not isinstance(name, str) or not name.strip():
+                self._send_json({"error": "name 必须是非空字符串"}, 400)
+                return True
+            if not isinstance(base_url, str) or not base_url.strip():
+                self._send_json({"error": "base_url 必须是非空 URL"}, 400)
+                return True
+            if not isinstance(include_responses, bool):
+                self._send_json({"error": "include_responses 必须是布尔值"}, 400)
+                return True
+            if route_ids is not None and (
+                not isinstance(route_ids, list)
+                or any(not isinstance(identifier, str) for identifier in route_ids)
+            ):
+                self._send_json({"error": "route_ids 必须是字符串数组"}, 400)
+                return True
+
+            variants_by_id = {
+                item["id"]: item for item in variant_store.list_routes(openapi_routes)
+            }
+            export_routes = []
+            for route in routes:
+                identifier = route_id(route)
+                if route_ids is not None and identifier not in route_ids:
+                    continue
+                item = {
+                    key: route.get(key)
+                    for key in (
+                        "method",
+                        "path",
+                        "summary",
+                        "request_example",
+                        "request_examples",
+                        "response_example",
+                        "response_preview",
+                        "status",
+                    )
+                }
+                item["id"] = identifier
+                item["match_query"] = route.get("query_params")
+                variant = variants_by_id.get(identifier)
+                if variant is not None:
+                    item["variants"] = variant["variants"]
+                    item["selected"] = variant["selected"]
+                export_routes.append(item)
+
+            if route_ids is not None and not export_routes:
+                self._send_json({"error": "所选路由不存在"}, 404)
+                return True
+
+            from mockdock.postman_export import export_collection
+
+            try:
+                collection = export_collection(
+                    export_routes,
+                    collection_name=name.strip(),
+                    base_url=base_url.strip().rstrip("/"),
+                    include_responses=include_responses,
+                )
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return True
+            self._send_json(collection)
+            return True
+
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
@@ -1093,6 +1176,8 @@ def _handler(
             if self._webhook_api(path, method):
                 return
             if self._openapi_diff_api(path, method):
+                return
+            if self._postman_export_api(path, method):
                 return
             if path == "/_mockdock/sequences" and method == "GET":
                 with sequence_lock:
@@ -1144,6 +1229,7 @@ def _handler(
                             )
                         }
                         | {
+                            "id": route_id(route),
                             "response_preview": route.get(
                                 "response_preview",
                                 json.dumps(

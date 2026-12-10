@@ -26,6 +26,9 @@ def index_html():
     aside { overflow: hidden; align-self: start; }
     .side-title { padding: 16px 18px; border-bottom: 1px solid #edf0f2; font-weight: 650; }
     #routes { max-height: calc(100vh - 130px); overflow: auto; padding: 8px; }
+    .route-export-toolbar { padding: 10px 16px; border-bottom: 1px solid #edf0f2; }
+    .route-export-toolbar > button { width: 100%; }
+    #postman-export-panel { margin-top: 9px; }
     .route { display: flex; gap: 10px; width: 100%; padding: 11px 10px; border: 0; border-radius: 7px; text-align: left; color: inherit; background: transparent; cursor: pointer; }
     .route:hover, .route.active { background: #f0f5f7; }
     .route-path { overflow-wrap: anywhere; font: 13px/1.5 "IBM Plex Mono", monospace; }
@@ -34,6 +37,10 @@ def index_html():
     h1 { margin: 0 0 5px; font-size: 21px; font-weight: 650; }
     .subtitle { margin: 0 0 24px; color: #70808e; font-size: 13px; }
     .field { display: grid; gap: 7px; margin: 16px 0; }
+    .postman-export { margin: 12px 0; padding: 12px 14px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fbfcfc; }
+    .postman-export summary { color: #344754; font-size: 13px; font-weight: 650; cursor: pointer; }
+    .postman-export-option { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #445563; font-size: 13px; font-weight: 500; }
+    .postman-export-option input { width: 16px; min-height: 16px; margin: 0; accent-color: #167b60; }
     label, .label { color: #445563; font-size: 13px; font-weight: 600; }
     .hint { color: #82909a; font-weight: 400; }
     .section-title { margin: 24px 0 4px; font-size: 15px; font-weight: 650; }
@@ -248,7 +255,14 @@ def index_html():
   </main>
   <main id="routes-page">
 
-    <aside><div class="side-title">接口列表</div><nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav></aside>
+    <aside>
+      <div class="side-title">接口列表</div>
+      <div class="route-export-toolbar">
+        <button id="export-postman-collection" class="secondary" type="button" aria-expanded="false">导出 Postman 集合</button>
+        <div id="postman-export-panel" hidden></div>
+      </div>
+      <nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav>
+    </aside>
     <article id="detail">
       <div class="empty">请选择一个接口</div>
       <div class="field"><label for="scenario-select">响应场景</label><select id="scenario-select" disabled><option>加载接口后选择场景</option></select></div>
@@ -390,6 +404,8 @@ def index_html():
     (() => {
       const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
       const routeList = document.querySelector('#routes');
+      const postmanExportButton = document.querySelector('#export-postman-collection');
+      const postmanExportPanel = document.querySelector('#postman-export-panel');
       const detail = document.querySelector('#detail');
       const sequenceView = document.querySelector('#sequence-view');
       const sequenceSteps = document.querySelector('#sequence-steps');
@@ -465,6 +481,19 @@ def index_html():
       let harPreviewRows = [];
       let chosenHarFile = null;
       let curlRequest = null;
+
+      postmanExportButton.addEventListener('click', () => {
+        if (!postmanExportPanel.firstChild) {
+          postmanExportPanel.append(renderPostmanExportActions(null, 'Mockdock 接口集合'));
+        }
+        postmanExportPanel.hidden = !postmanExportPanel.hidden;
+        postmanExportButton.setAttribute('aria-expanded', String(!postmanExportPanel.hidden));
+        if (!postmanExportPanel.hidden) {
+          const actions = postmanExportPanel.querySelector('details');
+          if (actions) actions.open = true;
+          postmanExportPanel.querySelector('input[type="text"]')?.focus();
+        }
+      });
 
       function el(tag, text, className) {
         const node = document.createElement(tag);
@@ -2180,6 +2209,78 @@ def index_html():
         return actions;
       }
 
+      function renderPostmanExportActions(routeIds, suggestedName) {
+        const panel = el('details', undefined, 'postman-export');
+        const summary = el('summary', '导出 Postman 集合');
+        const nameInput = el('input');
+        nameInput.type = 'text';
+        nameInput.maxLength = 120;
+        nameInput.value = suggestedName || 'Mockdock 接口集合';
+        const baseUrlInput = el('input');
+        baseUrlInput.type = 'url';
+        baseUrlInput.value = window.location.origin;
+        const includeResponses = el('input');
+        includeResponses.type = 'checkbox';
+        includeResponses.checked = true;
+        const responseOption = el('label', undefined, 'postman-export-option');
+        responseOption.append(includeResponses, document.createTextNode('包含响应示例'));
+        const actions = el('div', undefined, 'actions');
+        const exportButton = el('button', '下载 Postman 集合', 'secondary');
+        exportButton.type = 'button';
+        const status = el('span', '', 'status');
+        status.setAttribute('role', 'status');
+        actions.append(exportButton, status);
+        panel.append(
+          summary,
+          field('集合名称', nameInput, ''),
+          field('环境地址', baseUrlInput, '导出的请求将发往此地址'),
+          responseOption,
+          actions
+        );
+
+        exportButton.addEventListener('click', async () => {
+          const name = nameInput.value.trim() || suggestedName || 'Mockdock 接口集合';
+          const baseUrl = baseUrlInput.value.trim();
+          if (!baseUrl) {
+            status.textContent = '请填写有效的环境地址';
+            status.className = 'status error';
+            baseUrlInput.focus();
+            return;
+          }
+          exportButton.disabled = true;
+          status.textContent = '正在生成集合…';
+          status.className = 'status';
+          try {
+            const payload = { collection_name: name, base_url: baseUrl, include_responses: includeResponses.checked };
+            if (Array.isArray(routeIds) && routeIds.length) payload.route_ids = routeIds;
+            const response = await fetch('/_mockdock/postman-export', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            let collection = {};
+            try { collection = await response.json(); } catch (_) {}
+            if (!response.ok) throw new Error(collection.error || ('HTTP ' + response.status));
+            const blob = new Blob([JSON.stringify(collection, null, 2)], { type: 'application/json;charset=utf-8' });
+            const downloadUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            const fileName = name.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() || 'mockdock-collection';
+            link.href = downloadUrl;
+            link.download = fileName + '.postman_collection.json';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+            status.textContent = '集合已下载，可导入 Postman';
+            status.className = 'status';
+          } catch (error) {
+            status.textContent = '导出失败：' + error.message;
+            status.className = 'status error';
+          } finally {
+            exportButton.disabled = false;
+          }
+        });
+        return panel;
+      }
+
       function showImportedRoute(route) {
         detail.replaceChildren();
         const title = el('h1', route.summary);
@@ -2189,7 +2290,13 @@ def index_html():
         queryPreview.className = 'har-preview';
         const matchDetails = el('div', undefined, 'field');
         matchDetails.append(matching, queryPreview);
-        detail.append(title, subtitle, renderShareActions(route.method, route.path, route.matchQuery), matchDetails);
+        detail.append(
+          title,
+          subtitle,
+          renderShareActions(route.method, route.path, route.matchQuery),
+          renderPostmanExportActions([route.method.toUpperCase() + ' ' + route.path], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path),
+          matchDetails
+        );
 
         const sendButton = el('button', '按记录参数发送', 'send');
         sendButton.type = 'button';
@@ -2253,7 +2360,12 @@ def index_html():
         detail.replaceChildren();
         const title = el('h1', route.operation.summary || route.path);
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
-        detail.append(title, subtitle, renderShareActions(route.method, route.path));
+        detail.append(
+          title,
+          subtitle,
+          renderShareActions(route.method, route.path),
+          renderPostmanExportActions([route.method.toUpperCase() + ' ' + route.path], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path)
+        );
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
         detail.append(renderRequestResponseRulesPanel(route, requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : '', Boolean(requestRuleLoadError)));
 
