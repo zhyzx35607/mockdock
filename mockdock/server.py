@@ -1450,6 +1450,17 @@ def _handler(
             if path == "/__mockdock/health" and method in {"GET", "HEAD"}:
                 self._send_json({"status": "ok"})
                 return
+            if path in {"/docs", "/docs/"} and method in {"GET", "HEAD"}:
+                from .shareable_api_console import render_api_console_page
+
+                payload = render_api_console_page().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                if method != "HEAD":
+                    self.wfile.write(payload)
+                return
             if path == "/_mockdock/share" and method in {"GET", "HEAD"}:
                 from .request_share import render_share_page
 
