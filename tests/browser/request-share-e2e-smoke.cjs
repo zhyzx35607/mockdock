@@ -151,11 +151,17 @@ async function readApi(page, endpoint, options) {
     assert((await sharePage.locator('#share-body').inputValue()).includes('route-example'));
 
     const query = { q: '分享页联调', repeated: ['a', 'b'] };
-    const headers = { 'Content-Type': 'application/json', 'X-Share-Smoke': 'sent-from-browser' };
+    const authorizationSentinel = 'share-smoke-secret-sentinel';
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Share-Smoke': 'sent-from-browser',
+      Authorization: 'Bearer ' + authorizationSentinel
+    };
     const requestBody = { title: '真实浏览器调用', count: 3 };
     await sharePage.locator('#share-query').fill('q=' + query.q + '\nrepeated=a\nrepeated=b');
     await sharePage.locator('#share-headers').fill(
-      'Content-Type: application/json\nX-Share-Smoke: ' + headers['X-Share-Smoke']
+      'Content-Type: application/json\nX-Share-Smoke: ' + headers['X-Share-Smoke'] +
+      '\nAuthorization: ' + headers.Authorization
     );
     await sharePage.locator('#share-body').fill(JSON.stringify(requestBody, null, 2));
     await sharePage.locator('#share-send').click();
@@ -179,6 +185,7 @@ async function readApi(page, endpoint, options) {
     assert(record, 'the real Mockdock request log contains the share page call');
     assert.deepEqual(record.query, { q: [query.q], repeated: query.repeated });
     assert.equal(Object.entries(record.headers).find(([name]) => name.toLowerCase() === 'x-share-smoke')?.[1], headers['X-Share-Smoke']);
+    assert(!JSON.stringify(record).includes(authorizationSentinel), 'the request log does not expose authorization secrets');
     assert.deepEqual(record.body, requestBody);
     console.log('Request-share E2E smoke passed: create route, open share page, call real mock, inspect response and request log.');
   } finally {

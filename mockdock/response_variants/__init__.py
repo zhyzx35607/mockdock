@@ -53,6 +53,14 @@ class ResponseVariantStore:
                 self._selected.pop(identifier, None)
                 raise
 
+    def unregister_route(self, route: dict[str, Any]) -> None:
+        """Remove a route registration after a failed route creation."""
+        with self._lock:
+            identifier = route_id(route)
+            self._route_ids.discard(identifier)
+            self._variants.pop(identifier, None)
+            self._selected.pop(identifier, None)
+
     def _initialize_route(self, route: dict[str, Any]) -> None:
         operation = route["operation"]
         default_response = {

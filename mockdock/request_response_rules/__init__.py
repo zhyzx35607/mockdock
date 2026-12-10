@@ -28,6 +28,23 @@ class RequestResponseRuleStore:
         if path is not None and path.is_file():
             self._load()
 
+    def register_route(self, route: dict[str, Any]) -> None:
+        """Make a newly created route available for request rules."""
+        with self._lock:
+            identifier = route_id(route)
+            if identifier in self._route_ids:
+                raise ValueError(f"路由已存在：{identifier}")
+            self._route_ids.add(identifier)
+            self._rules[identifier] = []
+
+    def unregister_route(self, route: dict[str, Any]) -> None:
+        """Remove a route registration after a failed route creation."""
+        with self._lock:
+            identifier = route_id(route)
+            self._route_ids.discard(identifier)
+            self._rules.pop(identifier, None)
+            self._configured_routes.discard(identifier)
+
     def list_routes(self, routes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         with self._lock:
             return [
