@@ -156,15 +156,22 @@ def _postman_response(example: Mapping[str, Any], original_request: Mapping[str,
         "_postman_previewlanguage": example.get("preview_language", "json"),
         "header": list(example.get("headers", [])),
         "cookie": [],
-        "body": example.get("body", ""),
+        "body": "" if code in {204, 205, 304} else example.get("body", ""),
     }
 
 
 def _selected_routes(routes: Sequence[Mapping[str, Any]], route_ids: Sequence[str] | None) -> list[Mapping[str, Any]]:
     if route_ids is None:
         return list(routes)
-    wanted = {str(item).upper() for item in route_ids}
-    return [route for route in routes if _route_id(route).upper() in wanted]
+
+    # HTTP methods are case-insensitive, but URL paths are not. Normalize only
+    # the method portion so selecting ``GET /Users`` never also exports
+    # ``GET /users``.
+    wanted = set()
+    for item in route_ids:
+        method, separator, path = str(item).partition(" ")
+        wanted.add(f"{method.upper()} {path}" if separator else str(item))
+    return [route for route in routes if _route_id(route) in wanted]
 
 
 def _form_fields(body: Any, media_type: str) -> list[dict[str, str]] | None:

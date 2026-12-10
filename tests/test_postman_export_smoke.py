@@ -9,10 +9,16 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
+from mockdock.postman_export import export_collection
 from mockdock.server import create_server
 
 
 class PostmanExportSmokeTest(unittest.TestCase):
+    def test_selection_normalizes_method_but_preserves_path_case(self):
+        routes = [{"method": "GET", "path": "/Users"}, {"method": "GET", "path": "/users"}]
+        collection = export_collection(routes, "大小写选择", "http://127.0.0.1:8000", route_ids=["gEt /Users"])
+        self.assertEqual([item["request"]["url"]["path"] for item in collection["item"]], [["Users"]])
+
     def test_exported_collection_is_usable_and_reports_invalid_selection(self):
         spec = {
             "openapi": "3.0.0",
@@ -91,7 +97,7 @@ class PostmanExportSmokeTest(unittest.TestCase):
                     "collection_name": "筛选集合",
                     "base_url": base_url,
                     "include_responses": False,
-                    "route_ids": ["GET /api/widgets"],
+                    "route_ids": ["gEt /api/widgets"],
                 })
                 self.assertEqual([item["request"]["method"] for item in selected["item"]], ["GET"])
                 self.assertNotIn("response", selected["item"][0])

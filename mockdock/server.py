@@ -1291,10 +1291,18 @@ def _handler(
             variants_by_id = {
                 item["id"]: item for item in variant_store.list_routes(openapi_routes)
             }
+            selected_route_ids = None
+            if route_ids is not None:
+                selected_route_ids = set()
+                for identifier in route_ids:
+                    method_name, separator, route_path = identifier.partition(" ")
+                    selected_route_ids.add(
+                        f"{method_name.upper()} {route_path}" if separator else identifier
+                    )
             export_routes = []
             for route in routes:
                 identifier = route_id(route)
-                if route_ids is not None and identifier not in route_ids:
+                if selected_route_ids is not None and identifier not in selected_route_ids:
                     continue
                 item = {
                     key: route.get(key)

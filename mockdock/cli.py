@@ -9,7 +9,7 @@ import sys
 from mockdock.openapi import OpenAPILoadError, load_openapi
 
 
-class _ChineseHelpFormatter(argparse.HelpFormatter):
+class _ChineseHelpFormatter(argparse.RawDescriptionHelpFormatter):
     def _format_usage(self, usage, actions, groups, prefix=None):
         result = super()._format_usage(usage, actions, groups, prefix)
         return result.replace("usage:", "用法:", 1)
@@ -24,7 +24,13 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="mockdock",
-        description="从 OpenAPI 文档启动本地模拟服务，并在网页中试请求。",
+        description="从 OpenAPI 文档启动本地模拟服务，并在网页中试请求；也可将路由导出为 Postman 集合。",
+        epilog=(
+            "导出示例：\n"
+            "  mockdock --文档 openapi.yaml --导出-postman mock.postman_collection.json "
+            "--集合名称 本地接口 --环境地址 http://127.0.0.1:8000\n"
+            "默认保留响应示例；传入 --不含响应示例 可省略。"
+        ),
         formatter_class=_ChineseHelpFormatter,
         add_help=False,
     )
