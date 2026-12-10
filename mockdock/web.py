@@ -165,6 +165,7 @@ def index_html():
     .diff-empty { padding: 20px; border: 1px dashed #d5dde2; border-radius: 7px; color: #778692; text-align: center; }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
+    @media (max-width: 760px) { main.playground-page { padding: 12px; } .playground-panel { padding: 18px; } .playground-layout { grid-template-columns: 1fr; } .playground-config { grid-template-columns: 1fr; } .playground-config button { justify-self: start; } .saved-payload-controls { grid-template-columns: 1fr 1fr; } .saved-payload-controls .field { grid-column: 1 / -1; } }
 
     .import-card { padding: 24px; }
     .import-card h1 { margin-bottom: 8px; }
@@ -205,6 +206,7 @@ def index_html():
     <button id="sequences-tab" type="button">流程演练</button>
     <button id="comparison-tab" type="button">版本对比</button>
     <button id="import-tab" type="button">导入 HAR</button>
+    <button id="playground-tab" type="button">Webhook 调试</button>
   </nav>
   <main id="routes-page">
 
@@ -295,6 +297,43 @@ def index_html():
       <div id="har-result" aria-live="polite"></div>
     </section>
   </main>
+  <main id="playground-page" class="playground-page" hidden>
+    <section class="playground-panel" aria-labelledby="playground-title">
+      <h1 id="playground-title">Webhook 事件调试</h1>
+      <p class="subtitle">向本地接收端发送自定义事件，并检查实际响应。</p>
+      <div class="playground-config">
+        <div class="field"><label for="playground-url">接收地址</label><input id="playground-url" type="url" placeholder="http://127.0.0.1:9000/webhook"></div>
+        <button id="save-playground-config" class="secondary" type="button">保存接收地址</button>
+      </div>
+      <p id="playground-config-status" class="playground-status" role="status"></p>
+      <div class="playground-layout">
+        <section class="playground-card" aria-labelledby="playground-editor-title">
+          <h2 id="playground-editor-title">事件编辑器</h2>
+          <div class="field"><label for="playground-event-name">事件名称</label><input id="playground-event-name" type="text" value="order.created" maxlength="200"></div>
+          <div class="field"><label for="playground-headers">请求头 JSON</label><textarea id="playground-headers" spellcheck="false">{}</textarea></div>
+          <div class="field"><label for="playground-payload">事件载荷 JSON</label><textarea id="playground-payload" spellcheck="false">{
+  "order_id": "order-42",
+  "status": "created"
+}</textarea></div>
+          <div class="playground-actions">
+            <button id="send-playground-event" class="send" type="button">发送事件</button>
+          </div>
+          <div class="saved-payload-controls">
+            <div class="field"><label for="saved-playground-name">常用载荷名称</label><input id="saved-playground-name" type="text" placeholder="例如：订单创建" maxlength="80"></div>
+            <button id="save-playground-payload" class="secondary" type="button">保存载荷</button>
+            <button id="delete-playground-payload" class="secondary" type="button">删除已选</button>
+          </div>
+          <div class="field"><label for="saved-playground-payloads">已保存载荷</label><select id="saved-playground-payloads"><option value="">选择常用载荷</option></select></div>
+          <p id="playground-editor-status" class="playground-status" role="status"></p>
+        </section>
+        <section class="playground-card" aria-labelledby="playground-history-title">
+          <h2 id="playground-history-title">发送记录</h2>
+          <div id="playground-events" class="playground-history"><div class="empty">正在读取记录…</div></div>
+          <div id="playground-event-detail" class="empty">发送或选择一条记录，查看接收端状态码和响应正文。</div>
+        </section>
+      </div>
+    </section>
+  </main>
   <script>
     (() => {
       const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
@@ -325,6 +364,9 @@ def index_html():
       let webhookConfig = { url: '' };
       let selectedEventId = null;
       let webhookEvents = [];
+      let playgroundConfig = { url: '' };
+      let selectedPlaygroundEventId = null;
+      let playgroundEvents = [];
       let sequenceDraft = [];
       let savedSequences = [];
       let responseVariants = new Map();
@@ -338,6 +380,8 @@ def index_html():
       const importPage = document.querySelector('#import-page');
       const routesTab = document.querySelector('#routes-tab');
       const importTab = document.querySelector('#import-tab');
+      const playgroundTab = document.querySelector('#playground-tab');
+      const playgroundPage = document.querySelector('#playground-page');
       const harFile = document.querySelector('#har-file');
       const harDropzone = document.querySelector('#har-dropzone');
       const harFileName = document.querySelector('#har-file-name');
@@ -364,10 +408,12 @@ def index_html():
         sequenceView.hidden = page !== 'sequences';
         comparisonPage.hidden = page !== 'comparison';
         importPage.hidden = page !== 'import';
+        playgroundPage.hidden = page !== 'playground';
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
         importTab.classList.toggle('active', page === 'import');
+        playgroundTab.classList.toggle('active', page === 'playground');
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
@@ -384,6 +430,10 @@ def index_html():
         }
       });
       importTab.addEventListener('click', () => showPage('import'));
+      playgroundTab.addEventListener('click', async () => {
+        showPage('playground');
+        await Promise.all([loadPlaygroundConfig(), refreshPlaygroundEvents()]);
+      });
 
       const changeStatusLabels = { added: '新增', removed: '删除', changed: '变更' };
       const changeKindLabels = { operation: '接口', parameter: '参数', request_body: '请求体', response: '响应' };
@@ -754,6 +804,159 @@ def index_html():
       function pretty(value) {
         if (value === undefined || value === null || value === '') return '(空)';
         return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      }
+
+      function savedPlaygroundPayloads() {
+        try {
+          const saved = JSON.parse(localStorage.getItem('mockdock.webhook-playground.payloads') || '[]');
+          return Array.isArray(saved) ? saved : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function renderSavedPlaygroundPayloads(selectedId = '') {
+        const select = document.querySelector('#saved-playground-payloads');
+        select.replaceChildren(el('option', '选择常用载荷'));
+        select.firstChild.value = '';
+        savedPlaygroundPayloads().forEach(item => {
+          const option = el('option', item.name);
+          option.value = item.id;
+          option.selected = item.id === selectedId;
+          select.append(option);
+        });
+      }
+
+      function playgroundEditorValue() {
+        const eventName = document.querySelector('#playground-event-name').value.trim();
+        if (!eventName) throw new Error('事件名称不能为空');
+        let headers;
+        let payload;
+        try {
+          headers = JSON.parse(document.querySelector('#playground-headers').value);
+        } catch (_) {
+          throw new Error('请求头必须是有效的 JSON');
+        }
+        if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+          throw new Error('请求头必须是 JSON 对象');
+        }
+        try {
+          payload = JSON.parse(document.querySelector('#playground-payload').value);
+        } catch (_) {
+          throw new Error('事件载荷必须是有效的 JSON');
+        }
+        return { event_name: eventName, headers, payload };
+      }
+
+      async function loadPlaygroundConfig() {
+        const status = document.querySelector('#playground-config-status');
+        try {
+          playgroundConfig = await webhookApi('/_mockdock/webhook/playground/config');
+          document.querySelector('#playground-url').value = playgroundConfig.url || '';
+          status.textContent = playgroundConfig.url ? '接收地址：' + playgroundConfig.url : '请配置 Webhook 接收地址';
+          status.className = 'playground-status';
+        } catch (error) {
+          status.textContent = '读取接收地址失败：' + error.message;
+          status.className = 'playground-status error';
+        }
+      }
+
+      function renderPlaygroundEvents() {
+        const list = document.querySelector('#playground-events');
+        list.replaceChildren();
+        if (!playgroundEvents.length) {
+          list.append(el('div', '还没有发送记录', 'empty'));
+          return;
+        }
+        playgroundEvents.forEach(event => {
+          const latest = event.attempts && event.attempts.length
+            ? event.attempts[event.attempts.length - 1]
+            : event;
+          const failed = latest.status === 'failed';
+          const item = el('button', undefined, 'event-item' + (selectedPlaygroundEventId === event.id ? ' active' : ''));
+          item.type = 'button';
+          item.append(el('span', event.event_name || '未命名事件', 'event-route'));
+          item.append(
+            el('span', latest.response_status ? 'HTTP ' + latest.response_status : (failed ? '失败' : '成功'), 'event-status' + (failed ? ' failed' : '')),
+            el('span', formatTime(event.sent_at), 'event-time'),
+            el('span', (event.attempts || []).length + ' 次发送', 'event-meta')
+          );
+          item.addEventListener('click', () => showPlaygroundEvent(event.id));
+          list.append(item);
+        });
+      }
+
+      function renderPlaygroundEvent(event) {
+        const pane = document.querySelector('#playground-event-detail');
+        selectedPlaygroundEventId = event.id;
+        pane.replaceChildren();
+        const actions = el('div', undefined, 'event-actions');
+        actions.append(el('strong', event.event_name + ' · ' + formatTime(event.sent_at)));
+        const replayButton = el('button', '重发事件');
+        replayButton.type = 'button';
+        replayButton.addEventListener('click', async () => {
+          replayButton.disabled = true;
+          replayButton.textContent = '正在重发…';
+          try {
+            const replayed = await webhookApi('/_mockdock/webhook/playground/events/' + encodeURIComponent(event.id) + '/replay', { method: 'POST' });
+            await refreshPlaygroundEvents();
+            renderPlaygroundEvent(replayed);
+          } catch (error) {
+            replayButton.disabled = false;
+            replayButton.textContent = '重发失败：' + error.message;
+          }
+        });
+        actions.append(replayButton);
+        pane.append(actions);
+
+        const requestSection = el('details', undefined, 'event-section');
+        requestSection.open = true;
+        requestSection.append(el('summary', '发送请求 · POST ' + (event.request.url || '')));
+        requestSection.append(el('pre', pretty(event.request)));
+        pane.append(requestSection);
+
+        (event.attempts || []).forEach((attempt, index) => {
+          const responseSection = el('details', undefined, 'event-section');
+          responseSection.open = index === event.attempts.length - 1;
+          const responseLabel = attempt.response_status ? '接收端响应 · HTTP ' + attempt.response_status : '接收端响应';
+          responseSection.append(el('summary', responseLabel + ' · ' + formatTime(attempt.attempted_at)));
+          responseSection.append(el('pre', pretty({
+            headers: attempt.response_headers || {},
+            body: attempt.response_body || '',
+            error: attempt.error || null
+          })));
+          pane.append(responseSection);
+        });
+        renderPlaygroundEvents();
+      }
+
+      async function showPlaygroundEvent(eventId) {
+        const pane = document.querySelector('#playground-event-detail');
+        pane.replaceChildren(el('div', '正在读取发送记录…', 'empty'));
+        try {
+          const result = await webhookApi('/_mockdock/webhook/playground/events/' + encodeURIComponent(eventId));
+          renderPlaygroundEvent(result.event || result);
+        } catch (error) {
+          pane.replaceChildren(el('div', '读取发送记录失败：' + error.message, 'empty error'));
+        }
+      }
+
+      async function refreshPlaygroundEvents() {
+        const list = document.querySelector('#playground-events');
+        try {
+          const result = await webhookApi('/_mockdock/webhook/playground/events');
+          playgroundEvents = result.events || [];
+          renderPlaygroundEvents();
+          if (selectedPlaygroundEventId && playgroundEvents.some(event => event.id === selectedPlaygroundEventId)) {
+            await showPlaygroundEvent(selectedPlaygroundEventId);
+          } else if (playgroundEvents.length) {
+            await showPlaygroundEvent(playgroundEvents[0].id);
+          } else {
+            selectedPlaygroundEventId = null;
+          }
+        } catch (error) {
+          list.replaceChildren(el('div', '读取发送记录失败：' + error.message, 'empty error'));
+        }
       }
 
       async function loadWebhookConfig() {
@@ -2260,6 +2463,102 @@ def index_html():
           status.className = 'hint error';
         } finally { button.disabled = false; }
       });
+      document.querySelector('#save-playground-config').addEventListener('click', async () => {
+        const button = document.querySelector('#save-playground-config');
+        const status = document.querySelector('#playground-config-status');
+        button.disabled = true;
+        try {
+          playgroundConfig = await webhookApi('/_mockdock/webhook/playground/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: document.querySelector('#playground-url').value.trim() })
+          });
+          status.textContent = playgroundConfig.url ? '接收地址已保存：' + playgroundConfig.url : '已清除接收地址';
+          status.className = 'playground-status';
+        } catch (error) {
+          status.textContent = '保存失败：' + error.message;
+          status.className = 'playground-status error';
+        } finally { button.disabled = false; }
+      });
+      document.querySelector('#send-playground-event').addEventListener('click', async () => {
+        const button = document.querySelector('#send-playground-event');
+        const status = document.querySelector('#playground-editor-status');
+        try {
+          const event = playgroundEditorValue();
+          button.disabled = true;
+          button.textContent = '正在发送…';
+          status.textContent = '';
+          const result = await webhookApi('/_mockdock/webhook/playground/events', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(event)
+          });
+          selectedPlaygroundEventId = result.id;
+          await refreshPlaygroundEvents();
+          status.textContent = '事件已发送，接收端返回 HTTP ' + (result.response_status || '无响应');
+          status.className = 'playground-status';
+        } catch (error) {
+          status.textContent = '发送失败：' + error.message;
+          status.className = 'playground-status error';
+        } finally {
+          button.disabled = false;
+          button.textContent = '发送事件';
+        }
+      });
+      document.querySelector('#save-playground-payload').addEventListener('click', () => {
+        const status = document.querySelector('#playground-editor-status');
+        const name = document.querySelector('#saved-playground-name').value.trim();
+        if (!name) {
+          status.textContent = '请填写常用载荷名称';
+          status.className = 'playground-status error';
+          return;
+        }
+        try {
+          const event = playgroundEditorValue();
+          const saved = savedPlaygroundPayloads();
+          const existing = saved.find(item => item.name === name);
+          const item = {
+            id: existing ? existing.id : (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+            name,
+            ...event
+          };
+          const next = existing ? saved.map(entry => entry.id === existing.id ? item : entry) : [...saved, item];
+          localStorage.setItem('mockdock.webhook-playground.payloads', JSON.stringify(next));
+          renderSavedPlaygroundPayloads(item.id);
+          status.textContent = '常用载荷已保存';
+          status.className = 'playground-status';
+        } catch (error) {
+          status.textContent = '保存失败：' + error.message;
+          status.className = 'playground-status error';
+        }
+      });
+      document.querySelector('#delete-playground-payload').addEventListener('click', () => {
+        const select = document.querySelector('#saved-playground-payloads');
+        const status = document.querySelector('#playground-editor-status');
+        const saved = savedPlaygroundPayloads();
+        const next = saved.filter(item => item.id !== select.value);
+        if (next.length === saved.length) {
+          status.textContent = '请先选择要删除的常用载荷';
+          status.className = 'playground-status error';
+          return;
+        }
+        localStorage.setItem('mockdock.webhook-playground.payloads', JSON.stringify(next));
+        renderSavedPlaygroundPayloads();
+        status.textContent = '常用载荷已删除';
+        status.className = 'playground-status';
+      });
+      document.querySelector('#saved-playground-payloads').addEventListener('change', event => {
+        const saved = savedPlaygroundPayloads().find(item => item.id === event.target.value);
+        if (!saved) return;
+        document.querySelector('#saved-playground-name').value = saved.name;
+        document.querySelector('#playground-event-name').value = saved.event_name;
+        document.querySelector('#playground-headers').value = JSON.stringify(saved.headers, null, 2);
+        document.querySelector('#playground-payload').value = JSON.stringify(saved.payload, null, 2);
+        const status = document.querySelector('#playground-editor-status');
+        status.textContent = '已载入常用载荷，可继续编辑';
+        status.className = 'playground-status';
+      });
+      renderSavedPlaygroundPayloads();
       loadDocument();
       loadWebhookConfig();
       refreshWebhookEvents();

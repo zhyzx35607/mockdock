@@ -734,6 +734,66 @@ def _handler(
                 return raw.decode("utf-8", errors="replace")
 
         def _webhook_api(self, path: str, method: str) -> bool:
+            if path == "/_mockdock/webhook/playground/config":
+                if method == "GET":
+                    self._send_json(playground.playground_config())
+                elif method == "POST":
+                    payload = self._request_body() or {}
+                    if not isinstance(payload, dict):
+                        self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                        return True
+                    try:
+                        self._send_json(
+                            playground.configure_playground(payload.get("url", ""))
+                        )
+                    except ValueError as error:
+                        self._send_json({"error": str(error)}, 400)
+                else:
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+
+            if path == "/_mockdock/webhook/playground/events":
+                if method == "GET":
+                    self._send_json({"events": playground.playground_events()})
+                    return True
+                if method == "POST":
+                    payload = self._request_body()
+                    if not isinstance(payload, dict):
+                        self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                        return True
+                    try:
+                        event = playground.send_playground_event(
+                            payload.get("event_name"),
+                            payload.get("headers", {}),
+                            payload.get("payload"),
+                        )
+                    except ValueError as error:
+                        self._send_json({"error": str(error)}, 400)
+                    else:
+                        self._send_json(event)
+                    return True
+
+            prefix = "/_mockdock/webhook/playground/events/"
+            if path.startswith(prefix):
+                suffix = path[len(prefix):]
+                if suffix.endswith("/replay") and method == "POST":
+                    event_id = suffix[:-len("/replay")]
+                    event = playground.replay_playground_event(event_id)
+                    if event is None:
+                        self._send_json({"error": "未找到 Webhook 调试事件"}, 404)
+                    else:
+                        self._send_json(event)
+                    return True
+                if "/" not in suffix and method == "GET":
+                    event = playground.playground_event(suffix)
+                    if event is None:
+                        self._send_json({"error": "未找到 Webhook 调试事件"}, 404)
+                    else:
+                        self._send_json(event)
+                    return True
+                self._send_json({"error": "未找到 Webhook 调试接口"}, 404)
+                return True
+
             if path == "/_mockdock/webhook/config":
                 if method == "GET":
                     self._send_json(playground.config())

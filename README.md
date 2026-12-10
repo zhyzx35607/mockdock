@@ -1,6 +1,6 @@
 # Mockdock
 
-Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景和可编辑的响应变体、多步流程演练和 Webhook 回调记录。
+Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景和可编辑的响应变体、多步流程演练、Webhook 调试工作台和回调记录。
 
 ## 功能
 
@@ -13,6 +13,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
 - 在路由详情为接口创建、编辑、启用或停用正常、慢响应和业务错误等场景，设置延迟、状态码、响应头及 JSON 或文本正文，并选择默认场景。
 - 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
+- 在 Webhook 调试工作台编辑事件名、请求头和 JSON 载荷，向本地接收端发送、保存常用载荷并重发。
 - 查看 Webhook 回调事件、请求和响应，并重放失败事件。
 - 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
 - 未配置具名场景的接口继续使用 OpenAPI 响应示例或 Schema 生成默认响应。
@@ -207,6 +208,27 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 
 本地接收端会在终端显示收到的事件并返回 `202`。若接收端暂时不可用，失败记录会保留在网页中，启动接收端后即可重放。
 
+## 使用 Webhook 调试工作台
+
+Webhook 调试工作台用于主动构造事件并检查接收端的真实响应。先按“安装与启动”启动 Mockdock，再在另一个终端运行仓库提供的本地接收示例：
+
+```sh
+python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
+```
+
+打开 `http://127.0.0.1:8000/`，进入“Webhook 调试”工作区并将接收地址设为 `http://127.0.0.1:9000/webhook`。填写事件名称、需要发送的请求头和 JSON 载荷后，点击发送。工作台会列出发送记录；选中一条记录可查看实际接收端返回的状态码、响应头和响应正文，也可以重发该事件。常用载荷可保存后再次载入编辑，便于反复验证同类事件。
+
+例如，可将事件名称填写为 `order.created`，请求头填写为 `X-Source: mockdock`，JSON 载荷填写为：
+
+```json
+{
+  "order_id": "order-1001",
+  "status": "created"
+}
+```
+
+本地示例接收端会在终端打印收到的请求头和 JSON 载荷，并返回 `202` 和 JSON 确认正文。工作台显示的发送内容与接收端输出可用于核对事件数据；选择记录并重发后，可再次查看该次接收响应。
+
 ## 检查与测试
 
 安装项目、运行测试和代码编译检查：
@@ -218,3 +240,13 @@ python -m compileall -q mockdock tests
 ```
 
 测试会检查 HAR 解析与导入行为，也会通过中文 CLI 启动示例服务，验证场景请求、响应变体管理与重启持久化、Webhook 回调、多步图书流程的字段传递和响应，以及网页入口。
+
+### 延迟和错误场景现场验证
+
+2026-12-10 使用 `examples/openapi.yaml` 的临时副本启动本地 CLI 服务 `127.0.0.1:18763`。通过 `POST /_mockdock/response-variants` 为 `GET /users` 创建 `round2-slow`（状态码 200、延迟 350 ms、`X-Scenario-Check: slow`）和 `round2-error`（状态码 503、文本正文、`Retry-After: 3`、`X-Scenario-Check: error`），再通过 `PUT /_mockdock/response-variants/selected` 依次切换 `success`、`round2-slow`、`round2-error`，最后恢复 `success`。每次切换后都用 `curl -i` 请求 `/users` 检查真实 HTTP 响应。
+
+- `success` 返回 200、`Content-Type: application/json; charset=utf-8`、命中场景 ID `success`，正文包含用户 101 和 102。恢复该场景后再次返回 200 和相同正文。
+- `round2-slow` 返回 200、`X-Scenario-Check: slow`、命中场景 ID `round2-slow`，正文为 `{"mode":"slow","ok":true}`。配置延迟 350 ms，`curl -w '%{time_total}'` 实测 0.767860 秒。
+- `round2-error` 返回 503、`Content-Type: text/plain; charset=utf-8`、`Retry-After: 3`、`X-Scenario-Check: error`、命中场景 ID `round2-error`，正文为 `上游错误验证`。
+
+相关测试 `python3 -m unittest discover -s tests -p 'test_latency_error_scenarios.py'` 通过 1 项。全量测试 `python3 -m unittest discover -s tests` 通过 16 项，用时 35.810 秒。`gitleaks detect --source . --no-git --redact --exit-code 1` 扫描未发现泄露项。
