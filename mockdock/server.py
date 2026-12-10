@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -326,6 +327,40 @@ def _handler(
             if self.command != "HEAD":
                 self.wfile.write(payload)
 
+        def _send_mock_response(
+            self,
+            value: Any,
+            status: int,
+            headers: dict[str, str] | None = None,
+            body_type: str = "json",
+        ) -> None:
+            self.send_response(status)
+            no_body = status in {204, 205, 304}
+            payload = (
+                b""
+                if no_body
+                else value.encode("utf-8")
+                if body_type == "text"
+                else _json_bytes(value)
+            )
+            content_type = (
+                "text/plain; charset=utf-8"
+                if body_type == "text"
+                else "application/json; charset=utf-8"
+            )
+            response_headers = {"content-type": ("Content-Type", content_type)}
+            for name, header_value in (headers or {}).items():
+                lowered = str(name).lower()
+                if lowered not in {"content-length", "connection", "transfer-encoding"}:
+                    response_headers[lowered] = (str(name), str(header_value))
+            if not no_body:
+                response_headers["content-length"] = ("Content-Length", str(len(payload)))
+            for name, header_value in response_headers.values():
+                self.send_header(name, header_value)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(payload)
+
         def _matching_route(
             self,
             method: str,
@@ -471,12 +506,18 @@ def _handler(
             parsed = urlsplit(self.path)
             query = parse_qs(parsed.query, keep_blank_values=True)
             query_variant = next(iter(query.get("__mockdock_variant", [])), None)
+            if query_variant is None:
+                query_variant = next(iter(query.get("__variant", [])), None)
             explicit_variant = selected_variant or self.headers.get("X-Mockdock-Variant")
             if explicit_variant or query_variant:
                 response = variant_store.response(
                     identifier, explicit_variant, query_variant
                 )
                 if response["id"] in {explicit_variant, query_variant}:
+                    return response
+            if selected is not None:
+                response = variant_store.response(identifier, selected)
+                if response["id"] == selected:
                     return response
             matched_rule = rule_store.match(
                 identifier,
@@ -544,9 +585,12 @@ def _handler(
             except StopIteration:
                 self._send_json({"error": f"未找到路由：{identifier}"}, 404)
                 return True
-            valid_variants = {variant["id"] for variant in existing_route["variants"]}
+            valid_variants = {
+                variant["id"] for variant in existing_route["variants"]
+                if variant["enabled"]
+            }
             if not isinstance(default_response_id, str) or default_response_id not in valid_variants:
-                self._send_json({"error": "默认响应必须选择此接口已有的响应变体"}, 400)
+                self._send_json({"error": "默认响应必须选择此接口已启用的响应场景"}, 400)
                 return True
             if not isinstance(rules, list):
                 self._send_json({"error": "rules 必须是有序规则数组"}, 400)
@@ -554,7 +598,7 @@ def _handler(
             for rule in rules:
                 variant_id = rule.get("response_variant_id") if isinstance(rule, dict) else None
                 if not isinstance(variant_id, str) or variant_id not in valid_variants:
-                    self._send_json({"error": "每条规则都必须选择此接口已有的响应变体"}, 400)
+                    self._send_json({"error": "每条规则都必须选择此接口已启用的响应场景"}, 400)
                     return True
             old_default = existing_route["selected"]
             try:
@@ -617,10 +661,33 @@ def _handler(
                     result = variant_store.select(identifier, payload.get("variant_id"))
                     self._send_json({"variant": result})
                 elif method == "PATCH" and path == base_path:
+                    variant_id = payload.get("variant_id")
+                    changes = payload.get("variant")
+                    route_rules = next(
+                        (
+                            item
+                            for item in rule_store.list_routes(openapi_routes)
+                            if item["id"] == identifier
+                        ),
+                        None,
+                    )
+                    if (
+                        isinstance(changes, dict)
+                        and changes.get("enabled") is False
+                        and route_rules
+                        and any(
+                            rule["response_variant_id"] == variant_id
+                            for rule in route_rules["rules"]
+                        )
+                    ):
+                        self._send_json(
+                            {"error": "此响应场景仍被请求规则引用，请先修改规则"}, 409
+                        )
+                        return True
                     result = variant_store.update(
                         identifier,
-                        payload.get("variant_id"),
-                        payload.get("variant"),
+                        variant_id,
+                        changes,
                     )
                     self._send_json({"variant": result})
                 elif method == "DELETE" and path == base_path:
@@ -826,8 +893,19 @@ def _handler(
                         request.get("scenario"),
                         request.get("variant") or request.get("variant_id"),
                     )
+                    latency_ms = response.get("latency_ms", 0)
+                    if latency_ms:
+                        time.sleep(latency_ms / 1000)
                     self._send_json(
-                        {"status": response["status"], "body": response["body"]}
+                        {
+                            "status": response["status"],
+                            "body": response["body"],
+                            "headers": response.get("headers", {}),
+                            "latency_ms": latency_ms,
+                            "scenario_id": response.get("id"),
+                            "scenario_name": response.get("name"),
+                            "body_type": response.get("body_type", "json"),
+                        }
                     )
                 else:
                     self._send_json({"error": "未找到模拟路由"}, 404)
@@ -927,6 +1005,10 @@ def _handler(
                 selected = self.headers.get("X-Mockdock-Scenario") or next(
                     iter(query.get("__scenario", [])), None
                 )
+                if selected is None:
+                    selected = self.headers.get("X-Mockdock-Variant") or next(
+                        iter(query.get("__variant", [])), None
+                    )
                 response = self._response(
                     route,
                     selected,
@@ -935,9 +1017,10 @@ def _handler(
                 )
                 response_headers = dict(response.get("headers", {}))
                 response_name = str(response.get("name", response.get("id", "响应")))
-                response_headers["X-Mockdock-Response-Name"] = quote(
-                    response_name, safe=""
-                )
+                response_id = str(response.get("id", ""))
+                response_headers["X-Mockdock-Response-Name"] = quote(response_name, safe="")
+                response_headers["X-Mockdock-Scenario-Name"] = quote(response_name, safe="")
+                response_headers["X-Mockdock-Scenario-Id"] = quote(response_id, safe="")
                 matched_rule = response.pop("matched_rule", None)
                 if matched_rule is not None:
                     response_headers["X-Mockdock-Matched-Rule"] = quote(
@@ -945,6 +1028,9 @@ def _handler(
                         safe="",
                     )
                 response["headers"] = response_headers
+                latency_ms = response.get("latency_ms", 0)
+                if latency_ms:
+                    time.sleep(latency_ms / 1000)
                 playground.dispatch(
                     {
                         "method": method,
@@ -954,7 +1040,12 @@ def _handler(
                     },
                     response,
                 )
-                self._send_json(response["body"], response["status"], response["headers"])
+                self._send_mock_response(
+                    response["body"],
+                    response["status"],
+                    response["headers"],
+                    response.get("body_type", "json"),
+                )
             else:
                 matching_path = [
                     item for item in routes if item["pattern"].fullmatch(path)

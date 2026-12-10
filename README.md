@@ -11,7 +11,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 按 HTTP 方法、路径和 HAR 记录中的查询参数匹配导入路由。
 - 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
 - 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
-- 为每个 OpenAPI 接口创建、编辑、删除成功、空结果和业务错误等响应变体，并保存当前选择。
+- 在路由详情为接口创建、编辑、启用或停用正常、慢响应和业务错误等场景，设置延迟、状态码、响应头及 JSON 或文本正文，并选择默认场景。
 - 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
 - 查看 Webhook 回调事件、请求和响应，并重放失败事件。
 - 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
@@ -105,26 +105,27 @@ curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 
 单次请求中的 `X-Mockdock-Scenario` 或 `__scenario` 优先于 CLI 全局场景；同时提供时请求头优先。若请求指定的场景不属于当前接口，会尝试 CLI 全局场景，再回退到接口 `default`；没有场景配置的接口使用 OpenAPI 默认响应。全局默认场景可通过 `--场景` 设置，且只应用于配置了同名场景的接口。
 
-## 管理响应变体
+## 在路由详情管理响应场景
 
-启动服务并打开管理页后，在左侧选择一个 OpenAPI 接口，在详情页的“响应变体”区域管理该接口的响应。下拉框用于选择当前响应，选择后会立即保存，并应用于该接口后续收到的模拟请求。
+启动服务并打开管理页后，在左侧选择一个 OpenAPI 接口，在详情页的“响应场景”区域添加和管理场景。场景可设置名称、HTTP 状态码、响应头、响应延迟以及 JSON 或文本响应正文；可编辑场景、启用或停用场景，并选择该路由的默认场景。更改会立即保存到 OpenAPI 文档旁的 `*.response-variants.json` 状态文件，服务重启后仍然生效。
 
-点击“新增变体”，填写名称、HTTP 状态码、响应头 JSON 和响应体 JSON，再保存。选中已有变体后可以编辑并保存，或删除该变体。变体和当前选择保存在 OpenAPI 文件旁的 `*.response-variants.json` 文件中，服务重启后仍然生效。已有的 `x-mockdock-scenarios` 会作为初始变体，因此原有场景配置可以继续使用。
+响应延迟以毫秒为单位，范围为 0 到 120000；正文类型选 JSON 时填写合法 JSON，选文本时填写普通文本，文本响应的默认类型为 `text/plain; charset=utf-8`。已有的 `x-mockdock-scenarios` 会作为初始场景，因此无需迁移已有 OpenAPI 配置。没有具名场景的路由也可以直接在详情页新增场景。
 
-例如，将当前响应切换为“业务错误”后，普通请求会返回该变体配置的状态码、响应头和响应体：
-
-```sh
-curl -i http://127.0.0.1:8000/users
-```
-
-也可以通过请求头或查询参数为单次请求临时指定变体，不会更改已保存的当前选择：
+例如，将默认场景设为“正常”后，普通请求使用该场景。也可以在单次请求中选“慢响应”或“业务错误”，并检查实际耗时、状态码和正文：
 
 ```sh
-curl -i -H 'X-Mockdock-Variant: business-error' http://127.0.0.1:8000/users
-curl -i 'http://127.0.0.1:8000/users?__mockdock_variant=business-error'
+curl -i -w '\n耗时：%{time_total} 秒\n' http://127.0.0.1:8000/users
+curl -i -w '\n耗时：%{time_total} 秒\n' -H 'X-Mockdock-Scenario: slow' http://127.0.0.1:8000/users
+curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 ```
 
-临时变体选择优先于自动请求响应规则、请求场景和 CLI 全局场景；省略临时选择时使用该接口已保存的当前变体。没有规则命中时，使用接口已保存的当前响应。HAR 导入路由仍使用导入时保存的响应。
+也可以通过查询参数为单次请求临时指定场景：
+
+```sh
+curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
+```
+
+单次请求可用 `X-Mockdock-Scenario` 或 `__scenario` 选择场景；响应会包含 `X-Mockdock-Scenario-Id` 和 `X-Mockdock-Scenario-Name`，用于确认实际命中的场景。请求指定的场景优先于路由默认场景，不会更改已保存的默认选择。若指定的场景已停用，则使用路由当前启用的默认场景。旧的响应变体入口 `X-Mockdock-Variant` 和 `__mockdock_variant` 继续可用。
 
 ## 按请求条件自动选择响应
 

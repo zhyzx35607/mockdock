@@ -45,6 +45,8 @@ def index_html():
     .variant-fields { display: grid; grid-template-columns: 1fr 150px; gap: 0 12px; }
     .variant-fields .wide { grid-column: 1 / -1; }
     .variant-fields textarea { min-height: 105px; }
+    .variant-flag { display: flex; align-items: center; gap: 8px; min-height: 40px; color: #445563; font-size: 13px; }
+    .variant-flag input { width: auto; min-height: auto; margin: 0; accent-color: #167b60; }
     .variant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .variant-actions .error, .variant-status.error { color: #ae3434; }
     .variant-status { color: #71808c; font-size: 12px; }
@@ -793,23 +795,25 @@ def index_html():
         const saved = responseVariants.get(routeId);
         const panel = el('section', undefined, 'variant-panel');
         panel.id = 'response-variants';
-        const title = el('h2', '响应变体', 'section-title');
-        const help = el('p', '选择的变体会保存为此接口的当前响应，并由本地模拟服务返回。', 'scenario-description');
+        const title = el('h2', '响应场景', 'section-title');
+        const help = el('p', '选择默认场景；启用的场景会直接作用于本地模拟服务。可为每个场景设置延迟、状态码、响应头和 JSON 或文本正文。', 'scenario-description');
         const toolbar = el('div', undefined, 'variant-toolbar');
         const selection = el('select');
         selection.id = 'response-variant-select';
-        selection.setAttribute('aria-label', '当前响应变体');
+        selection.setAttribute('aria-label', '默认响应场景');
         const variants = saved ? saved.variants : [];
         const selected = saved && variants.find(item => item.id === saved.selected);
+        const enabledVariants = variants.filter(item => item.enabled !== false);
         variants.forEach(variant => {
-          const option = el('option', variant.name + ' · HTTP ' + variant.status);
+          const option = el('option', variant.name + ' · HTTP ' + variant.status + (variant.enabled === false ? ' · 已停用' : ''));
           option.value = variant.id;
           option.selected = variant.id === saved.selected;
+          option.disabled = variant.enabled === false;
           selection.append(option);
         });
-        selection.disabled = !saved || variants.length === 0;
+        selection.disabled = !saved || enabledVariants.length === 0;
         const addButton = el('button', saved
-          ? (creatingVariantFor.has(routeId) ? '取消新增' : '新增变体')
+          ? (creatingVariantFor.has(routeId) ? '取消新增' : '新增场景')
           : '重新加载配置', 'secondary');
         addButton.id = 'response-variant-create';
         addButton.type = 'button';
@@ -835,7 +839,7 @@ def index_html():
           idInput.value = creating ? generatedId : source.id;
           idInput.readOnly = !creating;
           idInput.maxLength = 100;
-          fields.append(field('变体 ID', idInput, creating ? '（创建后不可修改）' : ''));
+          fields.append(field('场景 ID', idInput, creating ? '（创建后不可修改）' : ''));
 
           const nameInput = el('input');
           nameInput.id = 'response-variant-name';
@@ -860,32 +864,81 @@ def index_html():
           statusInput.value = creating ? '200' : String(source.status);
           fields.append(field('HTTP 状态码', statusInput));
 
+          const latencyInput = el('input');
+          latencyInput.id = 'response-variant-latency';
+          latencyInput.type = 'number';
+          latencyInput.min = '0';
+          latencyInput.max = '120000';
+          latencyInput.step = '1';
+          latencyInput.value = creating ? '0' : String(source.latency_ms || 0);
+          fields.append(field('响应延迟（毫秒）', latencyInput, '（0–120000）'));
+
+          const enabledInput = el('input');
+          enabledInput.id = 'response-variant-enabled';
+          enabledInput.type = 'checkbox';
+          enabledInput.checked = creating || source.enabled !== false;
+          const enabledFlag = el('label', undefined, 'variant-flag');
+          enabledFlag.htmlFor = enabledInput.id;
+          enabledFlag.append(enabledInput, el('span', '启用此场景'));
+          fields.append(enabledFlag);
+
           const headersInput = el('textarea');
           headersInput.id = 'response-variant-headers';
           headersInput.value = JSON.stringify(creating ? {} : source.headers, null, 2);
           fields.append(field('响应头 JSON', headersInput, '（可选）'));
           fields.lastChild.classList.add('wide');
 
+          const bodyTypeInput = el('select');
+          bodyTypeInput.id = 'response-variant-body-type';
+          [['json', 'JSON'], ['text', '文本']].forEach(([value, label]) => {
+            const option = el('option', label);
+            option.value = value;
+            bodyTypeInput.append(option);
+          });
+          bodyTypeInput.value = creating ? (source.body_type || 'json') : (source.body_type || 'json');
+          fields.append(field('响应正文类型', bodyTypeInput));
+
           const bodyInput = el('textarea');
           bodyInput.id = 'response-variant-body';
-          bodyInput.value = JSON.stringify(source.body, null, 2);
-          fields.append(field('响应体 JSON', bodyInput));
+          bodyInput.value = bodyTypeInput.value === 'text'
+            ? String(source.body == null ? '' : source.body)
+            : JSON.stringify(source.body, null, 2);
+          const bodyField = field(bodyTypeInput.value === 'text' ? '响应正文文本' : '响应体 JSON', bodyInput, bodyTypeInput.value === 'text' ? '（按原文返回）' : '（必须是有效 JSON）');
+          bodyField.classList.add('wide');
+          fields.append(bodyField);
+          bodyTypeInput.addEventListener('change', () => {
+            if (bodyTypeInput.value === 'text') {
+              try {
+                const parsed = JSON.parse(bodyInput.value);
+                bodyInput.value = typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2);
+              } catch (_) {}
+              bodyField.firstChild.textContent = '响应正文文本';
+              bodyField.firstChild.htmlFor = bodyInput.id;
+              bodyField.firstChild.append(document.createTextNode(' （按原文返回）'));
+            } else {
+              try { bodyInput.value = JSON.stringify(JSON.parse(bodyInput.value), null, 2); }
+              catch (_) { bodyInput.value = JSON.stringify(bodyInput.value); }
+              bodyField.firstChild.textContent = '响应体 JSON';
+              bodyField.firstChild.htmlFor = bodyInput.id;
+              bodyField.firstChild.append(document.createTextNode(' （必须是有效 JSON）'));
+            }
+          });
           fields.lastChild.classList.add('wide');
           editor.append(fields);
 
           const actions = el('div', undefined, 'variant-actions');
-          const saveButton = el('button', creating ? '创建变体' : '保存变体', 'send');
+          const saveButton = el('button', creating ? '创建场景' : '保存场景', 'send');
           saveButton.id = 'response-variant-save';
           saveButton.type = 'button';
           actions.append(saveButton);
           if (!creating) {
-            const deleteButton = el('button', '删除变体', 'secondary');
+            const deleteButton = el('button', '删除场景', 'secondary');
             deleteButton.id = 'response-variant-delete';
             deleteButton.type = 'button';
-            deleteButton.disabled = variants.length <= 1;
+            deleteButton.disabled = source.enabled !== false && enabledVariants.length <= 1;
             actions.append(deleteButton);
             deleteButton.addEventListener('click', async () => {
-              if (!window.confirm('删除响应变体“' + source.name + '”？')) return;
+              if (!window.confirm('删除响应场景“' + source.name + '”？')) return;
               deleteButton.disabled = true;
               try {
                 await responseVariantApi('/_mockdock/response-variants', {
@@ -894,9 +947,10 @@ def index_html():
                   body: JSON.stringify({ route_id: routeId, variant_id: source.id })
                 });
                 const remaining = variants.filter(item => item.id !== source.id);
+                const nextDefault = remaining.find(item => item.enabled !== false);
                 responseVariants.set(routeId, {
                   ...saved,
-                  selected: saved.selected === source.id ? remaining[0].id : saved.selected,
+                  selected: saved.selected === source.id ? nextDefault.id : saved.selected,
                   variants: remaining
                 });
                 const ruleState = requestRules.get(routeId);
@@ -904,8 +958,8 @@ def index_html():
                 const ruleDraft = requestRuleDrafts.get(routeId);
                 if (ruleDraft && ruleDraft.default_response_id === source.id) ruleDraft.default_response_id = responseVariants.get(routeId).selected;
                 creatingVariantFor.delete(routeId);
-                renderResponseVariantPanel(route, '响应变体已删除');
-                refreshRequestRulePanel(route, '响应变体已删除');
+                renderResponseVariantPanel(route, '响应场景已删除');
+                refreshRequestRulePanel(route, '响应场景已删除');
               } catch (error) {
                 status.textContent = '删除失败：' + error.message;
                 status.className = 'variant-status error';
@@ -923,6 +977,13 @@ def index_html():
               if (!Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) {
                 throw new Error('HTTP 状态码必须是 200 到 599 之间的整数');
               }
+              const latency = Number(latencyInput.value);
+              if (!Number.isInteger(latency) || latency < 0 || latency > 120000) {
+                throw new Error('响应延迟必须是 0 到 120000 之间的整数毫秒');
+              }
+              if (!enabledInput.checked && source.id === saved.selected && enabledVariants.length <= 1) {
+                throw new Error('至少需要保留一个启用的场景，请先启用或选择其他默认场景');
+              }
               const headers = JSON.parse(headersInput.value || '{}');
               if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
                 throw new Error('响应头必须是 JSON 对象');
@@ -932,10 +993,13 @@ def index_html():
                 name: nameInput.value.trim(),
                 description: descriptionInput.value.trim(),
                 status: statusCode,
+                latency_ms: latency,
+                enabled: enabledInput.checked,
                 headers,
-                body: JSON.parse(bodyInput.value || 'null')
+                body_type: bodyTypeInput.value,
+                body: bodyTypeInput.value === 'text' ? bodyInput.value : JSON.parse(bodyInput.value || 'null')
               };
-              if (!variant.id || !variant.name) throw new Error('变体 ID 和名称不能为空');
+              if (!variant.id || !variant.name) throw new Error('场景 ID 和名称不能为空');
             } catch (error) {
               status.textContent = '无法保存：' + error.message;
               status.className = 'variant-status error';
@@ -951,20 +1015,30 @@ def index_html():
                 });
                 responseVariants.set(routeId, { ...saved, variants: variants.concat(result.variant) });
                 creatingVariantFor.delete(routeId);
-                renderResponseVariantPanel(route, '变体已创建，可从上方选择并设为当前响应');
-                refreshRequestRulePanel(route, '响应变体已创建');
+                renderResponseVariantPanel(route, '场景已创建，可从上方设为默认场景');
+                refreshRequestRulePanel(route, '响应场景已创建');
               } else {
                 const result = await responseVariantApi('/_mockdock/response-variants', {
                   method: 'PATCH',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ route_id: routeId, variant_id: source.id, variant })
                 });
+                const nextSelected = !variant.enabled && saved.selected === source.id
+                  ? enabledVariants.find(item => item.id !== source.id).id
+                  : saved.selected;
                 responseVariants.set(routeId, {
                   ...saved,
+                  selected: nextSelected,
                   variants: variants.map(item => item.id === source.id ? result.variant : item)
                 });
-                renderResponseVariantPanel(route, '响应变体已保存');
-                refreshRequestRulePanel(route, '响应变体已保存');
+                if (nextSelected !== saved.selected) {
+                  const ruleState = requestRules.get(routeId);
+                  if (ruleState) requestRules.set(routeId, { ...ruleState, selected: nextSelected });
+                  const ruleDraft = requestRuleDrafts.get(routeId);
+                  if (ruleDraft) ruleDraft.default_response_id = nextSelected;
+                }
+                renderResponseVariantPanel(route, '响应场景已保存');
+                refreshRequestRulePanel(route, '响应场景已保存');
               }
             } catch (error) {
               status.textContent = '保存失败：' + error.message;
@@ -1041,6 +1115,12 @@ def index_html():
         const saved = requestRules.get(routeId);
         const variantState = responseVariants.get(routeId) || saved || {};
         const variants = variantState.variants || [];
+        const enabledVariants = variants.filter(variant => variant.enabled !== false);
+        const enabledIds = new Set(enabledVariants.map(variant => variant.id));
+        const currentDefault = enabledIds.has(variantState.selected)
+          ? variantState.selected
+          : (enabledIds.has(saved && saved.selected) ? saved.selected : (enabledVariants[0] && enabledVariants[0].id) || '');
+        const resolveEnabledId = id => enabledIds.has(id) ? id : currentDefault;
         const panel = el('section', undefined, 'variant-panel');
         panel.id = 'request-response-rules';
         panel.append(el('h2', '请求响应规则', 'section-title'));
@@ -1048,14 +1128,14 @@ def index_html():
 
         const defaultField = el('select');
         defaultField.setAttribute('aria-label', '默认响应');
-        variants.forEach(variant => {
+        enabledVariants.forEach(variant => {
           const option = el('option', variant.name + ' · HTTP ' + variant.status);
           option.value = variant.id;
-          option.selected = variant.id === (saved && saved.selected || variantState.selected);
+          option.selected = variant.id === currentDefault;
           defaultField.append(option);
         });
-        if (!defaultField.value && variants.length) defaultField.value = variants[0].id;
-        defaultField.disabled = !saved || variants.length === 0;
+        defaultField.value = currentDefault;
+        defaultField.disabled = !saved || enabledVariants.length === 0;
         panel.append(field('默认响应', defaultField, '未命中任何已启用规则时返回'));
 
         const status = el('p', notice || (saved ? '' : '无法读取请求响应规则：' + (requestRuleLoadError || '请重试加载。')), 'rule-status' + (failed || !saved ? ' error' : ''));
@@ -1087,12 +1167,16 @@ def index_html():
         if (!editing) {
           editing = {
             rules: JSON.parse(JSON.stringify(saved.rules || [])),
-            default_response_id: saved.selected || variantState.selected || (variants[0] && variants[0].id) || ''
+            default_response_id: currentDefault
           };
           requestRuleDrafts.set(routeId, editing);
         }
         const draft = editing.rules;
-        let defaultResponseId = editing.default_response_id;
+        let defaultResponseId = resolveEnabledId(editing.default_response_id);
+        editing.default_response_id = defaultResponseId;
+        draft.forEach(rule => {
+          rule.response_variant_id = resolveEnabledId(rule.response_variant_id);
+        });
         defaultField.value = defaultResponseId;
         defaultField.addEventListener('change', () => {
           defaultResponseId = defaultField.value;
@@ -1126,14 +1210,14 @@ def index_html():
             head.append(name, enabledLabel);
             const responseChoice = el('select');
             responseChoice.setAttribute('aria-label', '规则返回的响应变体');
-            variants.forEach(variant => {
+            enabledVariants.forEach(variant => {
               const option = el('option', variant.name + ' · HTTP ' + variant.status);
               option.value = variant.id;
               option.selected = variant.id === rule.response_variant_id;
               responseChoice.append(option);
             });
-            responseChoice.value = rule.response_variant_id || (variants[0] && variants[0].id) || '';
-            responseChoice.disabled = variants.length === 0;
+            responseChoice.value = resolveEnabledId(rule.response_variant_id);
+            responseChoice.disabled = enabledVariants.length === 0;
             responseChoice.addEventListener('change', () => { rule.response_variant_id = responseChoice.value; });
             const controls = el('div', undefined, 'rule-controls');
             const up = el('button', '上移', 'secondary');
@@ -1413,6 +1497,9 @@ def index_html():
           detail.append(field('请求体 ' + bodyMediaType, bodyInput, requestBody.required ? '（必填）' : ''));
         }
 
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const configuredRuleState = requestRules.get(routeId);
+        const hasConfiguredRules = Boolean(configuredRuleState && Array.isArray(configuredRuleState.rules) && configuredRuleState.rules.length);
         const extension = route.operation['x-mockdock-scenarios'] || {};
         const configuredScenarios = extension.scenarios;
         const rawScenarios = configuredScenarios && typeof configuredScenarios === 'object' && !Array.isArray(configuredScenarios)
@@ -1424,13 +1511,24 @@ def index_html():
           if (typeof status === 'string' && /^\d+$/.test(status)) status = Number(status);
           return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
         };
+        const savedVariants = responseVariants.get(routeId);
         const scenarios = new Map();
-        Object.keys(rawScenarios).forEach(name => {
-          const status = scenarioStatus(rawScenarios[name]);
-          if (status !== null) scenarios.set(name, { ...rawScenarios[name], status });
-        });
-        const scenarioNames = Array.from(scenarios.keys());
-        const configuredDefaultName = extension.default == null ? null : String(extension.default);
+        if (savedVariants && Array.isArray(savedVariants.variants) && savedVariants.variants.length) {
+          savedVariants.variants.forEach(variant => {
+            const status = scenarioStatus(variant);
+            if (status !== null) scenarios.set(String(variant.id), { ...variant, status });
+          });
+        } else {
+          Object.keys(rawScenarios).forEach(name => {
+            const status = scenarioStatus(rawScenarios[name]);
+            if (status !== null) scenarios.set(name, { ...rawScenarios[name], id: name, name, enabled: true, latency_ms: 0, status });
+          });
+        }
+        const allScenarioNames = Array.from(scenarios.keys());
+        const scenarioNames = allScenarioNames.filter(name => scenarios.get(name).enabled !== false);
+        const configuredDefaultName = savedVariants && savedVariants.selected != null
+          ? String(savedVariants.selected)
+          : (extension.default == null ? null : String(extension.default));
         const configuredDefault = configuredDefaultName !== null && scenarios.has(configuredDefaultName)
           ? configuredDefaultName
           : null;
@@ -1442,26 +1540,37 @@ def index_html():
             openAPIDefaultName = 'openapi-default-' + suffix++;
           }
         }
-        const hasOpenAPIDefault = scenarioNames.length > 0 && !configuredDefault;
+        const hasOpenAPIDefault = !savedVariants && scenarioNames.length > 0 && !configuredDefault;
         const scenarioSelect = el('select');
         scenarioSelect.id = 'scenario-select';
         scenarioSelect.setAttribute('aria-label', '响应场景');
         if (scenarioNames.length) {
+          if (hasConfiguredRules) {
+            const automaticOption = el('option', '按请求规则和默认场景自动选择');
+            automaticOption.value = '';
+            scenarioSelect.append(automaticOption);
+          }
           if (hasOpenAPIDefault) {
             const option = el('option', 'OpenAPI 默认响应');
             option.value = openAPIDefaultName;
             scenarioSelect.append(option);
           }
-          scenarioNames.forEach(name => {
+          allScenarioNames.forEach(name => {
             const scenario = scenarios.get(name);
-            const option = el('option', name + (scenario.description ? ' · ' + scenario.description : ''));
+            const disabledLabel = scenario.enabled === false ? ' · 已停用' : '';
+            const option = el('option', (scenario.name || name) + ' · HTTP ' + scenario.status +
+              (scenario.latency_ms ? ' · 延迟 ' + scenario.latency_ms + ' 毫秒' : '') +
+              (scenario.description ? ' · ' + scenario.description : '') + disabledLabel);
             option.value = name;
+            option.disabled = scenario.enabled === false;
             scenarioSelect.append(option);
           });
           const globalValue = route.document['x-mockdock-global-scenario'];
           const globalScenario = globalValue == null ? null : String(globalValue);
-          const initialScenario = [globalScenario, configuredDefault].find(name => name && scenarios.has(name));
-          scenarioSelect.value = initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]);
+          const initialScenario = [configuredDefault, globalScenario].find(name => name && scenarioNames.includes(name));
+          scenarioSelect.value = hasConfiguredRules
+            ? ''
+            : (initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]));
         } else {
           scenarioSelect.append(el('option', '默认响应'));
           scenarioSelect.disabled = true;
@@ -1475,6 +1584,12 @@ def index_html():
         const scenarioHint = el('p', '', 'scenario-hint');
         scenarioHint.setAttribute('aria-live', 'polite');
         const updateScenarioHint = () => {
+          if (hasConfiguredRules && scenarioSelect.value === '') {
+            const message = '本次试请求将先按请求规则选择响应，未命中时使用默认场景';
+            scenarioHint.textContent = message;
+            detailScenarioHint.textContent = message;
+            return;
+          }
           const selected = hasOpenAPIDefault && scenarioSelect.value === openAPIDefaultName
             ? null
             : scenarios.get(scenarioSelect.value);
@@ -1487,8 +1602,10 @@ def index_html():
             return;
           }
           const status = selected.status || 200;
-          scenarioHint.textContent = '本次试请求将返回 HTTP ' + status + (selected.description ? ' · ' + selected.description : '');
-          detailScenarioHint.textContent = 'HTTP ' + status + (selected.description ? ' · ' + selected.description : '') + (configuredDefault === scenarioSelect.value ? ' · 接口默认场景' : '');
+          const latency = selected.latency_ms ? ' · 延迟 ' + selected.latency_ms + ' 毫秒' : '';
+          const description = selected.description ? ' · ' + selected.description : '';
+          scenarioHint.textContent = '本次试请求将返回 HTTP ' + status + latency + description;
+          detailScenarioHint.textContent = 'HTTP ' + status + latency + description + (configuredDefault === scenarioSelect.value ? ' · 接口默认场景' : '');
         };
         scenarioSelect.addEventListener('change', updateScenarioHint);
         detailScenarioSelect.addEventListener('change', () => {
@@ -1541,7 +1658,7 @@ def index_html():
               queryEntries(parameter, value).forEach(([name, item]) => cookies.push(name + '=' + item));
             }
           });
-          if (scenarioNames.length) query.set('__scenario', scenarioSelect.value);
+          if (scenarioNames.length && scenarioSelect.value) query.set('__scenario', scenarioSelect.value);
           const url = path + (query.size ? '?' + query.toString() : '');
           return { url, options, cookie: cookies.join('; ') };
         }
@@ -1564,6 +1681,7 @@ def index_html():
 
         function selectedScenarioName() {
           if (!scenarioNames.length) return '默认响应';
+          if (hasConfiguredRules && scenarioSelect.value === '') return '自动选择请求规则或默认场景';
           if (hasOpenAPIDefault && scenarioSelect.value === openAPIDefaultName) return 'OpenAPI 默认响应';
           return scenarioSelect.value;
         }
@@ -1605,8 +1723,13 @@ def index_html():
             };
             const matchedRule = decodeHeader(result.headers.get('X-Mockdock-Matched-Rule'));
             const responseName = decodeHeader(result.headers.get('X-Mockdock-Response-Name'));
-            ruleOutcome.textContent = (matchedRule ? '命中规则：' + matchedRule : '未命中规则') +
-              (responseName ? ' · 返回响应：' + responseName : '');
+            const matchedScenario = decodeHeader(result.headers.get('X-Mockdock-Scenario-Name'));
+            const matchedScenarioId = decodeHeader(result.headers.get('X-Mockdock-Scenario-Id'));
+            ruleOutcome.textContent = (matchedScenario
+              ? '命中场景：' + matchedScenario + (matchedScenarioId ? '（' + matchedScenarioId + '）' : '')
+              : '命中场景：' + selectedScenarioName()) +
+              (matchedRule ? ' · 命中规则：' + matchedRule : '') +
+              (responseName && responseName !== matchedScenario ? ' · 返回响应：' + responseName : '');
             responseStatus.textContent = result.status + ' ' + result.statusText;
             responseStatus.className = result.ok ? '' : 'error';
             duration.textContent = Math.round(performance.now() - started) + ' 毫秒';

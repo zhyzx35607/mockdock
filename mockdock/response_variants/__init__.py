@@ -63,6 +63,9 @@ class ResponseVariantStore:
                     "status": item.status,
                     "headers": item.headers,
                     "body": item.body,
+                    "latency_ms": 0,
+                    "enabled": True,
+                    "body_type": "json",
                 }
                 for item in scenarios
             ]
@@ -102,7 +105,10 @@ class ResponseVariantStore:
             if len({item["id"] for item in checked}) != len(checked):
                 raise ValueError(f"响应变体文件包含重复 ID：{identifier}")
             selected = entry.get("selected")
-            if selected not in {item["id"] for item in checked}:
+            enabled_ids = {item["id"] for item in checked if item["enabled"]}
+            if not enabled_ids:
+                raise ValueError(f"每个路由至少保留一个启用场景：{identifier}")
+            if selected not in enabled_ids:
                 raise ValueError(f"响应变体文件的当前选择无效：{identifier}")
             self._variants[identifier] = checked
             self._selected[identifier] = selected
@@ -118,12 +124,21 @@ class ResponseVariantStore:
         name = str(merged.get("name", identifier)).strip()
         status = merged.get("status", 200)
         headers = merged.get("headers", {})
+        latency_ms = merged.get("latency_ms", 0)
+        enabled = merged.get("enabled", True)
+        body_type = merged.get("body_type", "json")
         if not identifier or (len(identifier) > 100 and not is_existing_identifier):
             raise ValueError("变体 ID 不能为空且不能超过 100 个字符")
         if not name:
             raise ValueError("变体名称不能为空")
         if isinstance(status, bool) or not isinstance(status, int) or not 200 <= status <= 599:
             raise ValueError("HTTP 状态码必须是 200 到 599 之间的整数")
+        if isinstance(latency_ms, bool) or not isinstance(latency_ms, int) or not 0 <= latency_ms <= 120000:
+            raise ValueError("响应延迟必须是 0 到 120000 毫秒之间的整数")
+        if not isinstance(enabled, bool):
+            raise ValueError("场景启用状态必须是布尔值")
+        if body_type not in {"json", "text"}:
+            raise ValueError("响应正文类型必须是 json 或 text")
         if not isinstance(headers, Mapping):
             raise ValueError("响应头必须是 JSON 对象")
         clean_headers: dict[str, str] = {}
@@ -148,11 +163,18 @@ class ResponseVariantStore:
             "status": status,
             "headers": clean_headers,
             "body": merged.get("body"),
+            "latency_ms": latency_ms,
+            "enabled": enabled,
+            "body_type": body_type,
         }
-        try:
-            json.dumps(result["body"], ensure_ascii=False)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("响应体必须能编码为 JSON") from exc
+        if body_type == "text":
+            if not isinstance(result["body"], str):
+                raise ValueError("文本响应正文必须是字符串")
+        else:
+            try:
+                json.dumps(result["body"], ensure_ascii=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("响应体必须能编码为 JSON") from exc
         return result
 
     def list_routes(self, routes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -172,7 +194,7 @@ class ResponseVariantStore:
     def response(self, identifier: str, *choices: str | None) -> dict[str, Any]:
         with self._lock:
             variants = self._variants[identifier]
-            by_id = {item["id"]: item for item in variants}
+            by_id = {item["id"]: item for item in variants if item["enabled"]}
             selected = next((str(choice) for choice in choices if choice is not None and str(choice) in by_id), None)
             if selected is None:
                 selected = self._selected[identifier]
@@ -203,11 +225,21 @@ class ResponseVariantStore:
             variant = self._validate_variant(changes, current)
             variants = self._variants[identifier]
             index = variants.index(current)
+            old_selected = self._selected[identifier]
+            enabled_variants = [
+                item for item in variants
+                if item["id"] != variant_id and item["enabled"]
+            ]
+            if not variant["enabled"] and not enabled_variants:
+                raise VariantConflictError("每个路由至少保留一个启用场景")
             variants[index] = variant
+            if old_selected == variant_id and not variant["enabled"]:
+                self._selected[identifier] = enabled_variants[0]["id"]
             try:
                 self._save()
             except BaseException:
                 variants[index] = current
+                self._selected[identifier] = old_selected
                 raise
             return dict(variant)
 
@@ -221,7 +253,11 @@ class ResponseVariantStore:
             old_selected = self._selected[identifier]
             variants.pop(index)
             if old_selected == variant_id:
-                self._selected[identifier] = variants[0]["id"]
+                enabled = next((item for item in variants if item["enabled"]), None)
+                if enabled is None:
+                    variants.insert(index, current)
+                    raise VariantConflictError("每个路由至少保留一个启用场景")
+                self._selected[identifier] = enabled["id"]
             try:
                 self._save()
             except BaseException:
@@ -232,6 +268,8 @@ class ResponseVariantStore:
     def select(self, identifier: str, variant_id: str) -> dict[str, Any]:
         with self._lock:
             variant = self._find(identifier, variant_id)
+            if not variant["enabled"]:
+                raise VariantConflictError("不能选择已停用的场景")
             old_selected = self._selected[identifier]
             self._selected[identifier] = variant_id
             try:

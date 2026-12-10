@@ -159,6 +159,43 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([item["id"] for item in result["rules"]], [item["id"] for item in rules])
 
+        status, _, _ = request_json(
+            variants_endpoint,
+            "PATCH",
+            {"route_id": route_id, "variant_id": "complete", "variant": {"enabled": False}},
+        )
+        self.assertEqual(status, 409)
+        status, _, _ = request_json(
+            variants_endpoint,
+            "POST",
+            {
+                "route_id": route_id,
+                "variant": {
+                    "id": "disabled",
+                    "name": "停用场景",
+                    "status": 200,
+                    "body": {"state": "disabled"},
+                    "enabled": False,
+                },
+            },
+        )
+        self.assertEqual(status, 201)
+        status, _, _ = request_json(
+            endpoint,
+            "PUT",
+            {
+                "route_id": route_id,
+                "rules": [{
+                    "id": "disabled-reference",
+                    "name": "引用停用场景",
+                    "response_variant_id": "disabled",
+                    "conditions": [],
+                }],
+                "default_response_id": "default",
+            },
+        )
+        self.assertEqual(status, 400)
+
         status, headers, body = request_json(
             self.base_url + "/accounts?user_id=42",
             "POST",
@@ -205,15 +242,16 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual((status, body), (200, {"state": "default"}))
         self.assertIsNone(headers.get("X-Mockdock-Matched-Rule"))
 
-        # A configured rule route keeps its selected default when the UI also
-        # sends an OpenAPI scenario value; an untouched route keeps old behavior.
-        status, _, body = request_json(
+        # An explicitly selected scenario overrides automatic request rules.
+        status, headers, body = request_json(
             self.base_url + "/accounts?user_id=99&__scenario=alternate",
             "POST",
             {"account": {"status": "disabled"}},
             {"X-Account-Mode": "test"},
         )
-        self.assertEqual((status, body), (200, {"state": "default"}))
+        self.assertEqual((status, body), (200, {"state": "alternate"}))
+        self.assertEqual(headers.get("X-Mockdock-Scenario-Id"), "alternate")
+        self.assertIsNone(headers.get("X-Mockdock-Matched-Rule"))
         status, _, body = request_json(self.base_url + "/legacy?__scenario=alternate")
         self.assertEqual((status, body), (200, {"state": "alternate"}))
 
@@ -251,9 +289,13 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
 
         self._stop_server()
         self._start_server()
-        scenario_url = self.base_url + "/accounts?__scenario=alternate"
-        status, _, body = request_json(scenario_url, "POST", {})
+        status, _, body = request_json(self.base_url + "/accounts", "POST", {})
         self.assertEqual((status, body), (200, {"state": "default"}))
+
+        status, _, body = request_json(
+            self.base_url + "/accounts?__scenario=alternate", "POST", {}
+        )
+        self.assertEqual((status, body), (200, {"state": "alternate"}))
 
 
 if __name__ == "__main__":
