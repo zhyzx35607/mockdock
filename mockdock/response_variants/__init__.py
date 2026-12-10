@@ -33,53 +33,71 @@ class ResponseVariantStore:
         self._route_ids = {route_id(route) for route in routes}
 
         for route in routes:
-            operation = route["operation"]
-            default_response = {
-                "status": route["status"],
-                "headers": {},
-                "body": route["response_example"],
-            }
-            extension = operation.get("x-mockdock-scenarios")
-            default = extension.get("default") if isinstance(extension, Mapping) else None
-            configured = extension.get("scenarios") if isinstance(extension, Mapping) else None
-            if isinstance(configured, Mapping) and configured:
-                scenarios = list_scenarios(operation, default_response)
-            else:
-                scenarios = [
-                    Scenario(
-                        "default",
-                        "默认响应",
-                        route["status"],
-                        {},
-                        route["response_example"],
-                    )
-                ]
-            identifier = route_id(route)
-            self._variants[identifier] = [
-                {
-                    "id": item.name,
-                    "name": item.name,
-                    "description": item.description,
-                    "status": item.status,
-                    "headers": item.headers,
-                    "body": item.body,
-                    "latency_ms": 0,
-                    "enabled": True,
-                    "body_type": "json",
-                }
-                for item in scenarios
-            ]
-            names = {item["id"] for item in self._variants[identifier]}
-            openapi_default = next(
-                (item.name for item in scenarios if item.is_openapi_default), None
-            )
-            initial = default if str(default) in names else openapi_default
-            self._selected[identifier] = (
-                str(initial) if initial in names else self._variants[identifier][0]["id"]
-            )
+            self._initialize_route(route)
 
         if path is not None and path.is_file():
             self._load()
+
+    def register_route(self, route: dict[str, Any]) -> None:
+        """Make a newly created route available for response editing."""
+        with self._lock:
+            identifier = route_id(route)
+            if identifier in self._route_ids:
+                raise ValueError(f"路由已存在：{identifier}")
+            self._route_ids.add(identifier)
+            try:
+                self._initialize_route(route)
+            except BaseException:
+                self._route_ids.remove(identifier)
+                self._variants.pop(identifier, None)
+                self._selected.pop(identifier, None)
+                raise
+
+    def _initialize_route(self, route: dict[str, Any]) -> None:
+        operation = route["operation"]
+        default_response = {
+            "status": route["status"],
+            "headers": {},
+            "body": route["response_example"],
+        }
+        extension = operation.get("x-mockdock-scenarios")
+        default = extension.get("default") if isinstance(extension, Mapping) else None
+        configured = extension.get("scenarios") if isinstance(extension, Mapping) else None
+        if isinstance(configured, Mapping) and configured:
+            scenarios = list_scenarios(operation, default_response)
+        else:
+            scenarios = [
+                Scenario(
+                    "default",
+                    "默认响应",
+                    route["status"],
+                    {},
+                    route["response_example"],
+                )
+            ]
+        identifier = route_id(route)
+        self._variants[identifier] = [
+            {
+                "id": item.name,
+                "name": item.name,
+                "description": item.description,
+                "status": item.status,
+                "headers": item.headers,
+                "body": item.body,
+                "latency_ms": 0,
+                "enabled": True,
+                "body_type": "json",
+            }
+            for item in scenarios
+        ]
+        names = {item["id"] for item in self._variants[identifier]}
+        openapi_default = next(
+            (item.name for item in scenarios if item.is_openapi_default), None
+        )
+        initial = default if str(default) in names else openapi_default
+        self._selected[identifier] = (
+            str(initial) if initial in names else self._variants[identifier][0]["id"]
+        )
 
     def _load(self) -> None:
         assert self.path is not None
