@@ -1,6 +1,6 @@
 # Mockdock
 
-Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景和可编辑的响应变体、多步流程演练、Webhook 调试工作台和回调记录。
+Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景和可编辑的响应变体、多步流程演练、实时请求日志、Webhook 调试工作台和回调记录。
 
 ## 功能
 
@@ -12,6 +12,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 按 HTTP 方法、路径和 HAR 记录中的查询参数匹配导入路由。
 - 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
 - 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
+- 在请求日志页按路由查看近期实际请求，展开详情核对方法、路径、查询参数、请求头和请求体，并复制请求信息或清空记录。
 - 在路由详情为接口创建、编辑、启用或停用正常、慢响应和业务错误等场景，设置延迟、状态码、响应头及 JSON 或文本正文，并选择默认场景。
 - 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
 - 在 Webhook 调试工作台编辑事件名、请求头和 JSON 载荷，向本地接收端发送、保存常用载荷并重发。
@@ -37,6 +38,22 @@ python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 ```
 
 中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
+
+## 查看实时请求日志
+
+Mockdock 会记录发往模拟接口的近期真实请求，最多保留最近 200 条。启动服务后，在网页顶部打开“请求日志”，左侧可按路由查看记录。选择一条记录可展开详情，核对请求方法、路径、查询参数、请求头和请求体。点击“复制请求信息”可复制该请求，点击“清空记录”可清除当前日志。
+
+例如，可在一个终端启动服务，再从另一个终端发送 GET 和 POST 请求：
+
+```sh
+curl 'http://127.0.0.1:8000/api/books?q=银河&page=2' \
+  -H 'X-Client-Name: request-log-guide'
+curl 'http://127.0.0.1:8000/api/books' \
+  -H 'Content-Type: application/json' \
+  --data-raw '{"title":"星际旅行","author":"林晓"}'
+```
+
+返回 Mock 响应后，切回“请求日志”页并选择对应的 `GET /api/books` 或 `POST /api/books` 路由，即可展开查看这两次调用实际发送的参数、请求头和正文。记录保存在服务内存中，重启 Mockdock 后会清空。
 
 ## 对比两个 OpenAPI 版本
 

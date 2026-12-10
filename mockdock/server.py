@@ -8,6 +8,7 @@ import re
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -22,9 +23,11 @@ from mockdock.openapi_contract_diff import compare_openapi_documents
 from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
 from mockdock.request_response_rules import RequestResponseRuleStore
+from mockdock.curl_import import parse_curl
 from mockdock.webhook import playground
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
+REQUEST_LOG_LIMIT = 200
 
 
 def _resolve_ref(value: Any, document: dict[str, Any]) -> Any:
@@ -285,6 +288,9 @@ def _handler(
         else None
     )
     rule_store = RequestResponseRuleStore(openapi_routes, rules_path)
+    request_log: list[dict[str, Any]] = []
+    request_log_lock = threading.Lock()
+    request_log_next_id = 1
     saved_har_entries: list[dict[str, Any]] = []
     har_routes = _load_har_routes(har_store_path)
     for route in har_routes:
@@ -867,6 +873,38 @@ def _handler(
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
+            nonlocal request_log_next_id
+            if path == "/_mockdock/request-log":
+                if method == "GET":
+                    with request_log_lock:
+                        requests = list(reversed(request_log))
+                    self._send_json({"requests": requests})
+                elif method == "DELETE":
+                    with request_log_lock:
+                        request_log.clear()
+                    self._send_json({"cleared": True})
+                else:
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                return
+            if path == "/_mockdock/curl/preview":
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(payload, dict) or not isinstance(payload.get("command"), str):
+                    self._send_json({"error": "command 必须是字符串"}, 400)
+                    return
+                try:
+                    request = parse_curl(payload["command"])
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return
+                self._send_json({"request": request})
+                return
             if self._request_response_rules_api(path, method):
                 return
             if self._response_variants_api(path, method):
@@ -1092,6 +1130,22 @@ def _handler(
             route = self._matching_route(method, path, query)
             if route:
                 request_body = self._request_body()
+                with request_log_lock:
+                    request_log.append(
+                        {
+                            "id": request_log_next_id,
+                            "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                            "method": method,
+                            "path": path,
+                            "route": route["path"],
+                            "query": query,
+                            "headers": dict(self.headers.items()),
+                            "body": request_body,
+                        }
+                    )
+                    request_log_next_id += 1
+                    if len(request_log) > REQUEST_LOG_LIMIT:
+                        del request_log[:-REQUEST_LOG_LIMIT]
                 selected = self.headers.get("X-Mockdock-Scenario") or next(
                     iter(query.get("__scenario", [])), None
                 )

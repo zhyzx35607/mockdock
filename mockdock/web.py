@@ -110,6 +110,27 @@ def index_html():
     .workspace-switch { display: flex; gap: 8px; max-width: 1440px; margin: 18px auto 0; padding: 0 22px; }
     .workspace-switch button { padding: 9px 14px; border: 1px solid #d5dde2; border-radius: 6px; color: #415260; background: #fff; font: inherit; cursor: pointer; }
     .workspace-switch button.active { border-color: #167b60; color: #fff; background: #167b60; }
+    main.request-log-page { grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); }
+    .request-log-routes { max-height: calc(100vh - 150px); overflow: auto; padding: 8px; }
+    .request-log-route { display: flex; gap: 9px; width: 100%; padding: 10px; border: 0; border-radius: 6px; text-align: left; color: inherit; background: transparent; cursor: pointer; }
+    .request-log-route:hover, .request-log-route.active { background: #f0f5f7; }
+    .request-log-route strong { flex: 0 0 48px; color: #14765b; font: 700 11px/1.7 "IBM Plex Mono", monospace; }
+    .request-log-route span { min-width: 0; overflow-wrap: anywhere; font: 12px/1.6 "IBM Plex Mono", monospace; }
+    .request-log-toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; }
+    .request-log-toolbar h1 { margin-right: auto; }
+    .request-log-status { color: #71808c; font-size: 12px; }
+    .request-log-list { display: grid; gap: 9px; }
+    .request-record { border: 1px solid #e1e7eb; border-radius: 7px; overflow: hidden; }
+    .request-record summary { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; background: #f7f9fa; }
+    .request-record summary:hover { background: #f0f5f7; }
+    .request-record .method { flex-basis: 54px; }
+    .request-record-path { min-width: 0; overflow-wrap: anywhere; font: 12px/1.6 "IBM Plex Mono", monospace; }
+    .request-record-time { margin-left: auto; color: #778692; font-size: 11px; white-space: nowrap; }
+    .request-record-content { padding: 3px 14px 14px; }
+    .request-log-detail { padding-top: 11px; }
+    .request-log-detail h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
+    .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
+    .request-log-copy { margin-top: 12px; }
     .sequence-view { max-width: 1440px; margin: 0 auto; padding: 22px; }
     .sequence-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
     .sequence-top { display: grid; grid-template-columns: minmax(180px, 1fr) auto; align-items: end; gap: 16px; }
@@ -196,6 +217,7 @@ def index_html():
     .notice { margin: 15px 0 0; padding: 12px 14px; border-radius: 6px; color: #275844; background: #edf8f2; font-size: 13px; line-height: 1.6; }
     .notice.error { color: #ae3434; background: #fff2f1; }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
+    @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } }
 
   </style>
 </head>
@@ -208,7 +230,22 @@ def index_html():
     <button id="comparison-tab" type="button">版本对比</button>
     <button id="import-tab" type="button">导入 HAR</button>
     <button id="playground-tab" type="button">Webhook 调试</button>
+    <button id="request-log-tab" type="button">请求日志</button>
   </nav>
+  <main id="request-log-page" class="request-log-page" hidden>
+    <aside>
+      <div class="side-title">按路由查看</div>
+      <nav id="request-log-routes" class="request-log-routes"><div class="empty">正在读取请求记录…</div></nav>
+    </aside>
+    <article>
+      <div class="request-log-toolbar">
+        <h1>实际请求日志</h1>
+        <span id="request-log-status" class="request-log-status" role="status">自动更新中</span>
+        <button id="clear-request-log" class="secondary" type="button">清空记录</button>
+      </div>
+      <div id="request-log-list" class="request-log-list"><div class="empty">正在读取请求记录…</div></div>
+    </article>
+  </main>
   <main id="routes-page">
 
     <aside><div class="side-title">接口列表</div><nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav></aside>
@@ -407,6 +444,13 @@ def index_html():
       const curlResult = document.querySelector('#curl-result');
       const playgroundTab = document.querySelector('#playground-tab');
       const playgroundPage = document.querySelector('#playground-page');
+      const requestLogTab = document.querySelector('#request-log-tab');
+      const requestLogPage = document.querySelector('#request-log-page');
+      const requestLogRoutes = document.querySelector('#request-log-routes');
+      const requestLogList = document.querySelector('#request-log-list');
+      const requestLogStatus = document.querySelector('#request-log-status');
+      let requestLogRows = [];
+      let selectedRequestRoute = '';
       const harFile = document.querySelector('#har-file');
       const harDropzone = document.querySelector('#har-dropzone');
       const harFileName = document.querySelector('#har-file-name');
@@ -429,6 +473,127 @@ def index_html():
         return node;
       }
 
+      function formatRequestLogValue(value) {
+        if (value === undefined || value === null || value === '') return '（空）';
+        return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      }
+
+      function requestRouteKey(request) {
+        return request.method + ' ' + (request.route || request.path);
+      }
+
+      function renderRequestLog() {
+        const expandedRequestIds = new Set(
+          [...requestLogList.querySelectorAll('.request-record[open]')].map(record => record.dataset.requestId)
+        );
+        const counts = new Map();
+        requestLogRows.forEach(request => {
+          const key = requestRouteKey(request);
+          counts.set(key, (counts.get(key) || 0) + 1);
+        });
+        if (selectedRequestRoute && !counts.has(selectedRequestRoute)) selectedRequestRoute = '';
+
+        requestLogRoutes.replaceChildren();
+        const allButton = el('button', undefined, 'request-log-route' + (selectedRequestRoute ? '' : ' active'));
+        allButton.type = 'button';
+        allButton.append(el('strong', '全部'), el('span', '请求 (' + requestLogRows.length + ')'));
+        allButton.addEventListener('click', () => { selectedRequestRoute = ''; renderRequestLog(); });
+        requestLogRoutes.append(allButton);
+        [...counts.entries()].forEach(([key, count]) => {
+          const [method, ...routeParts] = key.split(' ');
+          const button = el('button', undefined, 'request-log-route' + (selectedRequestRoute === key ? ' active' : ''));
+          button.type = 'button';
+          button.append(el('strong', method), el('span', routeParts.join(' ') + ' (' + count + ')'));
+          button.addEventListener('click', () => { selectedRequestRoute = key; renderRequestLog(); });
+          requestLogRoutes.append(button);
+        });
+
+        const visibleRows = selectedRequestRoute
+          ? requestLogRows.filter(request => requestRouteKey(request) === selectedRequestRoute)
+          : requestLogRows;
+        requestLogList.replaceChildren();
+        if (!visibleRows.length) {
+          requestLogList.append(el('div', '还没有收到请求。向 Mock 接口发送请求后，记录会自动显示在这里。', 'empty'));
+          return;
+        }
+
+        visibleRows.forEach(request => {
+          const record = document.createElement('details');
+          record.className = 'request-record';
+          record.dataset.requestId = String(request.id);
+          record.open = expandedRequestIds.has(String(request.id));
+          const summary = document.createElement('summary');
+          summary.append(
+            el('span', request.method, 'method'),
+            el('span', request.path, 'request-record-path'),
+            el('time', new Date(request.timestamp).toLocaleString(), 'request-record-time')
+          );
+          record.append(summary);
+
+          const content = el('div', undefined, 'request-record-content');
+          const addDetail = (title, value) => {
+            const section = el('section', undefined, 'request-log-detail');
+            section.append(el('h3', title), el('pre', formatRequestLogValue(value)));
+            content.append(section);
+          };
+          addDetail('查询参数', request.query);
+          addDetail('请求头', request.headers);
+          addDetail('请求体', request.body);
+          const copyButton = el('button', '复制请求信息', 'secondary request-log-copy');
+          copyButton.type = 'button';
+          copyButton.addEventListener('click', async () => {
+            const copyText = JSON.stringify({
+              method: request.method,
+              path: request.path,
+              query: request.query,
+              headers: request.headers,
+              body: request.body
+            }, null, 2);
+            try {
+              await navigator.clipboard.writeText(copyText);
+              copyButton.textContent = '已复制';
+              setTimeout(() => { copyButton.textContent = '复制请求信息'; }, 1200);
+            } catch (error) {
+              copyButton.textContent = '复制失败';
+            }
+          });
+          content.append(copyButton);
+          record.append(content);
+          requestLogList.append(record);
+        });
+      }
+
+      async function loadRequestLog() {
+        try {
+          const response = await fetch('/_mockdock/request-log');
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          requestLogRows = result.requests || [];
+          requestLogStatus.textContent = '最近 ' + requestLogRows.length + ' 条记录 · 自动更新中';
+          renderRequestLog();
+        } catch (error) {
+          requestLogStatus.textContent = '读取失败：' + error.message;
+        }
+      }
+
+      document.querySelector('#clear-request-log').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const response = await fetch('/_mockdock/request-log', { method: 'DELETE' });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          requestLogRows = [];
+          selectedRequestRoute = '';
+          requestLogStatus.textContent = '记录已清空';
+          renderRequestLog();
+        } catch (error) {
+          requestLogStatus.textContent = '清空失败：' + error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+
       function showPage(page) {
         routesPage.hidden = page !== 'routes';
         sequenceView.hidden = page !== 'sequences';
@@ -436,15 +601,24 @@ def index_html():
         importPage.hidden = page !== 'import';
         curlImportPage.hidden = page !== 'curl-import';
         playgroundPage.hidden = page !== 'playground';
+        requestLogPage.hidden = page !== 'request-log';
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
         importTab.classList.toggle('active', page === 'import');
         curlImportTab.classList.toggle('active', page === 'curl-import');
         playgroundTab.classList.toggle('active', page === 'playground');
+        requestLogTab.classList.toggle('active', page === 'request-log');
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
+      requestLogTab.addEventListener('click', async () => {
+        showPage('request-log');
+        await loadRequestLog();
+      });
+      setInterval(() => {
+        if (!requestLogPage.hidden) loadRequestLog();
+      }, 1500);
       comparisonTab.addEventListener('click', () => showPage('comparison'));
       sequencesTab.addEventListener('click', async () => {
         showPage('sequences');
