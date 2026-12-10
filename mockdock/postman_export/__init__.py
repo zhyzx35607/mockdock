@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
+from http import HTTPStatus
 from typing import Any
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 COLLECTION_SCHEMA = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 
@@ -117,6 +118,7 @@ def _response_examples(route: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "status": str(int(variant.get("status", 200))),
                 "body": rendered,
                 "headers": headers,
+                "preview_language": "text" if body_type == "text" else "json",
             })
     if examples:
         return examples
@@ -132,6 +134,7 @@ def _response_examples(route: Mapping[str, Any]) -> list[dict[str, Any]]:
         "status": str(route.get("status", 200)),
         "body": body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, indent=2),
         "headers": [{"key": "Content-Type", "value": "application/json"}],
+        "preview_language": "text" if isinstance(body, str) else "json",
     }]
 
 
@@ -139,14 +142,18 @@ def _postman_response(example: Mapping[str, Any], original_request: Mapping[str,
     status = str(example.get("status", "200"))
     try:
         code = int(status)
-    except ValueError:
+    except (TypeError, ValueError):
         code = 200
+    try:
+        status_text = HTTPStatus(code).phrase
+    except ValueError:
+        status_text = str(code)
     return {
         "name": example.get("name", "响应示例"),
         "originalRequest": original_request,
-        "status": "OK",
+        "status": status_text,
         "code": code,
-        "_postman_previewlanguage": "json",
+        "_postman_previewlanguage": example.get("preview_language", "json"),
         "header": list(example.get("headers", [])),
         "cookie": [],
         "body": example.get("body", ""),
@@ -158,6 +165,24 @@ def _selected_routes(routes: Sequence[Mapping[str, Any]], route_ids: Sequence[st
         return list(routes)
     wanted = {str(item).upper() for item in route_ids}
     return [route for route in routes if _route_id(route).upper() in wanted]
+
+
+def _form_fields(body: Any, media_type: str) -> list[dict[str, str]] | None:
+    if isinstance(body, Mapping):
+        fields: list[dict[str, str]] = []
+        for name, value in body.items():
+            values = value if isinstance(value, list) else [value]
+            for item in values:
+                field = {"key": str(name), "value": _as_text(item)}
+                if media_type == "multipart/form-data":
+                    field["type"] = "text"
+                fields.append(field)
+        return fields
+    if media_type == "application/x-www-form-urlencoded" and isinstance(body, str):
+        parsed = parse_qsl(body, keep_blank_values=True)
+        if parsed:
+            return [{"key": key, "value": value} for key, value in parsed]
+    return None
 
 
 def export_collection(
@@ -221,11 +246,25 @@ def export_collection(
 
         request: dict[str, Any] = {"method": method, "header": headers, "url": url}
         if body_present:
-            media_type = str(body_media_type or "application/json")
+            media_type = str(body_media_type or "application/json").lower().split(";", 1)[0].strip()
             raw_body = examples.get("body_text")
             if not isinstance(raw_body, str):
                 raw_body = body if isinstance(body, str) and "json" not in media_type else json.dumps(body, ensure_ascii=False, indent=2)
-            request["body"] = {"mode": "raw", "raw": raw_body, "options": {"raw": {"language": "json" if "json" in media_type else "text"}}}
+            form_mode = {
+                "application/x-www-form-urlencoded": "urlencoded",
+                "multipart/form-data": "formdata",
+            }.get(media_type)
+            fields = _form_fields(body, media_type) if form_mode else None
+            if form_mode and fields is not None:
+                headers = [item for item in headers if item["key"].lower() != "content-type"]
+                request["header"] = headers
+                request["body"] = {"mode": form_mode, form_mode: fields}
+            else:
+                request["body"] = {
+                    "mode": "raw",
+                    "raw": raw_body,
+                    "options": {"raw": {"language": "json" if "json" in media_type else "text"}},
+                }
 
         operation = route.get("operation")
         operation_summary = operation.get("summary") if isinstance(operation, Mapping) else None
