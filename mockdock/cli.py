@@ -24,8 +24,11 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="mockdock",
-        description="从 OpenAPI 文档启动本地模拟服务，并在网页中试请求；也可将路由导出为 Postman 集合。",
+        description="导入 OpenAPI JSON/YAML 文档并启动本地模拟服务，也可在网页中试请求或导出 Postman 集合。",
         epilog=(
+            "启动导入接口：\n"
+            "  mockdock --导入-openapi examples/openapi.yaml\n"
+            "  python -m mockdock --文档 examples/openapi.yaml --端口 8000\n"
             "导出示例：\n"
             "  mockdock --文档 openapi.yaml --导出-postman mock.postman_collection.json "
             "--集合名称 本地接口 --环境地址 http://127.0.0.1:8000\n"
@@ -37,7 +40,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser._action_groups[0].title = "位置参数"
     parser._action_groups[1].title = "选项"
     parser.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
-    parser.add_argument("-s", "--文档", "--spec", dest="spec", required=True, metavar="文件", help="OpenAPI JSON/YAML 文件路径")
+    parser.add_argument(
+        "-s",
+        "--文档",
+        "--spec",
+        "--导入-openapi",
+        dest="spec",
+        required=True,
+        metavar="文件",
+        help="导入 OpenAPI JSON/YAML 文件；默认直接启动其中的 Mock 路由",
+    )
     parser.add_argument("--主机", "--host", dest="host", default="127.0.0.1", metavar="地址", help="监听地址，默认 127.0.0.1")
     parser.add_argument("-p", "--端口", "--port", dest="port", type=int, default=8000, metavar="端口", help="监听端口，默认 8000")
     parser.add_argument("--场景", "--scenario", dest="scenario", metavar="名称", help="全局默认响应场景名称，可被请求级选择覆盖")

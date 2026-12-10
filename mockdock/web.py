@@ -256,7 +256,20 @@ def index_html():
     .har-ok { color: #14765b; font-size: 12px; }
     .notice { margin: 15px 0 0; padding: 12px 14px; border-radius: 6px; color: #275844; background: #edf8f2; font-size: 13px; line-height: 1.6; }
     .notice.error { color: #ae3434; background: #fff2f1; }
+    .openapi-routes { display: grid; gap: 14px; margin-top: 18px; }
+    .openapi-route { padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
+    .openapi-route.conflict { border-color: #e8b5b1; background: #fffafa; }
+    .openapi-route-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .openapi-route-head strong { color: #14765b; font: 700 12px/1.5 "IBM Plex Mono", monospace; }
+    .openapi-route-head span { color: #647580; font-size: 12px; }
+    .openapi-route-fields { display: grid; grid-template-columns: 140px minmax(180px, 1fr) 120px; gap: 10px; }
+    .openapi-route-fields .wide { grid-column: 1 / -1; }
+    .openapi-route textarea { min-height: 90px; font: 12px/1.5 "IBM Plex Mono", monospace; }
+    .openapi-route .openapi-parameters { min-height: 120px; }
+    .openapi-conflict { min-height: 18px; margin: 9px 0 0; color: #ae3434; font-size: 12px; }
+    #openapi-status { color: #71808c; font-size: 13px; }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .playback-step { grid-template-columns: 1fr; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
+    @media (max-width: 760px) { .openapi-route-fields { grid-template-columns: 1fr; } .openapi-route-fields .wide { grid-column: auto; } }
     @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } }
 
   </style>
@@ -268,6 +281,7 @@ def index_html():
     <button id="curl-import-tab" type="button">导入 curl</button>
     <button id="sequences-tab" type="button">流程演练</button>
     <button id="comparison-tab" type="button">版本对比</button>
+    <button id="openapi-import-tab" type="button">导入 OpenAPI</button>
     <button id="import-tab" type="button">导入 HAR</button>
     <button id="playground-tab" type="button">Webhook 调试</button>
     <button id="request-log-tab" type="button">请求日志</button>
@@ -371,6 +385,27 @@ def index_html():
       <div id="comparison-changes" class="diff-changes" aria-live="polite"><div class="diff-empty">对比后将在此显示变化。</div></div>
     </section>
   </main>
+  <main id="openapi-import-page" class="import-page" hidden>
+    <section class="import-card" aria-labelledby="openapi-import-title">
+      <h1 id="openapi-import-title">从 OpenAPI 生成 Mock 接口</h1>
+      <p class="import-intro">上传 OpenAPI 3 JSON 或 YAML 文件，检查并编辑生成的路由、参数和示例响应，再保存到当前 Mock 服务。</p>
+      <div class="dropzone">
+        <strong>选择 OpenAPI 文件</strong>
+        <span>支持 .json、.yaml 和 .yml</span>
+        <label class="file-button" for="openapi-file">选择文件</label>
+        <input id="openapi-file" type="file" accept=".json,.yaml,.yml,application/json,text/yaml" hidden>
+        <span class="file-name" id="openapi-file-name">尚未选择文件</span>
+      </div>
+      <div class="import-controls">
+        <button class="import-action secondary" id="openapi-preview-button" type="button" disabled>解析并预览</button>
+        <label><input id="openapi-select-all" type="checkbox" disabled> 全选无冲突接口</label>
+        <button class="import-action" id="openapi-save-button" type="button" disabled>保存选中接口</button>
+        <span id="openapi-status" role="status" aria-live="polite">选择 OpenAPI 文件后即可预览。</span>
+      </div>
+      <div id="openapi-route-list" class="openapi-routes" aria-live="polite"></div>
+      <div id="openapi-result" aria-live="polite"></div>
+    </section>
+  </main>
   <main id="import-page" class="import-page" hidden>
     <section class="import-card" aria-labelledby="import-title">
       <h1 id="import-title">从 HAR 生成本地接口</h1>
@@ -462,6 +497,16 @@ def index_html():
       const sequenceName = document.querySelector('#sequence-name');
       const comparisonPage = document.querySelector('#comparison-page');
       const comparisonTab = document.querySelector('#comparison-tab');
+      const openapiImportPage = document.querySelector('#openapi-import-page');
+      const openapiImportTab = document.querySelector('#openapi-import-tab');
+      const openapiFile = document.querySelector('#openapi-file');
+      const openapiFileName = document.querySelector('#openapi-file-name');
+      const openapiPreviewButton = document.querySelector('#openapi-preview-button');
+      const openapiSelectAll = document.querySelector('#openapi-select-all');
+      const openapiSaveButton = document.querySelector('#openapi-save-button');
+      const openapiStatus = document.querySelector('#openapi-status');
+      const openapiRouteList = document.querySelector('#openapi-route-list');
+      const openapiResult = document.querySelector('#openapi-result');
       const comparisonBefore = document.querySelector('#comparison-before');
       const comparisonAfter = document.querySelector('#comparison-after');
       const comparisonButton = document.querySelector('#compare-openapi');
@@ -478,6 +523,10 @@ def index_html():
       let active = -1;
       let contractChanges = [];
       let comparedFileNames = { before: '', after: '' };
+      let openapiText = '';
+      let openapiFilename = '';
+      let openapiPreviewRoutes = [];
+      let openapiRouteEditors = [];
       let fieldCounter = 0;
       let webhookConfig = { url: '' };
       let selectedEventId = null;
@@ -685,6 +734,7 @@ def index_html():
         statePage.hidden = page !== 'state';
         sequenceView.hidden = page !== 'sequences';
         comparisonPage.hidden = page !== 'comparison';
+        openapiImportPage.hidden = page !== 'openapi-import';
         importPage.hidden = page !== 'import';
         curlImportPage.hidden = page !== 'curl-import';
         playgroundPage.hidden = page !== 'playground';
@@ -693,6 +743,7 @@ def index_html():
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
+        openapiImportTab.classList.toggle('active', page === 'openapi-import');
         importTab.classList.toggle('active', page === 'import');
         curlImportTab.classList.toggle('active', page === 'curl-import');
         playgroundTab.classList.toggle('active', page === 'playground');
@@ -712,6 +763,7 @@ def index_html():
         if (!requestLogPage.hidden) loadRequestLog();
       }, 1500);
       comparisonTab.addEventListener('click', () => showPage('comparison'));
+      openapiImportTab.addEventListener('click', () => showPage('openapi-import'));
       sequencesTab.addEventListener('click', async () => {
         showPage('sequences');
         sequenceStatus.textContent = '';
@@ -1060,6 +1112,230 @@ def index_html():
           harStatus.textContent = '保存失败：' + error.message;
           harStatus.className = 'error';
           harSaveButton.disabled = false;
+        }
+      });
+
+      async function selectOpenApiFile(file) {
+        openapiFilename = file ? file.name : '';
+        openapiText = '';
+        openapiPreviewRoutes = [];
+        openapiRouteEditors = [];
+        openapiRouteList.replaceChildren();
+        openapiResult.replaceChildren();
+        openapiFileName.textContent = file ? file.name : '尚未选择文件';
+        openapiPreviewButton.disabled = true;
+        openapiSelectAll.checked = false;
+        openapiSelectAll.disabled = true;
+        openapiSaveButton.disabled = true;
+        openapiStatus.textContent = file ? '正在读取文件…' : '选择 OpenAPI 文件后即可预览。';
+        openapiStatus.className = '';
+        if (!file) return;
+        if (!/\.(json|ya?ml)$/i.test(file.name)) {
+          openapiStatus.textContent = '文件类型不支持，请选择 .json、.yaml 或 .yml 文件。';
+          openapiStatus.className = 'error';
+          return;
+        }
+        try {
+          openapiText = await file.text();
+          openapiPreviewButton.disabled = false;
+          openapiStatus.textContent = '文件已就绪。';
+        } catch (error) {
+          openapiStatus.textContent = '无法读取 OpenAPI 文件：' + error.message;
+          openapiStatus.className = 'error';
+        }
+      }
+
+      function openApiEditedRoute(editor) {
+        const method = editor.method.value.trim().toUpperCase();
+        const path = editor.path.value.trim();
+        if (!methods.includes(method.toLowerCase())) throw new Error('方法必须是 GET、POST、PUT、PATCH、DELETE、HEAD、OPTIONS 或 TRACE。');
+        if (!path.startsWith('/')) throw new Error('路径必须以 / 开头。');
+        const route = { ...editor.route, method, path, summary: editor.summary.value.trim() };
+        const status = Number(editor.status.value);
+        if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error('HTTP 状态码必须是 100 到 599 之间的整数。');
+        route.status = status;
+        try {
+          const parameters = JSON.parse(editor.parameters.value || '[]');
+          if (!Array.isArray(parameters)) throw new Error('参数必须是 JSON 数组。');
+          route.request_examples = { ...(route.request_examples || {}), parameters };
+        } catch (error) {
+          throw new Error('参数 JSON 无效：' + error.message);
+        }
+        const bodyText = editor.body.value.trim();
+        if (bodyText) {
+          try {
+            route.request_examples.body = JSON.parse(bodyText);
+            route.request_examples.body_text = bodyText;
+          } catch (error) {
+            throw new Error('请求体必须是有效的 JSON：' + error.message);
+          }
+        } else {
+          delete route.request_examples.body;
+          delete route.request_examples.body_text;
+        }
+        try {
+          route.response_example = JSON.parse(editor.response.value || 'null');
+        } catch (error) {
+          throw new Error('响应示例必须是有效的 JSON：' + error.message);
+        }
+        route.request_example = route.request_examples.body === undefined ? {} : route.request_examples.body;
+        delete route.pattern;
+        return route;
+      }
+
+      function updateOpenApiConflicts() {
+        const used = new Map();
+        openapiRouteEditors.forEach((editor, index) => {
+          const method = editor.method.value.trim().toUpperCase();
+          const path = editor.path.value.trim();
+          const key = method + ' ' + path;
+          let reason = '';
+          const existing = routes.find(route => route.method.toUpperCase() === method && route.path === path);
+          if (existing) reason = '当前服务已有相同路由：' + key;
+          else if (used.has(key)) reason = '与第 ' + (used.get(key) + 1) + ' 条导入路由冲突：' + key;
+          else if (method && path) used.set(key, index);
+          editor.checkbox.disabled = Boolean(reason);
+          if (reason) editor.checkbox.checked = false;
+          editor.conflict.textContent = reason;
+          editor.card.classList.toggle('conflict', Boolean(reason));
+        });
+        const eligible = openapiRouteEditors.filter(editor => !editor.checkbox.disabled);
+        openapiSelectAll.disabled = eligible.length === 0;
+        openapiSelectAll.checked = eligible.length > 0 && eligible.every(editor => editor.checkbox.checked);
+        openapiSaveButton.disabled = !openapiRouteEditors.some(editor => editor.checkbox.checked);
+      }
+
+      function renderOpenApiRoutes() {
+        openapiRouteEditors = [];
+        openapiRouteList.replaceChildren();
+        openapiPreviewRoutes.forEach((route, index) => {
+          const card = el('section', undefined, 'openapi-route');
+          const head = el('div', undefined, 'openapi-route-head');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = true;
+          checkbox.setAttribute('aria-label', '选择第 ' + (index + 1) + ' 条接口');
+          head.append(checkbox, el('strong', String(route.method || 'GET').toUpperCase()), el('span', route.path || '路径待填写'));
+          const fields = el('div', undefined, 'openapi-route-fields');
+          const methodInput = el('input');
+          methodInput.value = String(route.method || 'GET').toUpperCase();
+          const pathInput = el('input');
+          pathInput.value = route.path || '/';
+          const summaryInput = el('input');
+          summaryInput.value = route.summary || '';
+          const statusInput = el('input');
+          statusInput.type = 'number';
+          statusInput.min = '100';
+          statusInput.max = '599';
+          statusInput.value = String(route.status || 200);
+          const requestExamples = route.request_examples || { parameters: [] };
+          const parametersInput = el('textarea', undefined, 'openapi-parameters');
+          parametersInput.spellcheck = false;
+          parametersInput.value = pretty(requestExamples.parameters || []);
+          const bodyInput = el('textarea');
+          bodyInput.spellcheck = false;
+          bodyInput.value = requestExamples.body_text || (requestExamples.body === undefined ? '' : pretty(requestExamples.body));
+          const responseInput = el('textarea');
+          responseInput.spellcheck = false;
+          responseInput.value = pretty(route.response_example === undefined ? {} : route.response_example);
+          [
+            ['方法', methodInput, ''], ['路径', pathInput, ''], ['状态码', statusInput, ''],
+            ['摘要', summaryInput, 'wide'], ['参数（JSON 数组）', parametersInput, 'wide'],
+            ['请求体（JSON）', bodyInput, 'wide'], ['响应示例（JSON）', responseInput, 'wide']
+          ].forEach(([labelText, input, className]) => {
+            const wrapper = field(labelText, input);
+            if (className) wrapper.classList.add(className);
+            fields.append(wrapper);
+          });
+          const conflict = el('p', '', 'openapi-conflict');
+          card.append(head, fields, conflict);
+          openapiRouteList.append(card);
+          const editor = { route, card, checkbox, conflict, method: methodInput, path: pathInput, summary: summaryInput, status: statusInput, parameters: parametersInput, body: bodyInput, response: responseInput };
+          openapiRouteEditors.push(editor);
+          [methodInput, pathInput, summaryInput, statusInput, parametersInput, bodyInput, responseInput].forEach(input => {
+            input.addEventListener('input', () => {
+              head.children[1].textContent = methodInput.value.trim().toUpperCase();
+              head.children[2].textContent = pathInput.value.trim() || '路径待填写';
+              updateOpenApiConflicts();
+            });
+          });
+          checkbox.addEventListener('change', updateOpenApiConflicts);
+        });
+        openapiSelectAll.disabled = openapiRouteEditors.length === 0;
+        openapiSelectAll.checked = openapiRouteEditors.length > 0;
+        openapiSaveButton.disabled = openapiRouteEditors.length === 0;
+        updateOpenApiConflicts();
+      }
+
+      openapiFile.addEventListener('change', () => selectOpenApiFile(openapiFile.files[0]));
+      openapiPreviewButton.addEventListener('click', async () => {
+        openapiPreviewButton.disabled = true;
+        openapiStatus.textContent = '正在解析 OpenAPI 文件…';
+        openapiStatus.className = '';
+        openapiResult.replaceChildren();
+        try {
+          const response = await fetch('/_mockdock/openapi/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ spec: openapiText, filename: openapiFilename })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          openapiPreviewRoutes = result.routes || [];
+          renderOpenApiRoutes();
+          const conflicts = openapiRouteEditors.filter(editor => editor.checkbox.disabled).length;
+          openapiStatus.textContent = '已生成 ' + openapiPreviewRoutes.length + ' 条路由' + (conflicts ? '，其中 ' + conflicts + ' 条与现有路由冲突' : '') + '。可编辑后保存。';
+          if (!openapiPreviewRoutes.length) openapiStatus.textContent = '文件中没有可导入的 HTTP 接口。';
+        } catch (error) {
+          openapiPreviewRoutes = [];
+          openapiRouteEditors = [];
+          openapiRouteList.replaceChildren();
+          openapiStatus.textContent = '解析失败：' + error.message;
+          openapiStatus.className = 'error';
+        } finally {
+          openapiPreviewButton.disabled = !openapiText;
+        }
+      });
+
+      openapiSelectAll.addEventListener('change', () => {
+        openapiRouteEditors.filter(editor => !editor.checkbox.disabled).forEach(editor => { editor.checkbox.checked = openapiSelectAll.checked; });
+        updateOpenApiConflicts();
+      });
+
+      openapiSaveButton.addEventListener('click', async () => {
+        const selected = openapiRouteEditors.filter(editor => editor.checkbox.checked);
+        if (!selected.length) return;
+        openapiSaveButton.disabled = true;
+        openapiStatus.textContent = '正在保存选中的 Mock 路由…';
+        openapiStatus.className = '';
+        openapiResult.replaceChildren();
+        try {
+          const importedRoutes = selected.map(openApiEditedRoute);
+          const response = await fetch('/_mockdock/openapi/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ routes: importedRoutes })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          const savedRoutes = result.routes || importedRoutes;
+          const routeResponse = await fetch('/_mockdock/routes');
+          const routeResult = await routeResponse.json();
+          if (!routeResponse.ok) throw new Error(routeResult.error || 'HTTP ' + routeResponse.status);
+          refreshServiceRoutes(routeResult.routes || []);
+          const first = savedRoutes[0] || importedRoutes[0];
+          const index = routes.findIndex(route => route.method.toUpperCase() === String(first.method).toUpperCase() && route.path === first.path);
+          const savedTo = result.saved_to ? ' 配置已保存到 ' + result.saved_to + '。' : '';
+          openapiResult.replaceChildren(el('p', '已保存 ' + savedRoutes.length + ' 条路由，可在接口试跑中立即调用。' + savedTo, 'notice'));
+          openapiStatus.textContent = '导入完成，路由已加入当前模拟服务。';
+          if (index >= 0) {
+            showPage('routes');
+            showRoute(index);
+          }
+        } catch (error) {
+          openapiStatus.textContent = '保存失败：' + error.message;
+          openapiStatus.className = 'error';
+          updateOpenApiConflicts();
         }
       });
 

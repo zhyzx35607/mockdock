@@ -355,6 +355,103 @@ def _persist_curl_routes(store_path: Path | None, routes: list[dict[str, Any]]) 
     return str(store_path)
 
 
+def _import_route(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("导入路由必须是对象")
+    method_value = value.get("method")
+    if not isinstance(method_value, str) or method_value.lower() not in HTTP_METHODS:
+        raise ValueError("导入路由的 HTTP 方法无效")
+    method = method_value.upper()
+    path = value.get("path")
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ValueError("导入路由的路径必须以 / 开头")
+    if (
+        len(path) > 2048
+        or path.startswith("//")
+        or any(ord(character) < 0x20 or ord(character) == 0x7F for character in path)
+        or "\\" in path
+    ):
+        raise ValueError("导入路由的路径无效")
+    parsed_path = urlsplit(path)
+    if parsed_path.path != path or parsed_path.query or parsed_path.fragment:
+        raise ValueError("导入路由的路径不能包含查询参数或片段")
+    if path == "/" or path == "/_mockdock" or path.startswith("/_mockdock/"):
+        raise ValueError("不能导入 Mockdock 管理路径")
+    if path == "/__mockdock" or path.startswith("/__mockdock/"):
+        raise ValueError("不能导入 Mockdock 管理路径")
+    status = value.get("status", 200)
+    if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
+        raise ValueError("响应状态码必须是 100 到 599 之间的整数")
+    request_example = value.get("request_example", {})
+    request_examples = value.get("request_examples", {"parameters": []})
+    response_example = value.get("response_example", {})
+    summary = value.get("summary", "")
+    if not isinstance(summary, str):
+        raise ValueError("接口说明必须是文本")
+    if not isinstance(request_examples, dict):
+        raise ValueError("请求参数示例必须是 JSON 对象")
+    try:
+        json.dumps([request_example, request_examples, response_example], ensure_ascii=False)
+    except (TypeError, ValueError) as error:
+        raise ValueError("请求和响应示例必须是有效 JSON 数据") from error
+    return {
+        "method": method,
+        "path": path,
+        "summary": summary,
+        "request_example": request_example,
+        "request_examples": request_examples,
+        "response_example": response_example,
+        "response_preview": json.dumps(response_example, ensure_ascii=False, separators=(",", ":")),
+        "status": status,
+        "pattern": _route_pattern(path),
+        "operation": {},
+        "openapi_imported": True,
+    }
+
+
+def _load_openapi_import_routes(store_path: Path | None, existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if store_path is None or not store_path.exists():
+        return []
+    with store_path.open("r", encoding="utf-8") as handle:
+        saved = json.load(handle)
+    entries = saved.get("routes", []) if isinstance(saved, dict) else []
+    if not isinstance(entries, list):
+        raise ValueError(f"OpenAPI 导入路由保存文件格式错误：{store_path}")
+    routes = []
+    seen = {route_id(route) for route in existing}
+    for entry in entries:
+        route = _import_route(entry)
+        identifier = route_id(route)
+        if identifier not in seen:
+            seen.add(identifier)
+            routes.append(route)
+    return routes
+
+
+def _persist_openapi_import_routes(store_path: Path | None, routes: list[dict[str, Any]]) -> str:
+    if store_path is None:
+        return "仅保存在当前进程中"
+    fields = ("method", "path", "summary", "request_example", "request_examples", "response_example", "status")
+    payload = json.dumps(
+        {"routes": [{key: route[key] for key in fields} for route in routes if route.get("openapi_imported")]},
+        ensure_ascii=False,
+        indent=2,
+    )
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    handle_fd, temporary_name = tempfile.mkstemp(prefix=store_path.name + ".", suffix=".tmp", dir=store_path.parent)
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+        os.replace(temporary_name, store_path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+    return str(store_path)
+
+
 def _validate_curl_route(method_value: Any, path_value: Any) -> tuple[str, str]:
     if not isinstance(method_value, str) or method_value.lower() not in HTTP_METHODS:
         raise ValueError("curl 请求包含不支持的 HTTP 方法")
@@ -452,18 +549,20 @@ def _handler(
     response_variants_path: Path | None = None,
     sequence_store_path: Path | None = None,
     curl_store_path: Path | None = None,
+    openapi_import_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences = _load_sequences(sequence_store_path)
     sequence_lock = threading.Lock()
     openapi_routes = list(routes)
     har_routes = _load_har_routes(har_store_path)
-    known_route_ids = {route_id(route) for route in openapi_routes + har_routes}
+    imported_routes = _load_openapi_import_routes(openapi_import_store_path, openapi_routes + har_routes)
+    known_route_ids = {route_id(route) for route in openapi_routes + har_routes + imported_routes}
     curl_routes = [
         route
         for route in _load_curl_routes(curl_store_path)
         if route_id(route) not in known_route_ids
     ]
-    openapi_routes.extend(curl_routes)
+    openapi_routes.extend(imported_routes + curl_routes)
     variant_store = ResponseVariantStore(openapi_routes, response_variants_path)
     rules_path = (
         response_variants_path.with_suffix(".request-response-rules.json")
@@ -516,6 +615,7 @@ def _handler(
     routes[:] = openapi_routes + har_routes
     har_lock = threading.Lock()
     curl_lock = threading.Lock()
+    openapi_import_lock = threading.Lock()
 
     def _playback_references_variant(identifier: str, variant_id: str) -> bool:
         state = playback_store.get(identifier)
@@ -1348,6 +1448,122 @@ def _handler(
             parsed = urlsplit(self.path)
             path = parsed.path
             nonlocal request_log_next_id
+            if path in {"/_mockdock/openapi/preview", "/_mockdock/openapi/import"}:
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(payload, dict):
+                    self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                    return
+
+                if path.endswith("/preview"):
+                    source = payload.get("spec")
+                    filename = payload.get("filename", "OpenAPI 文件")
+                    if not isinstance(source, str) or not isinstance(filename, str):
+                        self._send_json({"error": "OpenAPI 文件内容和文件名必须是文本"}, 400)
+                        return
+                    try:
+                        from mockdock.openapi_import import import_openapi
+
+                        imported = import_openapi(source, filename)
+                    except (TypeError, ValueError) as error:
+                        self._send_json({"error": str(error) or "无法解析 OpenAPI 文件"}, 400)
+                        return
+                    visible_routes = [
+                        {
+                            key: route.get(key)
+                            for key in (
+                                "method",
+                                "path",
+                                "summary",
+                                "request_example",
+                                "request_examples",
+                                "response_example",
+                                "status",
+                            )
+                        }
+                        for route in imported["routes"]
+                    ]
+                    self._send_json({"routes": visible_routes})
+                    return
+
+                entries = payload.get("routes")
+                if not isinstance(entries, list) or not entries:
+                    self._send_json({"error": "请选择至少一条有效路由后再导入"}, 400)
+                    return
+                try:
+                    new_routes = [_import_route(entry) for entry in entries]
+                except (TypeError, ValueError) as error:
+                    self._send_json({"error": str(error) or "导入路由无效"}, 400)
+                    return
+                identifiers = [route_id(route) for route in new_routes]
+                if len(set(identifiers)) != len(identifiers):
+                    self._send_json({"error": "导入路由中存在重复的 HTTP 方法和路径"}, 400)
+                    return
+
+                with openapi_import_lock:
+                    existing_ids = {route_id(route) for route in routes}
+                    conflict = next((identifier for identifier in identifiers if identifier in existing_ids), None)
+                    if conflict:
+                        self._send_json({"error": f"路由已存在：{conflict}"}, 400)
+                        return
+                    registered_variants: list[dict[str, Any]] = []
+                    registered_rules: list[dict[str, Any]] = []
+                    registered_playback: list[dict[str, Any]] = []
+                    registered_stateful: list[dict[str, Any]] = []
+                    added_to_routes = False
+                    try:
+                        for route in new_routes:
+                            variant_store.register_route(route)
+                            registered_variants.append(route)
+                            rule_store.register_route(route)
+                            registered_rules.append(route)
+                            playback_store.register_route(route)
+                            registered_playback.append(route)
+                            stateful_store.register_route(route)
+                            registered_stateful.append(route)
+                        openapi_routes.extend(new_routes)
+                        added_to_routes = True
+                        saved_to = _persist_openapi_import_routes(
+                            openapi_import_store_path, openapi_routes
+                        )
+                        routes[:] = openapi_routes + har_routes
+                    except (OSError, ValueError) as error:
+                        if added_to_routes:
+                            del openapi_routes[-len(new_routes):]
+                        for route in reversed(registered_stateful):
+                            stateful_store.unregister_route(route)
+                        for route in reversed(registered_playback):
+                            playback_store.unregister_route(route)
+                        for route in reversed(registered_rules):
+                            rule_store.unregister_route(route)
+                        for route in reversed(registered_variants):
+                            variant_store.unregister_route(route)
+                        routes[:] = openapi_routes + har_routes
+                        self._send_json({"error": f"无法保存导入路由：{error}"}, 500)
+                        return
+                visible_routes = [
+                    {
+                        key: route.get(key)
+                        for key in (
+                            "method",
+                            "path",
+                            "summary",
+                            "request_example",
+                            "request_examples",
+                            "response_example",
+                            "status",
+                        )
+                    }
+                    for route in new_routes
+                ]
+                self._send_json({"routes": visible_routes, "saved_to": saved_to})
+                return
             if path == "/_mockdock/request-log":
                 if method == "GET":
                     with request_log_lock:
@@ -1459,6 +1675,7 @@ def _handler(
                             "query_matching": "精确匹配查询参数" if route.get("har_imported") else "忽略查询参数",
                             "is_har": bool(route.get("har_imported")),
                             "is_curl": bool(route.get("curl_imported")),
+                            "is_openapi_import": bool(route.get("openapi_imported")),
                         }
                         for route in routes
                     ]
@@ -1863,6 +2080,7 @@ def create_server(
             if sequence_store_path is not None
             else expanded_spec_path.with_suffix(".scenario-sequences.json"),
             expanded_spec_path.with_suffix(".curl-routes.json"),
+            expanded_spec_path.with_suffix(".openapi-import.json"),
         ),
     )
 
@@ -1893,6 +2111,9 @@ def make_server(
             else None,
             sequence_path,
             Path(spec_path).expanduser().with_suffix(".curl-routes.json")
+            if spec_path is not None
+            else None,
+            Path(spec_path).expanduser().with_suffix(".openapi-import.json")
             if spec_path is not None
             else None,
         ),
