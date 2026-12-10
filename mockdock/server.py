@@ -204,6 +204,178 @@ def _load_har_routes(store_path: Path | None) -> list[dict[str, Any]]:
     return [_har_route(entry) for entry in entries]
 
 
+_SENSITIVE_EXAMPLE_NAME = re.compile(
+    r"(?:^|[^a-z0-9])(?:auth|authorization|authentication|token|secret|password|passwd|credential|api[-_]?key|access[-_]?key|cookie|session|signature|private[-_]?key)(?:$|[^a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _is_sensitive_example_name(value: Any) -> bool:
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(value))
+    return bool(_SENSITIVE_EXAMPLE_NAME.search(name))
+
+
+def _redact_curl_example(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: "[已脱敏]" if _is_sensitive_example_name(key) else _redact_curl_example(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_curl_example(item) for item in value]
+    return value
+
+
+def _redact_request_log_body(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return _redact_curl_example(value)
+    if isinstance(value, str) and value:
+        # Free-form text may contain credentials without any key name to match.
+        return "[非 JSON 请求体已隐藏]"
+    return value
+
+
+def _curl_request_examples(request: dict[str, Any]) -> dict[str, Any]:
+    parameters = []
+    query = request.get("query", {})
+    if isinstance(query, dict):
+        for name, values in query.items():
+            if _is_sensitive_example_name(name):
+                continue
+            values = values if isinstance(values, list) else [values]
+            parameters.extend(
+                {"name": str(name), "in": "query", "value": value}
+                for value in values
+                if isinstance(value, (str, int, float, bool))
+            )
+
+    headers = request.get("headers", {})
+    content_type = ""
+    if isinstance(headers, dict):
+        for name, value in headers.items():
+            if not isinstance(name, str) or not isinstance(value, str):
+                continue
+            if name.lower() == "content-type":
+                content_type = value
+            if not _is_sensitive_example_name(name):
+                parameters.append({"name": name, "in": "header", "value": value})
+
+    examples: dict[str, Any] = {"parameters": parameters}
+    body_text = request.get("body_text")
+    if isinstance(body_text, str) and body_text:
+        try:
+            body = json.loads(body_text)
+        except json.JSONDecodeError:
+            # Free-form bodies can contain credentials that cannot be safely
+            # identified by field name, so only expose structured JSON samples.
+            pass
+        else:
+            body = _redact_curl_example(body)
+            examples["body"] = body
+            examples["body_text"] = json.dumps(body, ensure_ascii=False, indent=2)
+            if content_type:
+                examples["body_media_type"] = content_type
+    return examples
+
+
+def _curl_route(
+    method: str, path: str, request: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    summary = "curl 导入接口"
+    return {
+        "method": method,
+        "path": path,
+        "summary": summary,
+        "request_example": {},
+        "request_examples": _curl_request_examples(request or {}),
+        "response_example": {},
+        "status": 200,
+        "pattern": _route_pattern(path),
+        "operation": {"summary": summary},
+        "curl_imported": True,
+    }
+
+
+def _load_curl_routes(store_path: Path | None) -> list[dict[str, Any]]:
+    if store_path is None or not store_path.exists():
+        return []
+    with store_path.open("r", encoding="utf-8") as handle:
+        saved = json.load(handle)
+    entries = saved.get("routes", []) if isinstance(saved, dict) else []
+    if not isinstance(entries, list):
+        raise ValueError(f"curl 路由保存文件格式错误：{store_path}")
+    routes = []
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError(f"curl 路由保存文件格式错误：{store_path}")
+        method, path = _validate_curl_route(entry.get("method"), entry.get("path"))
+        route = _curl_route(method, path)
+        identifier = route_id(route)
+        if identifier in seen:
+            raise ValueError(f"curl 路由保存文件包含重复路由：{identifier}")
+        seen.add(identifier)
+        routes.append(route)
+    return routes
+
+
+def _persist_curl_routes(store_path: Path | None, routes: list[dict[str, Any]]) -> str:
+    if store_path is None:
+        return "仅保存在当前进程中"
+    # Keep only the routing fields. curl headers, query values and bodies can
+    # contain credentials or personal data and are not needed to replay a mock.
+    payload = json.dumps(
+        {
+            "routes": [
+                {"method": route["method"], "path": route["path"]}
+                for route in routes
+                if route.get("curl_imported")
+            ]
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    handle_fd, temporary_name = tempfile.mkstemp(
+        prefix=store_path.name + ".", suffix=".tmp", dir=store_path.parent
+    )
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.write("\n")
+        os.replace(temporary_name, store_path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+    return str(store_path)
+
+
+def _validate_curl_route(method_value: Any, path_value: Any) -> tuple[str, str]:
+    if not isinstance(method_value, str) or method_value.lower() not in HTTP_METHODS:
+        raise ValueError("curl 请求包含不支持的 HTTP 方法")
+    method = method_value.upper()
+    if not isinstance(path_value, str) or not path_value.startswith("/"):
+        raise ValueError("curl 请求路径必须以 / 开头")
+    if (
+        len(path_value) > 2048
+        or path_value.startswith("//")
+        or any(ord(character) < 0x20 or ord(character) == 0x7F for character in path_value)
+        or "\\" in path_value
+    ):
+        raise ValueError("curl 请求路径无效")
+    parsed = urlsplit(path_value)
+    if parsed.path != path_value or parsed.query or parsed.fragment:
+        raise ValueError("curl 请求路径不能包含查询参数或片段")
+    if path_value == "/" or path_value == "/_mockdock" or path_value.startswith("/_mockdock/"):
+        raise ValueError("不能为 Mockdock 管理路径创建 curl 路由")
+    if path_value == "/__mockdock" or path_value.startswith("/__mockdock/"):
+        raise ValueError("不能为 Mockdock 管理路径创建 curl 路由")
+    return method, path_value
+
+
 def _persist_har_routes(store_path: Path | None, entries: list[dict[str, Any]]) -> str:
     if store_path is None:
         return "仅保存在当前进程中"
@@ -277,10 +449,19 @@ def _handler(
     har_store_path: Path | None = None,
     response_variants_path: Path | None = None,
     sequence_store_path: Path | None = None,
+    curl_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences = _load_sequences(sequence_store_path)
     sequence_lock = threading.Lock()
     openapi_routes = list(routes)
+    har_routes = _load_har_routes(har_store_path)
+    known_route_ids = {route_id(route) for route in openapi_routes + har_routes}
+    curl_routes = [
+        route
+        for route in _load_curl_routes(curl_store_path)
+        if route_id(route) not in known_route_ids
+    ]
+    openapi_routes.extend(curl_routes)
     variant_store = ResponseVariantStore(openapi_routes, response_variants_path)
     rules_path = (
         response_variants_path.with_suffix(".request-response-rules.json")
@@ -292,7 +473,6 @@ def _handler(
     request_log_lock = threading.Lock()
     request_log_next_id = 1
     saved_har_entries: list[dict[str, Any]] = []
-    har_routes = _load_har_routes(har_store_path)
     for route in har_routes:
         saved_har_entries.append(
             {
@@ -305,6 +485,7 @@ def _handler(
         )
     routes[:] = openapi_routes + har_routes
     har_lock = threading.Lock()
+    curl_lock = threading.Lock()
 
     class MockHandler(BaseHTTPRequestHandler):
         server_version = "Mockdock/0.1.0"
@@ -948,38 +1129,103 @@ def _handler(
                     return
                 self._run_sequence(request)
                 return
-            if path == "/_mockdock/routes" and method == "GET":
-                visible = [
-                    {
-                        key: route.get(key)
-                        for key in (
-                            "method",
-                            "path",
-                            "summary",
-                            "request_example",
-                            "request_examples",
-                            "response_example",
-                        )
-                    }
-                    | {
-                        "response_preview": route.get(
-                            "response_preview",
-                            json.dumps(
-                                route["response_example"],
-                                ensure_ascii=False,
-                                separators=(",", ":"),
+            if path == "/_mockdock/routes":
+                if method == "GET":
+                    visible = [
+                        {
+                            key: route.get(key)
+                            for key in (
+                                "method",
+                                "path",
+                                "summary",
+                                "request_example",
+                                "request_examples",
+                                "response_example",
+                            )
+                        }
+                        | {
+                            "response_preview": route.get(
+                                "response_preview",
+                                json.dumps(
+                                    route["response_example"],
+                                    ensure_ascii=False,
+                                    separators=(",", ":"),
+                                ),
                             ),
-                        ),
-                        "status": route["status"],
-                        "match_method": route["method"],
-                        "match_path": route["path"],
-                        "match_query": route.get("query_params"),
-                        "query_matching": "精确匹配查询参数" if route.get("har_imported") else "忽略查询参数",
-                        "is_har": bool(route.get("har_imported")),
-                    }
-                    for route in routes
-                ]
-                self._send_json({"routes": visible})
+                            "status": route["status"],
+                            "match_method": route["method"],
+                            "match_path": route["path"],
+                            "match_query": route.get("query_params"),
+                            "query_matching": "精确匹配查询参数" if route.get("har_imported") else "忽略查询参数",
+                            "is_har": bool(route.get("har_imported")),
+                            "is_curl": bool(route.get("curl_imported")),
+                        }
+                        for route in routes
+                    ]
+                    self._send_json({"routes": visible})
+                    return
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(payload, dict):
+                    self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                    return
+                try:
+                    method_value, path_value = _validate_curl_route(
+                        payload.get("method"), payload.get("path")
+                    )
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return
+                route = _curl_route(method_value, path_value, payload)
+                with curl_lock:
+                    identifier = route_id(route)
+                    if any(route_id(item) == identifier for item in routes):
+                        self._send_json({"error": f"路由已存在：{identifier}"}, 409)
+                        return
+                    registered_variant = False
+                    registered_rules = False
+                    try:
+                        variant_store.register_route(route)
+                        registered_variant = True
+                        rule_store.register_route(route)
+                        registered_rules = True
+                        openapi_routes.append(route)
+                        saved_to = _persist_curl_routes(
+                            curl_store_path, openapi_routes
+                        )
+                        routes[:] = openapi_routes + har_routes
+                    except (OSError, ValueError) as error:
+                        if route in openapi_routes:
+                            openapi_routes.remove(route)
+                        if registered_rules:
+                            rule_store.unregister_route(route)
+                        if registered_variant:
+                            variant_store.unregister_route(route)
+                        self._send_json(
+                            {"error": f"无法保存 curl 路由：{error}"}, 500
+                        )
+                        return
+                self._send_json(
+                    {
+                        "route": {
+                            "method": route["method"],
+                            "path": route["path"],
+                            "summary": route["summary"],
+                            "request_example": route["request_example"],
+                            "request_examples": route["request_examples"],
+                            "response_example": route["response_example"],
+                            "status": route["status"],
+                        },
+                        "saved_to": saved_to,
+                    },
+                    201,
+                )
                 return
             if path == "/__mockdock/openapi" and method in {"GET", "HEAD"}:
                 web_document = {**document, "x-mockdock-global-scenario": global_scenario}
@@ -1149,9 +1395,9 @@ def _handler(
                             "method": method,
                             "path": path,
                             "route": route["path"],
-                            "query": query,
-                            "headers": dict(self.headers.items()),
-                            "body": request_body,
+                            "query": _redact_curl_example(query),
+                            "headers": _redact_curl_example(dict(self.headers.items())),
+                            "body": _redact_request_log_body(request_body),
                         }
                     )
                     request_log_next_id += 1
@@ -1268,6 +1514,7 @@ def create_server(
             Path(sequence_store_path).expanduser()
             if sequence_store_path is not None
             else expanded_spec_path.with_suffix(".scenario-sequences.json"),
+            expanded_spec_path.with_suffix(".curl-routes.json"),
         ),
     )
 
@@ -1297,6 +1544,9 @@ def make_server(
             if spec_path is not None
             else None,
             sequence_path,
+            Path(spec_path).expanduser().with_suffix(".curl-routes.json")
+            if spec_path is not None
+            else None,
         ),
     )
 

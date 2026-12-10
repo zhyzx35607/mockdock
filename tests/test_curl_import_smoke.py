@@ -53,11 +53,12 @@ class CurlImportSmokeTest(unittest.TestCase):
                 }
             },
         }
-        command = """curl 'https://api.example.test/v1/orders?expand=items&tag=red&tag=blue' \\
+        command = """curl 'https://api.example.test/v1/orders?expand=items&tag=red&tag=blue&access_token=query-secret-sentinel' \\
   -H 'Accept: application/json' \\
   -H 'X-Request-Source: terminal' \\
+  -H 'Authorization: Bearer curl-secret-sentinel' \\
   -H 'Content-Type: application/json' \\
-  --data-raw '{"customer":"样例客户","quantity":2}'"""
+  --data-raw '{"customer":"样例客户","quantity":2,"api_token":"body-secret-sentinel"}'"""
         edited_response = {"ok": True, "source": "curl 导入"}
 
         with tempfile.TemporaryDirectory() as directory:
@@ -73,15 +74,67 @@ class CurlImportSmokeTest(unittest.TestCase):
                 self.assertEqual(request["method"], "POST")
                 self.assertEqual(request["path"], "/v1/orders")
                 self.assertEqual(
-                    request["query"], {"expand": ["items"], "tag": ["red", "blue"]}
+                    request["query"],
+                    {
+                        "expand": ["items"],
+                        "tag": ["red", "blue"],
+                        "access_token": ["query-secret-sentinel"],
+                    },
                 )
                 self.assertEqual(request["headers"]["X-Request-Source"], "terminal")
-                self.assertEqual(request["body"], {"customer": "样例客户", "quantity": 2})
+                self.assertEqual(
+                    request["headers"]["Authorization"], "Bearer curl-secret-sentinel"
+                )
+                self.assertEqual(
+                    request["body"],
+                    {
+                        "customer": "样例客户",
+                        "quantity": 2,
+                        "api_token": "body-secret-sentinel",
+                    },
+                )
 
                 status, created = post_json(base_url, "/_mockdock/routes", request)
                 self.assertEqual(status, 201)
                 self.assertEqual(created["route"]["path"], "/v1/orders")
                 self.assertEqual(created["route"]["method"], "POST")
+
+                saved_routes = json.loads(
+                    spec_path.with_suffix(".curl-routes.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(
+                    saved_routes,
+                    {"routes": [{"method": "POST", "path": "/v1/orders"}]},
+                )
+                with urlopen(base_url + "/_mockdock/routes", timeout=3) as response:
+                    route = next(
+                        route
+                        for route in json.load(response)["routes"]
+                        if route["method"] == "POST" and route["path"] == "/v1/orders"
+                    )
+                self.assertTrue(route["is_curl"])
+                route_json = json.dumps(route, ensure_ascii=False)
+                for secret in (
+                    "curl-secret-sentinel",
+                    "query-secret-sentinel",
+                    "body-secret-sentinel",
+                ):
+                    self.assertNotIn(secret, route_json)
+                examples = route["request_examples"]
+                self.assertEqual(
+                    [item for item in examples["parameters"] if item["in"] == "query"],
+                    [
+                        {"name": "expand", "in": "query", "value": "items"},
+                        {"name": "tag", "in": "query", "value": "red"},
+                        {"name": "tag", "in": "query", "value": "blue"},
+                    ],
+                )
+                self.assertEqual(examples["body"]["api_token"], "[已脱敏]")
+                self.assertEqual(examples["body"]["customer"], "样例客户")
+                self.assertNotIn(
+                    "authorization",
+                    [item["name"].lower() for item in examples["parameters"]],
+                )
 
                 with urlopen(base_url + "/_mockdock/response-variants", timeout=3) as response:
                     variants = json.load(response)["routes"]
@@ -138,6 +191,8 @@ class CurlImportSmokeTest(unittest.TestCase):
                         "--show-error",
                         "--write-out",
                         "\\n%{http_code}",
+                        "--request",
+                        "POST",
                         restored_url + "/v1/orders?expand=items&tag=red&tag=blue",
                     ],
                     check=True,

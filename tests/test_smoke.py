@@ -8,6 +8,10 @@ from urllib.request import Request, urlopen
 from mockdock.server import create_server
 
 
+def logged_header(headers, name):
+    return next(value for key, value in headers.items() if key.lower() == name.lower())
+
+
 class MockServerSmokeTest(unittest.TestCase):
     def test_routes_web_page_and_mock_responses(self):
         spec = Path(__file__).parents[1] / "examples" / "openapi.yaml"
@@ -34,16 +38,24 @@ class MockServerSmokeTest(unittest.TestCase):
             self.assertEqual(book, {"id": "book-001", "title": "百年孤独", "author": "加西亚·马尔克斯"})
 
             get_request = Request(
-                base_url + "/api/books?" + urlencode({"q": "银河", "page": 2}),
-                headers={"X-Smoke": "get-value"},
+                base_url
+                + "/api/books?"
+                + urlencode({"q": "银河", "page": 2, "access_token": "query-secret-sentinel"}),
+                headers={"X-Smoke": "get-value", "X-API-Key": "header-secret-sentinel"},
             )
             with urlopen(get_request) as response:
                 self.assertEqual(response.status, 200)
 
             request = Request(
                 base_url + "/api/books",
-                data=json.dumps({"title": "新书", "author": "李四"}).encode("utf-8"),
-                headers={"Content-Type": "application/json", "X-Smoke": "post-value"},
+                data=json.dumps(
+                    {"title": "新书", "author": "李四", "api_token": "body-secret-sentinel"}
+                ).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Smoke": "post-value",
+                    "Authorization": "Bearer header-secret-sentinel",
+                },
                 method="POST",
             )
             with urlopen(request) as response:
@@ -55,10 +67,23 @@ class MockServerSmokeTest(unittest.TestCase):
                 request_rows = json.load(response)["requests"]
             logged_get = next(row for row in request_rows if row["method"] == "GET" and "q" in row["query"])
             logged_post = next(row for row in request_rows if row["method"] == "POST")
-            self.assertEqual(logged_get["query"], {"q": ["银河"], "page": ["2"]})
+            self.assertEqual(
+                logged_get["query"],
+                {"q": ["银河"], "page": ["2"], "access_token": "[已脱敏]"},
+            )
             self.assertEqual(logged_get["headers"]["X-Smoke"], "get-value")
-            self.assertEqual(logged_post["body"], {"title": "新书", "author": "李四"})
+            self.assertEqual(logged_header(logged_get["headers"], "X-API-Key"), "[已脱敏]")
+            self.assertEqual(
+                logged_post["body"],
+                {"title": "新书", "author": "李四", "api_token": "[已脱敏]"},
+            )
             self.assertEqual(logged_post["headers"]["X-Smoke"], "post-value")
+            self.assertEqual(
+                logged_header(logged_post["headers"], "Authorization"), "[已脱敏]"
+            )
+            self.assertNotIn(
+                "secret-sentinel", json.dumps(request_rows, ensure_ascii=False)
+            )
 
             with urlopen(base_url + "/") as response:
                 self.assertIn("请求日志", response.read().decode("utf-8"))
