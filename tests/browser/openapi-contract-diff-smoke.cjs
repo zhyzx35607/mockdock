@@ -12,8 +12,8 @@ const { chromium } = require('playwright');
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.goto(process.env.MOCKDOCK_URL || 'http://127.0.0.1:18931/', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: '版本对比' }).click();
-    await page.locator('#comparison-before').setInputFiles(path.join(root, 'tests/fixtures/openapi-contract-diff-before.yaml'));
-    await page.locator('#comparison-after').setInputFiles(path.join(root, 'tests/fixtures/openapi-contract-diff-after.json'));
+    await page.locator('#comparison-before').setInputFiles(path.join(root, 'tests/fixtures/openapi-contract-diff-browser-before.yaml'));
+    await page.locator('#comparison-after').setInputFiles(path.join(root, 'tests/fixtures/openapi-contract-diff-browser-after.json'));
     await page.getByRole('button', { name: '开始对比' }).click();
     await page.locator('#comparison-status').getByText(/对比完成/).waitFor();
 
