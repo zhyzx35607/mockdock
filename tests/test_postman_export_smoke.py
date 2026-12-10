@@ -13,6 +13,20 @@ from mockdock.postman_export import export_collection
 from mockdock.server import create_server
 
 
+def _send_collection_request(item):
+    request_data = item["request"]
+    body = request_data.get("body", {})
+    raw_body = body.get("raw")
+    request = Request(
+        request_data["url"]["raw"],
+        data=raw_body.encode("utf-8") if raw_body is not None else None,
+        headers={header["key"]: header["value"] for header in request_data["header"]},
+        method=request_data["method"],
+    )
+    with urlopen(request, timeout=3) as response:
+        return response.status, json.load(response)
+
+
 class PostmanExportSmokeTest(unittest.TestCase):
     def test_selection_normalizes_method_but_preserves_path_case(self):
         routes = [{"method": "GET", "path": "/Users"}, {"method": "GET", "path": "/users"}]
@@ -77,21 +91,27 @@ class PostmanExportSmokeTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(collection["info"]["schema"], "https://schema.getpostman.com/json/collection/v2.1.0/collection.json")
                 self.assertEqual(collection["info"]["name"], "部件接口")
-                by_method = {item["request"]["method"]: item for item in collection["item"]}
+                collection_path = Path(directory) / "widgets.postman_collection.json"
+                collection_path.write_text(json.dumps(collection, ensure_ascii=False), encoding="utf-8")
+                imported_collection = json.loads(collection_path.read_text(encoding="utf-8"))
+                by_method = {item["request"]["method"]: item for item in imported_collection["item"]}
 
                 get_item = by_method["GET"]
                 raw_url = get_item["request"]["url"]["raw"]
                 self.assertEqual(parse_qs(urlsplit(raw_url).query), {"q": ["蓝色部件"]})
                 self.assertEqual(get_item["response"][0]["code"], 200)
                 self.assertEqual(json.loads(get_item["response"][0]["body"]), {"items": [{"id": "w-1"}]})
-                # 用导出项中的地址实际请求服务，确认集合可直接交给 HTTP 客户端使用。
-                with urlopen(raw_url, timeout=3) as response:
-                    self.assertEqual(json.load(response), {"items": [{"id": "w-1"}]})
+                get_status, get_body = _send_collection_request(get_item)
+                self.assertEqual(get_status, 200)
+                self.assertEqual(get_body, {"items": [{"id": "w-1"}]})
 
                 post_item = by_method["POST"]
                 self.assertEqual(json.loads(post_item["request"]["body"]["raw"]), {"name": "新部件"})
                 self.assertEqual(post_item["response"][0]["code"], 201)
                 self.assertEqual(json.loads(post_item["response"][0]["body"]), {"id": "w-2", "name": "新部件"})
+                post_status, post_body = _send_collection_request(post_item)
+                self.assertEqual(post_status, 201)
+                self.assertEqual(post_body, {"id": "w-2", "name": "新部件"})
 
                 _, selected = post({
                     "collection_name": "筛选集合",
