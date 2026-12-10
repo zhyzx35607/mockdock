@@ -203,6 +203,27 @@ def index_html():
     .diff-status { min-height: 20px; margin: 14px 0 0; color: #71808c; font-size: 13px; }
     .diff-status.error { color: #ae3434; }
     .diff-empty { padding: 20px; border: 1px dashed #d5dde2; border-radius: 7px; color: #778692; text-align: center; }
+    .state-view { display: block; max-width: 1440px; margin: 0 auto; padding: 22px; }
+    .state-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .state-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+    .state-toolbar h1 { margin: 0 auto 0 0; }
+    .state-toolbar button, .state-actions button { min-height: 38px; padding: 0 13px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344957; background: #fff; font: inherit; cursor: pointer; }
+    .state-toolbar button.primary, .state-actions button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .state-json { width: 100%; min-height: 340px; font: 13px/1.6 "IBM Plex Mono", monospace; }
+    .state-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+    .state-status, .state-scenario-status { min-height: 20px; margin: 12px 0; color: #71808c; font-size: 13px; }
+    .state-status.error, .state-scenario-status.error { color: #ae3434; }
+    .state-scenario-panel { margin-top: 14px; padding: 18px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .state-scenario-panel h2 { margin: 0 0 7px; color: #263642; font-size: 15px; }
+    .state-scenario-panel .scenario-description { margin: 0 0 12px; }
+    .state-mappings { display: grid; gap: 8px; }
+    .state-mapping { display: grid; grid-template-columns: minmax(120px, .8fr) minmax(160px, 1.2fr) auto; gap: 8px; align-items: center; }
+    .state-mapping input { min-height: 36px; }
+    .state-mapping button { min-height: 34px; }
+    .state-mapping-label { margin: 12px 0 6px; color: #445563; font-size: 12px; font-weight: 650; }
+    .state-scenario-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .state-scenario-actions button { min-height: 34px; padding: 0 10px; }
+    @media (max-width: 760px) { .state-view { padding: 12px; } .state-panel { padding: 18px; } .state-toolbar h1 { width: 100%; } .state-mapping { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
     @media (max-width: 760px) { main.playground-page { padding: 12px; } .playground-panel { padding: 18px; } .playground-layout { grid-template-columns: 1fr; } .playground-config { grid-template-columns: 1fr; } .playground-config button { justify-self: start; } .saved-payload-controls { grid-template-columns: 1fr 1fr; } .saved-payload-controls .field { grid-column: 1 / -1; } }
@@ -250,6 +271,7 @@ def index_html():
     <button id="import-tab" type="button">导入 HAR</button>
     <button id="playground-tab" type="button">Webhook 调试</button>
     <button id="request-log-tab" type="button">请求日志</button>
+    <button id="state-tab" type="button">项目状态</button>
   </nav>
   <main id="request-log-page" class="request-log-page" hidden>
     <aside>
@@ -264,6 +286,20 @@ def index_html():
       </div>
       <div id="request-log-list" class="request-log-list"><div class="empty">正在读取请求记录…</div></div>
     </article>
+  </main>
+  <main id="state-page" class="state-view" hidden>
+    <section class="state-panel" aria-labelledby="state-title">
+      <div class="state-toolbar">
+        <h1 id="state-title">项目状态</h1>
+        <button id="reload-project-state" type="button">重新读取</button>
+        <button id="reset-project-state" type="button">一键重置</button>
+      </div>
+      <p class="subtitle">这是当前模拟服务的共享键值状态。路由请求可以写入这些值，后续请求也可以读取它们。</p>
+      <label class="field" for="project-state-json">状态 JSON</label>
+      <textarea id="project-state-json" class="state-json" spellcheck="false" aria-label="项目状态 JSON"></textarea>
+      <div class="state-actions"><button id="save-project-state" class="primary" type="button">保存状态</button></div>
+      <p id="project-state-status" class="state-status" role="status" aria-live="polite"></p>
+    </section>
   </main>
   <main id="routes-page">
 
@@ -456,11 +492,17 @@ def index_html():
       const orderedPlaybackDrafts = new Map();
       let requestRules = new Map();
       const requestRuleDrafts = new Map();
+      let statefulScenarios = new Map();
+      let statefulScenarioLoadError = '';
       const creatingVariantFor = new Set();
       let responseVariantLoadError = '';
       let orderedPlaybackLoadError = '';
       let requestRuleLoadError = '';
       const routesPage = document.querySelector('#routes-page');
+      const statePage = document.querySelector('#state-page');
+      const stateTab = document.querySelector('#state-tab');
+      const projectStateJson = document.querySelector('#project-state-json');
+      const projectStateStatus = document.querySelector('#project-state-status');
       const sequencesTab = document.querySelector('#sequences-tab');
       const importPage = document.querySelector('#import-page');
       const curlImportPage = document.querySelector('#curl-import-page');
@@ -640,12 +682,14 @@ def index_html():
 
       function showPage(page) {
         routesPage.hidden = page !== 'routes';
+        statePage.hidden = page !== 'state';
         sequenceView.hidden = page !== 'sequences';
         comparisonPage.hidden = page !== 'comparison';
         importPage.hidden = page !== 'import';
         curlImportPage.hidden = page !== 'curl-import';
         playgroundPage.hidden = page !== 'playground';
         requestLogPage.hidden = page !== 'request-log';
+        stateTab.classList.toggle('active', page === 'state');
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
@@ -656,6 +700,10 @@ def index_html():
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
+      stateTab.addEventListener('click', async () => {
+        showPage('state');
+        await loadProjectState();
+      });
       requestLogTab.addEventListener('click', async () => {
         showPage('request-log');
         await loadRequestLog();
@@ -2200,6 +2248,216 @@ def index_html():
         return result;
       }
 
+      async function statefulScenarioApi(options) {
+        const response = await fetch('/_mockdock/stateful-scenarios', options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      async function projectStateApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function setProjectStateStatus(message, failed = false) {
+        projectStateStatus.textContent = message;
+        projectStateStatus.className = 'state-status' + (failed ? ' error' : '');
+      }
+
+      async function loadProjectState() {
+        setProjectStateStatus('正在读取项目状态…');
+        try {
+          const result = await projectStateApi('/_mockdock/state');
+          projectStateJson.value = JSON.stringify(result.values || {}, null, 2);
+          setProjectStateStatus('已读取当前模拟服务的状态。');
+        } catch (error) {
+          setProjectStateStatus('读取失败：' + error.message, true);
+        }
+      }
+
+      document.querySelector('#reload-project-state').addEventListener('click', loadProjectState);
+      document.querySelector('#save-project-state').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const values = JSON.parse(projectStateJson.value || '{}');
+          if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('状态必须是 JSON 对象');
+          const result = await projectStateApi('/_mockdock/state', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values })
+          });
+          projectStateJson.value = JSON.stringify(result.values || values, null, 2);
+          setProjectStateStatus('项目状态已保存。');
+        } catch (error) {
+          setProjectStateStatus('保存失败：' + error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      document.querySelector('#reset-project-state').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const result = await projectStateApi('/_mockdock/state/reset', { method: 'POST' });
+          projectStateJson.value = JSON.stringify(result.values || {}, null, 2);
+          setProjectStateStatus('项目状态已清空，接口将恢复初始响应。');
+        } catch (error) {
+          setProjectStateStatus('重置失败：' + error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      function stateWriteValueText(value) {
+        if (typeof value === 'string' && /^\s*\{\{[\s\S]*\}\}\s*$/.test(value)) return value;
+        return value === undefined ? '' : JSON.stringify(value);
+      }
+
+      function parseStateWriteValue(text) {
+        const value = text.trim();
+        if (/^\{\{[\s\S]*\}\}$/.test(value)) return value;
+        try { return JSON.parse(value); }
+        catch (_) { throw new Error('写入值请填写 JSON，或使用 {{request.body.字段}} 引用请求值'); }
+      }
+
+      function refreshStatefulScenarioPanel(route, notice = '') {
+        const current = document.querySelector('#stateful-scenario-editor');
+        if (current && routes[active] === route) current.replaceWith(renderStatefulScenarioPanel(route, notice));
+      }
+
+      function renderStatefulScenarioPanel(route, notice = '', failed = false) {
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const saved = statefulScenarios.get(routeId) || { writes: [], reads: [] };
+        const panel = el('section', undefined, 'state-scenario-panel');
+        panel.id = 'stateful-scenario-editor';
+        panel.append(el('h2', '业务状态读写'));
+        panel.append(el('p', '请求可把 JSON 值写入项目状态；响应可读取状态键并映射到 JSON 字段。重置状态后，读取映射会保留接口原始响应。', 'scenario-description'));
+        const status = el('p', notice || (failed ? '读取配置失败：' + statefulScenarioLoadError : ''), 'state-scenario-status' + (failed ? ' error' : ''));
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        panel.append(status);
+
+        if (failed) {
+          const retry = el('button', '重新加载配置', 'secondary');
+          retry.type = 'button';
+          retry.addEventListener('click', async () => {
+            retry.disabled = true;
+            try {
+              const result = await statefulScenarioApi();
+              statefulScenarios = new Map((result.routes || []).map(item => [item.id, item]));
+              statefulScenarioLoadError = '';
+              refreshStatefulScenarioPanel(route, '状态读写配置已加载。');
+            } catch (error) {
+              status.textContent = '读取失败：' + error.message;
+              status.className = 'state-scenario-status error';
+              retry.disabled = false;
+            }
+          });
+          panel.append(retry);
+          return panel;
+        }
+
+        const writes = JSON.parse(JSON.stringify(saved.writes || []));
+        const reads = JSON.parse(JSON.stringify(saved.reads || []));
+        const writeList = el('div', undefined, 'state-mappings');
+        const readList = el('div', undefined, 'state-mappings');
+        const writeHeading = el('div', '请求写入状态', 'state-mapping-label');
+        const readHeading = el('div', '响应读取状态', 'state-mapping-label');
+        const addWrite = el('button', '添加写入');
+        addWrite.type = 'button';
+        const addRead = el('button', '添加读取');
+        addRead.type = 'button';
+
+        const renderRows = (items, list, kind) => {
+          list.replaceChildren();
+          if (!items.length) list.append(el('p', kind === 'write' ? '未配置写入。' : '未配置读取。', 'hint'));
+          items.forEach((item, index) => {
+            const row = el('div', undefined, 'state-mapping');
+            const key = el('input');
+            key.type = 'text';
+            key.value = item.key || '';
+            key.placeholder = '项目状态键';
+            key.setAttribute('aria-label', '项目状态键');
+            key.addEventListener('input', () => { item.key = key.value; });
+            const value = el('input');
+            value.type = 'text';
+            value.placeholder = kind === 'write' ? 'JSON 值或 {{request.body.id}}' : '响应 JSON 字段';
+            value.setAttribute('aria-label', kind === 'write' ? '写入值' : '响应 JSON 字段');
+            value.value = kind === 'write' ? stateWriteValueText(item.value) : (item.as || '');
+            value.addEventListener('input', () => {
+              if (kind === 'write') item.value_text = value.value;
+              else item.as = value.value;
+            });
+            const remove = el('button', '移除', 'secondary');
+            remove.type = 'button';
+            remove.addEventListener('click', () => {
+              items.splice(index, 1);
+              renderRows(items, list, kind);
+            });
+            row.append(key, value, remove);
+            list.append(row);
+          });
+        };
+        renderRows(writes, writeList, 'write');
+        renderRows(reads, readList, 'read');
+        addWrite.addEventListener('click', () => {
+          writes.push({ key: '', value: '' });
+          renderRows(writes, writeList, 'write');
+          writeList.lastElementChild?.querySelector('input')?.focus();
+        });
+        addRead.addEventListener('click', () => {
+          reads.push({ key: '', as: '' });
+          renderRows(reads, readList, 'read');
+          readList.lastElementChild?.querySelector('input')?.focus();
+        });
+        panel.append(writeHeading, writeList, addWrite, readHeading, readList, addRead);
+
+        const actions = el('div', undefined, 'state-scenario-actions');
+        const save = el('button', '保存读写配置', 'primary');
+        save.type = 'button';
+        const clear = el('button', '清除此接口配置', 'secondary');
+        clear.type = 'button';
+        actions.append(save, clear);
+        panel.append(actions);
+        const saveConfig = async (nextWrites, nextReads, button, successText) => {
+          button.disabled = true;
+          try {
+            const normalizedWrites = nextWrites.map(item => {
+              const key = String(item.key || '').trim();
+              if (!key) throw new Error('请填写每个写入的状态键');
+              const value = Object.prototype.hasOwnProperty.call(item, 'value_text')
+                ? parseStateWriteValue(item.value_text)
+                : item.value;
+              return { key, value };
+            });
+            const normalizedReads = nextReads.map(item => {
+              const key = String(item.key || '').trim();
+              const as = String(item.as || '').trim();
+              if (!key || !as) throw new Error('请填写读取的状态键和响应字段');
+              return { key, as };
+            });
+            await statefulScenarioApi({
+              method: 'PUT', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId, writes: normalizedWrites, reads: normalizedReads })
+            });
+            const config = { id: routeId, writes: normalizedWrites, reads: normalizedReads };
+            statefulScenarios.set(routeId, config);
+            refreshStatefulScenarioPanel(route, successText);
+          } catch (error) {
+            status.textContent = '保存失败：' + error.message;
+            status.className = 'state-scenario-status error';
+            button.disabled = false;
+          }
+        };
+        save.addEventListener('click', () => saveConfig(writes, reads, save, '状态读写配置已保存并立即生效。'));
+        clear.addEventListener('click', () => saveConfig([], [], clear, '此接口的状态读写配置已清除。'));
+        return panel;
+      }
+
       function refreshRequestRulePanel(route, notice = '') {
         const current = document.querySelector('#request-response-rules');
         if (current && routes[active] === route) {
@@ -2672,6 +2930,7 @@ def index_html():
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
         detail.append(renderOrderedPlaybackPanel(route));
         detail.append(renderRequestResponseRulesPanel(route, requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : '', Boolean(requestRuleLoadError)));
+        detail.append(renderStatefulScenarioPanel(route, statefulScenarioLoadError ? '读取状态读写配置失败：' + statefulScenarioLoadError : '', Boolean(statefulScenarioLoadError)));
 
         const scenarioSummary = el('section', undefined, 'scenario-summary');
         scenarioSummary.append(el('h2', '接口响应场景', 'section-title'));
@@ -3217,6 +3476,13 @@ def index_html():
             requestRuleLoadError = '';
           } catch (error) {
             requestRuleLoadError = error.message;
+          }
+          try {
+            const statefulResult = await statefulScenarioApi();
+            statefulScenarios = new Map((statefulResult.routes || []).map(route => [route.id, route]));
+            statefulScenarioLoadError = '';
+          } catch (error) {
+            statefulScenarioLoadError = error.message;
           }
           const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
           activeDocument = document;

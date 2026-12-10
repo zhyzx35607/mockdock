@@ -24,6 +24,7 @@ from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
 from mockdock.request_response_rules import RequestResponseRuleStore
 from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
+from mockdock.stateful_scenarios import StatefulScenarioStore
 from mockdock.curl_import import parse_curl
 from mockdock.webhook import playground
 
@@ -470,6 +471,15 @@ def _handler(
         else None
     )
     rule_store = RequestResponseRuleStore(openapi_routes, rules_path)
+    stateful_store = StatefulScenarioStore(
+        openapi_routes,
+        response_variants_path.with_suffix(".stateful-scenarios.json")
+        if response_variants_path is not None
+        else None,
+        response_variants_path.with_suffix(".project-state.json")
+        if response_variants_path is not None
+        else None,
+    )
     playback_path = (
         response_variants_path.with_suffix(".ordered-response-playback.json")
         if response_variants_path is not None
@@ -925,6 +935,75 @@ def _handler(
                 )
             return True
 
+        def _stateful_scenarios_api(self, path: str, method: str) -> bool:
+            routes_path = "/_mockdock/stateful-scenarios"
+            state_path = "/_mockdock/state"
+            reset_path = state_path + "/reset"
+            if path not in {routes_path, state_path, reset_path}:
+                return False
+
+            if path == routes_path and method == "GET":
+                self._send_json({"routes": stateful_store.list_routes()})
+                return True
+            if path == state_path and method == "GET":
+                self._send_json({"values": stateful_store.values()})
+                return True
+            if path == reset_path and method == "POST":
+                try:
+                    values = stateful_store.reset()
+                except OSError as error:
+                    self._send_json({"error": f"无法重置项目状态：{error}"}, 500)
+                    return True
+                self._send_json({"values": values})
+                return True
+            if (path, method) not in {
+                (routes_path, "PUT"),
+                (state_path, "PUT"),
+            }:
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+
+            if path == state_path:
+                try:
+                    values = stateful_store.replace_values(payload.get("values"))
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return True
+                except OSError as error:
+                    self._send_json({"error": f"无法保存项目状态：{error}"}, 500)
+                    return True
+                self._send_json({"values": values})
+                return True
+
+            identifier = payload.get("route_id")
+            if not isinstance(identifier, str) or not identifier.strip():
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            try:
+                config = stateful_store.replace_config(
+                    identifier.strip(), payload.get("writes", []), payload.get("reads", [])
+                )
+            except KeyError:
+                self._send_json({"error": f"未找到路由：{identifier.strip()}"}, 404)
+                return True
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return True
+            except OSError as error:
+                self._send_json({"error": f"无法保存状态规则：{error}"}, 500)
+                return True
+            self._send_json({"route_id": identifier.strip(), **config})
+            return True
+
         def _response_variants_api(self, path: str, method: str) -> bool:
             base_path = "/_mockdock/response-variants"
             if path not in {base_path, base_path + "/selected"}:
@@ -1294,6 +1373,8 @@ def _handler(
                 return
             if self._request_response_rules_api(path, method):
                 return
+            if self._stateful_scenarios_api(path, method):
+                return
             if self._ordered_response_playback_api(path, method):
                 return
             if self._response_variants_api(path, method):
@@ -1402,6 +1483,7 @@ def _handler(
                     registered_variant = False
                     registered_rules = False
                     registered_playback = False
+                    registered_stateful = False
                     try:
                         variant_store.register_route(route)
                         registered_variant = True
@@ -1409,6 +1491,8 @@ def _handler(
                         registered_rules = True
                         playback_store.register_route(route)
                         registered_playback = True
+                        stateful_store.register_route(route)
+                        registered_stateful = True
                         openapi_routes.append(route)
                         saved_to = _persist_curl_routes(
                             curl_store_path, openapi_routes
@@ -1421,6 +1505,8 @@ def _handler(
                             rule_store.unregister_route(route)
                         if registered_playback:
                             playback_store.unregister_route(route)
+                        if registered_stateful:
+                            stateful_store.unregister_route(route)
                         if registered_variant:
                             variant_store.unregister_route(route)
                         self._send_json(
@@ -1667,6 +1753,9 @@ def _handler(
                         request_query=query,
                         request_body=request_body,
                     )
+                response["body"] = stateful_store.apply(
+                    route_id(route), request_body, response["body"]
+                )
                 response_headers = dict(response.get("headers", {}))
                 response_name = str(response.get("name", response.get("id", "响应")))
                 response_id = str(response.get("id", ""))

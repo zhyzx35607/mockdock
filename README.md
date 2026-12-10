@@ -1,6 +1,6 @@
 # Mockdock
 
-Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供接口浏览、真实 HTTP 试请求、多组具名响应场景和可编辑的响应变体、多步流程演练、实时请求日志、Webhook 调试工作台和回调记录。
+Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供路由编辑、真实 HTTP 试请求、响应场景与条件规则、顺序播放、项目级业务状态、多步流程演练、实时请求日志和 Webhook 调试。无需编写后端代码，就能在本机搭建可观察、可重复的前端流程演示。
 
 ## 功能
 
@@ -16,6 +16,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 在请求日志页按路由查看近期实际请求，展开详情核对方法、路径、查询参数、请求头和请求体，并复制请求信息或清空记录。
 - 在路由详情为接口创建、编辑、启用或停用正常、慢响应和业务错误等场景，设置延迟、状态码、响应头及 JSON 或文本正文，并选择默认场景。
 - 按路由配置响应播放序列，直接用真实 Mock 请求演示处理中到成功的轮询状态变化，并可保持最后一步、循环播放或手动重置。
+- 在路由上配置项目级键值状态的读取和更新，让创建、登录等请求影响后续查询；可在网页查看、手工修改或重置当前状态。
 - 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
 - 在 Webhook 调试工作台编辑事件名、请求头和 JSON 载荷，向本地接收端发送、保存常用载荷并重发。
 - 查看 Webhook 回调事件、请求和响应，并重放失败事件。
@@ -40,6 +41,26 @@ python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 ```
 
 中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
+
+## 用项目状态串联真实接口
+
+项目状态适合演示“创建后可查询”的简单前端流程。状态按项目共享，保存到 OpenAPI 文档旁的状态文件中，服务重启后仍会保留；它与响应变体和顺序播放相互独立。路由详情中的“业务状态读写”配置可让请求写入键值，并让后续响应读取这些值。网页顶部的“项目状态”页显示当前 JSON，可直接整包修改或一键清空。
+
+用内置示例演练创建图书后查询：先按“安装与启动”运行 `examples/openapi.yaml`。在 `POST /api/books` 路由详情中配置写入：`demoBook.id` 的值为 `book-demo`，`demoBook.title` 的值为 `{{request.body.title}}`，`demoBook.author` 的值为 `{{request.body.author}}`。在 `GET /api/books/{bookId}` 的“业务状态读写”中，将这三个键分别映射到响应字段 `id`、`title` 和 `author`。每个读取只在状态键存在时覆盖响应示例字段；因此初始和清空后的查询仍返回 OpenAPI 中定义的示例图书。
+
+保存配置后，通过真实 HTTP 请求走完流程：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/api/books \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"星际旅行","author":"林晓"}'
+curl -i http://127.0.0.1:8000/api/books/book-demo
+curl -s http://127.0.0.1:8000/_mockdock/state
+curl -i -X POST http://127.0.0.1:8000/_mockdock/state/reset
+curl -i http://127.0.0.1:8000/api/books/book-demo
+```
+
+创建后查询响应会包含刚发送的书名和作者；状态接口可查看本次写入的键值。重置后再次查询会恢复 `examples/openapi.yaml` 中的 `book-001` 示例响应。也可以在管理页的“项目状态”中编辑值并保存；管理接口的 `GET /_mockdock/state` 返回 `{ "values": {...} }`，`PUT /_mockdock/state` 使用 `{ "values": {...} }` 整体替换状态，`POST /_mockdock/state/reset` 清空状态。重启服务后状态会从同目录文件重新载入。
 
 ## 演示订单状态轮询
 
