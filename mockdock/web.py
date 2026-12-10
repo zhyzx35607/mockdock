@@ -57,6 +57,18 @@ def index_html():
     .variant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .variant-actions .error, .variant-status.error { color: #ae3434; }
     .variant-status { color: #71808c; font-size: 12px; }
+    .playback-toolbar, .playback-actions, .playback-step-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .playback-toolbar { margin: 12px 0; }
+    .playback-toolbar label { min-width: 90px; }
+    .playback-toolbar select { flex: 1; min-width: 180px; }
+    .playback-progress { margin: 10px 0; padding: 10px 12px; border-radius: 6px; color: #315548; background: #eaf4ef; font-size: 13px; }
+    .playback-steps { display: grid; gap: 8px; margin: 12px 0; }
+    .playback-step { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: end; gap: 8px; padding: 10px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fff; }
+    .playback-step label { display: grid; gap: 6px; }
+    .playback-step input, .playback-step select { min-width: 0; }
+    .playback-step-controls button { min-height: 36px; padding: 0 9px; }
+    .playback-actions { margin-top: 12px; }
+    .playback-help { margin: 0 0 10px; color: #70808e; font-size: 13px; }
     .rule-list { display: grid; gap: 10px; margin-top: 12px; }
     .rule-card { padding: 13px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fff; }
     .rule-head, .rule-controls, .condition-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -223,7 +235,7 @@ def index_html():
     .har-ok { color: #14765b; font-size: 12px; }
     .notice { margin: 15px 0 0; padding: 12px 14px; border-radius: 6px; color: #275844; background: #edf8f2; font-size: 13px; line-height: 1.6; }
     .notice.error { color: #ae3434; background: #fff2f1; }
-    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .playback-step { grid-template-columns: 1fr; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
     @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } }
 
   </style>
@@ -440,10 +452,13 @@ def index_html():
       let sequenceDraft = [];
       let savedSequences = [];
       let responseVariants = new Map();
+      let orderedPlaybackRoutes = new Map();
+      const orderedPlaybackDrafts = new Map();
       let requestRules = new Map();
       const requestRuleDrafts = new Map();
       const creatingVariantFor = new Set();
       let responseVariantLoadError = '';
+      let orderedPlaybackLoadError = '';
       let requestRuleLoadError = '';
       const routesPage = document.querySelector('#routes-page');
       const sequencesTab = document.querySelector('#sequences-tab');
@@ -1755,6 +1770,7 @@ def index_html():
                 creatingVariantFor.delete(routeId);
                 renderResponseVariantPanel(route, '响应场景已删除');
                 refreshRequestRulePanel(route, '响应场景已删除');
+                refreshOrderedPlaybackPanel(route, '响应场景已删除，请检查播放步骤中的场景选择。');
               } catch (error) {
                 status.textContent = '删除失败：' + error.message;
                 status.className = 'variant-status error';
@@ -1812,6 +1828,7 @@ def index_html():
                 creatingVariantFor.delete(routeId);
                 renderResponseVariantPanel(route, '场景已创建，可从上方设为默认场景');
                 refreshRequestRulePanel(route, '响应场景已创建');
+                refreshOrderedPlaybackPanel(route, '响应场景已创建');
               } else {
                 const result = await responseVariantApi('/_mockdock/response-variants', {
                   method: 'PATCH',
@@ -1834,6 +1851,7 @@ def index_html():
                 }
                 renderResponseVariantPanel(route, '响应场景已保存');
                 refreshRequestRulePanel(route, '响应场景已保存');
+                refreshOrderedPlaybackPanel(route, '响应场景已保存');
               }
             } catch (error) {
               status.textContent = '保存失败：' + error.message;
@@ -1852,6 +1870,7 @@ def index_html():
               if (routes[active] === route) {
                 panel.replaceWith(renderResponseVariantPanel(route, '响应变体配置已加载'));
                 refreshRequestRulePanel(route, '响应变体配置已加载');
+                refreshOrderedPlaybackPanel(route, '响应变体配置已加载');
               }
             }).catch(error => {
               responseVariantLoadError = error.message;
@@ -1881,6 +1900,7 @@ def index_html():
             creatingVariantFor.delete(routeId);
             renderResponseVariantPanel(route, '当前响应已保存并生效');
             refreshRequestRulePanel(route, '当前响应已保存并生效');
+            refreshOrderedPlaybackPanel(route, '当前响应已保存并生效');
           } catch (error) {
             selection.disabled = false;
             status.textContent = '切换失败：' + error.message;
@@ -1889,6 +1909,288 @@ def index_html():
         });
         return panel;
       }
+
+      async function orderedPlaybackApi(options) {
+        const response = await fetch('/_mockdock/ordered-response-playback', options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function orderedPlaybackRouteState(result) {
+        return result.route || result.state || result;
+      }
+
+      function updateOrderedPlaybackProgress(route, progress = document.querySelector('#ordered-playback-progress')) {
+        if (!progress || routes[active] !== route) return;
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const state = orderedPlaybackRoutes.get(routeId);
+        if (!state || (!state.configured && !state.enabled)) {
+          progress.textContent = orderedPlaybackLoadError
+            ? '无法读取播放进度：' + orderedPlaybackLoadError
+            : '序列未启用。保存至少一个步骤后，真实请求将按顺序播放响应。';
+          progress.className = 'playback-progress' + (orderedPlaybackLoadError ? ' error' : '');
+          return;
+        }
+        const steps = state.steps || [];
+        if (!steps.length) {
+          progress.textContent = '序列未启用。保存至少一个步骤后，真实请求将按顺序播放响应。';
+          progress.className = 'playback-progress';
+          return;
+        }
+        const stepNumber = Math.max(1, Math.min(Number(state.current_step) || 1, steps.length));
+        const step = steps[stepNumber - 1];
+        const variantState = responseVariants.get(routeId) || {};
+        const variant = (variantState.variants || []).find(item => item.id === step.variant_id);
+        const variantName = variant ? variant.name + '（HTTP ' + variant.status + '）' : step.variant_id;
+        const completedRepeats = Math.min(
+          Number(state.current_repeat ?? state.requests_in_step ?? 0),
+          Number(step.repeat) || 0
+        );
+        let message = '当前第 ' + stepNumber + ' 步 / ' + steps.length + ' · ' + variantName + ' · 本步已返回 ' + completedRepeats + '/' + step.repeat + ' 次';
+        if (state.held) message += ' · 已保持最后一步';
+        if (state.mode === 'loop') message += ' · 循环播放';
+        message += ' · 累计 ' + (Number(state.total_requests) || 0) + ' 次请求';
+        progress.textContent = message;
+        progress.className = 'playback-progress';
+      }
+
+      function refreshOrderedPlaybackPanel(route, notice = '') {
+        const current = document.querySelector('#ordered-response-playback');
+        if (current && routes[active] === route) {
+          current.replaceWith(renderOrderedPlaybackPanel(route, notice));
+        }
+      }
+
+      function renderOrderedPlaybackPanel(route, notice = '') {
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const state = orderedPlaybackRoutes.get(routeId) || { configured: false, steps: [], mode: 'hold' };
+        const variantState = responseVariants.get(routeId) || {};
+        const variants = variantState.variants || [];
+        const enabledVariants = variants.filter(variant => variant.enabled !== false);
+        if (!orderedPlaybackDrafts.has(routeId)) {
+          orderedPlaybackDrafts.set(routeId, {
+            mode: state.mode || 'hold',
+            steps: (state.steps || []).map(step => ({ variant_id: step.variant_id, repeat: step.repeat }))
+          });
+        }
+        const draft = orderedPlaybackDrafts.get(routeId);
+        const panel = el('section', undefined, 'variant-panel');
+        panel.id = 'ordered-response-playback';
+        panel.append(
+          el('h2', '按顺序播放', 'section-title'),
+          el('p', '为整个路由配置演示序列。真实请求依次消耗步骤并忽略请求参数；“按请求参数匹配规则”仍是独立的响应选择方式。', 'playback-help')
+        );
+
+        const progress = el('p', '', 'playback-progress');
+        progress.id = 'ordered-playback-progress';
+        progress.setAttribute('role', 'status');
+        panel.append(progress);
+        updateOrderedPlaybackProgress(route, progress);
+
+        const toolbar = el('div', undefined, 'playback-toolbar');
+        const modeLabel = el('label', '全部步骤完成后');
+        modeLabel.htmlFor = 'ordered-playback-mode';
+        const modeSelect = el('select');
+        modeSelect.id = 'ordered-playback-mode';
+        modeSelect.setAttribute('aria-label', '全部步骤完成后');
+        [[ 'hold', '保持最后一步' ], [ 'loop', '循环播放' ]].forEach(([value, label]) => {
+          const option = el('option', label);
+          option.value = value;
+          option.selected = draft.mode === value;
+          modeSelect.append(option);
+        });
+        modeSelect.addEventListener('change', () => { draft.mode = modeSelect.value; });
+        toolbar.append(modeLabel, modeSelect);
+        panel.append(toolbar);
+
+        const stepList = el('div', undefined, 'playback-steps');
+        stepList.id = 'ordered-playback-steps';
+        function renderSteps() {
+          stepList.replaceChildren();
+          draft.steps.forEach((step, index) => {
+            const row = el('div', undefined, 'playback-step');
+            const variantLabel = el('label', '第 ' + (index + 1) + ' 步响应');
+            const variantSelect = el('select');
+            variantSelect.id = 'ordered-playback-variant-' + index;
+            variantSelect.setAttribute('aria-label', '第 ' + (index + 1) + ' 步响应');
+            variants.forEach(variant => {
+              const option = el('option', variant.name + ' · HTTP ' + variant.status + (variant.enabled === false ? ' · 已停用' : ''));
+              option.value = variant.id;
+              option.selected = variant.id === step.variant_id;
+              option.disabled = variant.enabled === false;
+              variantSelect.append(option);
+            });
+            if (step.variant_id && !variants.some(variant => variant.id === step.variant_id)) {
+              const missing = el('option', '响应场景已删除：' + step.variant_id);
+              missing.value = step.variant_id;
+              missing.selected = true;
+              missing.disabled = true;
+              variantSelect.append(missing);
+            }
+            if (!step.variant_id && enabledVariants[0]) variantSelect.value = enabledVariants[0].id;
+            variantLabel.append(variantSelect);
+            variantSelect.addEventListener('change', () => { step.variant_id = variantSelect.value; });
+
+            const repeatLabel = el('label', '重复次数');
+            const repeatInput = el('input');
+            repeatInput.id = 'ordered-playback-repeat-' + index;
+            repeatInput.type = 'number';
+            repeatInput.min = '1';
+            repeatInput.step = '1';
+            repeatInput.value = step.repeat;
+            repeatInput.setAttribute('aria-label', '第 ' + (index + 1) + ' 步重复次数');
+            repeatLabel.append(repeatInput);
+            repeatInput.addEventListener('change', () => { step.repeat = repeatInput.valueAsNumber; });
+
+            const controls = el('div', undefined, 'playback-step-controls');
+            const up = el('button', '上移', 'secondary');
+            up.type = 'button';
+            up.disabled = index === 0;
+            up.setAttribute('aria-label', '第 ' + (index + 1) + ' 步上移');
+            up.addEventListener('click', () => {
+              [draft.steps[index - 1], draft.steps[index]] = [draft.steps[index], draft.steps[index - 1]];
+              refreshOrderedPlaybackPanel(route);
+            });
+            const down = el('button', '下移', 'secondary');
+            down.type = 'button';
+            down.disabled = index === draft.steps.length - 1;
+            down.setAttribute('aria-label', '第 ' + (index + 1) + ' 步下移');
+            down.addEventListener('click', () => {
+              [draft.steps[index], draft.steps[index + 1]] = [draft.steps[index + 1], draft.steps[index]];
+              refreshOrderedPlaybackPanel(route);
+            });
+            const remove = el('button', '删除', 'secondary');
+            remove.type = 'button';
+            remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 步');
+            remove.addEventListener('click', () => {
+              draft.steps.splice(index, 1);
+              refreshOrderedPlaybackPanel(route);
+            });
+            controls.append(up, down, remove);
+            row.append(variantLabel, repeatLabel, controls);
+            stepList.append(row);
+          });
+        }
+        renderSteps();
+        panel.append(stepList);
+
+        const actions = el('div', undefined, 'playback-actions');
+        const addStep = el('button', '添加步骤', 'secondary');
+        addStep.id = 'ordered-playback-add-step';
+        addStep.type = 'button';
+        addStep.disabled = enabledVariants.length === 0;
+        addStep.addEventListener('click', () => {
+          const selected = enabledVariants.find(variant => variant.id === variantState.selected) || enabledVariants[0];
+          draft.steps.push({ variant_id: selected.id, repeat: 1 });
+          refreshOrderedPlaybackPanel(route);
+        });
+        const save = el('button', '保存顺序', 'secondary');
+        save.id = 'ordered-playback-save';
+        save.type = 'button';
+        save.disabled = draft.steps.length === 0;
+        const reset = el('button', '重置播放进度', 'secondary');
+        reset.id = 'ordered-playback-reset';
+        reset.type = 'button';
+        reset.disabled = !state.configured && !state.enabled;
+        const clear = el('button', '清除序列', 'secondary');
+        clear.id = 'ordered-playback-clear';
+        clear.type = 'button';
+        actions.append(addStep, save, reset, clear);
+        panel.append(actions);
+
+        const status = el('p', notice || '', 'variant-status');
+        status.id = 'ordered-playback-status';
+        status.setAttribute('role', 'status');
+        panel.append(status);
+
+        save.addEventListener('click', async () => {
+          const validIds = new Set(enabledVariants.map(variant => variant.id));
+          if (draft.steps.some(step => !validIds.has(step.variant_id))) {
+            status.textContent = '每一步都必须选择一个已启用的响应场景。';
+            status.className = 'variant-status error';
+            return;
+          }
+          if (draft.steps.some(step => !Number.isInteger(step.repeat) || step.repeat < 1)) {
+            status.textContent = '重复次数必须是大于 0 的整数。';
+            status.className = 'variant-status error';
+            return;
+          }
+          save.disabled = true;
+          try {
+            const result = await orderedPlaybackApi({
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId, steps: draft.steps, mode: draft.mode })
+            });
+            const nextState = orderedPlaybackRouteState(result);
+            orderedPlaybackRoutes.set(routeId, nextState);
+            orderedPlaybackDrafts.set(routeId, {
+              mode: nextState.mode || draft.mode,
+              steps: (nextState.steps || draft.steps).map(step => ({ variant_id: step.variant_id, repeat: step.repeat }))
+            });
+            refreshOrderedPlaybackPanel(route, '顺序播放已保存，真实请求将从第 1 步开始。');
+          } catch (error) {
+            status.textContent = '保存失败：' + error.message;
+            status.className = 'variant-status error';
+            save.disabled = false;
+          }
+        });
+
+        reset.addEventListener('click', async () => {
+          reset.disabled = true;
+          try {
+            const result = await responseVariantApi('/_mockdock/ordered-response-playback/reset', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId })
+            });
+            orderedPlaybackRoutes.set(routeId, orderedPlaybackRouteState(result));
+            refreshOrderedPlaybackPanel(route, '播放进度已重置，下一次真实请求从第 1 步开始。');
+          } catch (error) {
+            status.textContent = '重置失败：' + error.message;
+            status.className = 'variant-status error';
+            reset.disabled = false;
+          }
+        });
+
+        clear.addEventListener('click', async () => {
+          clear.disabled = true;
+          try {
+            await responseVariantApi('/_mockdock/ordered-response-playback', {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId })
+            });
+            orderedPlaybackRoutes.set(routeId, { configured: false, enabled: false, steps: [], mode: draft.mode, current_step: null, current_repeat: 0, total_requests: 0 });
+            orderedPlaybackDrafts.set(routeId, { mode: draft.mode, steps: [] });
+            refreshOrderedPlaybackPanel(route, '序列已清除，恢复现有默认响应和按请求参数匹配规则。');
+          } catch (error) {
+            status.textContent = '清除失败：' + error.message;
+            status.className = 'variant-status error';
+            clear.disabled = false;
+          }
+        });
+        return panel;
+      }
+
+      async function refreshOrderedPlaybackStatus(force = false) {
+        if (!force && document.hidden) return;
+        try {
+          const result = await orderedPlaybackApi();
+          orderedPlaybackRoutes = new Map((result.routes || []).map(item => [item.id, item]));
+          orderedPlaybackLoadError = '';
+          const route = routes[active];
+          if (route) updateOrderedPlaybackProgress(route);
+        } catch (error) {
+          orderedPlaybackLoadError = error.message;
+          const route = routes[active];
+          if (route) updateOrderedPlaybackProgress(route);
+        }
+      }
+
+      window.setInterval(refreshOrderedPlaybackStatus, 1200);
 
       async function requestResponseRuleApi(options) {
         const response = await fetch('/_mockdock/request-response-rules', options || {});
@@ -2165,6 +2467,7 @@ def index_html():
             if (variantPanel && routes[active] === route) {
               variantPanel.replaceWith(renderResponseVariantPanel(route, '默认响应已同步'));
             }
+            refreshOrderedPlaybackPanel(route, '规则和默认响应已保存');
           } catch (error) {
             status.textContent = '保存失败：' + error.message;
             status.className = 'rule-status error';
@@ -2367,6 +2670,7 @@ def index_html():
           renderPostmanExportActions([route.method.toUpperCase() + ' ' + route.path], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path)
         );
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
+        detail.append(renderOrderedPlaybackPanel(route));
         detail.append(renderRequestResponseRulesPanel(route, requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : '', Boolean(requestRuleLoadError)));
 
         const scenarioSummary = el('section', undefined, 'scenario-summary');
@@ -2924,6 +3228,7 @@ def index_html():
             });
           });
           refreshServiceRoutes(examples.routes || []);
+          await refreshOrderedPlaybackStatus(true);
           if (documentRoutes.length && sequenceDraft.length === 1 && sequenceDraft[0].path === '/') {
             sequenceDraft[0].path = documentRoutes[0].path;
             sequenceDraft[0].method = documentRoutes[0].method.toUpperCase();

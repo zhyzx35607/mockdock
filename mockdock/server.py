@@ -23,6 +23,7 @@ from mockdock.openapi_contract_diff import compare_openapi_documents
 from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
 from mockdock.request_response_rules import RequestResponseRuleStore
+from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.curl_import import parse_curl
 from mockdock.webhook import playground
 
@@ -469,6 +470,25 @@ def _handler(
         else None
     )
     rule_store = RequestResponseRuleStore(openapi_routes, rules_path)
+    playback_path = (
+        response_variants_path.with_suffix(".ordered-response-playback.json")
+        if response_variants_path is not None
+        else None
+    )
+    playback_store = OrderedResponsePlaybackStore(openapi_routes, playback_path)
+    playback_lock = threading.RLock()
+    enabled_variants_by_route = {
+        item["id"]: {variant["id"] for variant in item["variants"] if variant["enabled"]}
+        for item in variant_store.list_routes(openapi_routes)
+    }
+    for playback_route in playback_store.list_routes():
+        if playback_route["configured"] and any(
+            step["variant_id"] not in enabled_variants_by_route[playback_route["id"]]
+            for step in playback_route["steps"]
+        ):
+            raise ValueError(
+                f"顺序播放配置引用了不存在或已停用的响应变体：{playback_route['id']}"
+            )
     request_log: list[dict[str, Any]] = []
     request_log_lock = threading.Lock()
     request_log_next_id = 1
@@ -486,6 +506,12 @@ def _handler(
     routes[:] = openapi_routes + har_routes
     har_lock = threading.Lock()
     curl_lock = threading.Lock()
+
+    def _playback_references_variant(identifier: str, variant_id: str) -> bool:
+        state = playback_store.get(identifier)
+        return state["configured"] and any(
+            step["variant_id"] == variant_id for step in state["steps"]
+        )
 
     class MockHandler(BaseHTTPRequestHandler):
         server_version = "Mockdock/0.1.0"
@@ -683,6 +709,7 @@ def _handler(
             selected_variant: str | None = None,
             request_query: dict[str, list[str]] | None = None,
             request_body: Any = None,
+            ordered_variant: str | None = None,
         ) -> dict[str, Any]:
             if route.get("har_imported"):
                 return {
@@ -707,6 +734,8 @@ def _handler(
                 response = variant_store.response(identifier, selected)
                 if response["id"] == selected:
                     return response
+            if ordered_variant is not None:
+                return variant_store.response(identifier, ordered_variant)
             matched_rule = rule_store.match(
                 identifier,
                 request_query if request_query is not None else query,
@@ -731,6 +760,84 @@ def _handler(
                 selected,
                 global_scenario,
             )
+
+        def _ordered_response_playback_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/ordered-response-playback"
+            reset_path = base_path + "/reset"
+            if path not in {base_path, reset_path}:
+                return False
+            if method == "GET" and path == base_path:
+                with playback_lock:
+                    variants = variant_store.list_routes(openapi_routes)
+                    for route in variants:
+                        route.update(playback_store.get(route["id"]))
+                self._send_json({"routes": variants})
+                return True
+            if (method, path) not in {
+                ("PUT", base_path),
+                ("DELETE", base_path),
+                ("POST", reset_path),
+            }:
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            identifier = payload.get("route_id")
+            if not isinstance(identifier, str) or not identifier.strip():
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            try:
+                with playback_lock:
+                    if method == "PUT":
+                        route = next(
+                            item
+                            for item in variant_store.list_routes(openapi_routes)
+                            if item["id"] == identifier
+                        )
+                        enabled_variants = {
+                            variant["id"]
+                            for variant in route["variants"]
+                            if variant["enabled"]
+                        }
+                        steps = payload.get("steps")
+                        if not isinstance(steps, list):
+                            self._send_json({"error": "steps 必须是播放步骤数组"}, 400)
+                            return True
+                        for index, step in enumerate(steps, start=1):
+                            variant_id = step.get("variant_id") if isinstance(step, dict) else None
+                            if not isinstance(variant_id, str) or variant_id not in enabled_variants:
+                                self._send_json(
+                                    {"error": f"第 {index} 步必须选择此接口已启用的响应变体"},
+                                    400,
+                                )
+                                return True
+                        state = playback_store.configure(
+                            identifier, steps, payload.get("mode", "hold")
+                        )
+                    elif method == "POST":
+                        state = playback_store.reset(identifier)
+                    else:
+                        state = playback_store.clear(identifier)
+            except StopIteration:
+                self._send_json({"error": f"未找到路由：{identifier}"}, 404)
+                return True
+            except KeyError as error:
+                self._send_json({"error": str(error).strip("'")}, 404)
+                return True
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return True
+            except OSError as error:
+                self._send_json({"error": f"无法保存顺序播放配置：{error}"}, 500)
+                return True
+            self._send_json(state)
+            return True
 
         def _request_response_rules_api(self, path: str, method: str) -> bool:
             base_path = "/_mockdock/request-response-rules"
@@ -859,24 +966,34 @@ def _handler(
                         ),
                         None,
                     )
-                    if (
-                        isinstance(changes, dict)
-                        and changes.get("enabled") is False
-                        and route_rules
-                        and any(
-                            rule["response_variant_id"] == variant_id
-                            for rule in route_rules["rules"]
+                    with playback_lock:
+                        if (
+                            isinstance(changes, dict)
+                            and changes.get("enabled") is False
+                            and _playback_references_variant(identifier, variant_id)
+                        ):
+                            self._send_json(
+                                {"error": "此响应变体仍被顺序播放引用，请先修改播放序列"}, 409
+                            )
+                            return True
+                        if (
+                            isinstance(changes, dict)
+                            and changes.get("enabled") is False
+                            and route_rules
+                            and any(
+                                rule["response_variant_id"] == variant_id
+                                for rule in route_rules["rules"]
+                            )
+                        ):
+                            self._send_json(
+                                {"error": "此响应场景仍被请求规则引用，请先修改规则"}, 409
+                            )
+                            return True
+                        result = variant_store.update(
+                            identifier,
+                            variant_id,
+                            changes,
                         )
-                    ):
-                        self._send_json(
-                            {"error": "此响应场景仍被请求规则引用，请先修改规则"}, 409
-                        )
-                        return True
-                    result = variant_store.update(
-                        identifier,
-                        variant_id,
-                        changes,
-                    )
                     self._send_json({"variant": result})
                 elif method == "DELETE" and path == base_path:
                     variant_id = payload.get("variant_id")
@@ -888,15 +1005,21 @@ def _handler(
                         ),
                         None,
                     )
-                    if route_rules and any(
-                        rule["response_variant_id"] == variant_id
-                        for rule in route_rules["rules"]
-                    ):
-                        self._send_json(
-                            {"error": "此响应变体仍被请求规则引用，请先修改规则"}, 409
-                        )
-                        return True
-                    variant_store.delete(identifier, variant_id)
+                    with playback_lock:
+                        if _playback_references_variant(identifier, variant_id):
+                            self._send_json(
+                                {"error": "此响应变体仍被顺序播放引用，请先修改播放序列"}, 409
+                            )
+                            return True
+                        if route_rules and any(
+                            rule["response_variant_id"] == variant_id
+                            for rule in route_rules["rules"]
+                        ):
+                            self._send_json(
+                                {"error": "此响应变体仍被请求规则引用，请先修改规则"}, 409
+                            )
+                            return True
+                        variant_store.delete(identifier, variant_id)
                     self._send_json({"deleted": variant_id})
                 else:
                     self._send_json({"error": "未找到响应变体管理接口"}, 404)
@@ -1171,6 +1294,8 @@ def _handler(
                 return
             if self._request_response_rules_api(path, method):
                 return
+            if self._ordered_response_playback_api(path, method):
+                return
             if self._response_variants_api(path, method):
                 return
             if self._webhook_api(path, method):
@@ -1276,11 +1401,14 @@ def _handler(
                         return
                     registered_variant = False
                     registered_rules = False
+                    registered_playback = False
                     try:
                         variant_store.register_route(route)
                         registered_variant = True
                         rule_store.register_route(route)
                         registered_rules = True
+                        playback_store.register_route(route)
+                        registered_playback = True
                         openapi_routes.append(route)
                         saved_to = _persist_curl_routes(
                             curl_store_path, openapi_routes
@@ -1291,6 +1419,8 @@ def _handler(
                             openapi_routes.remove(route)
                         if registered_rules:
                             rule_store.unregister_route(route)
+                        if registered_playback:
+                            playback_store.unregister_route(route)
                         if registered_variant:
                             variant_store.unregister_route(route)
                         self._send_json(
@@ -1496,12 +1626,36 @@ def _handler(
                     selected = self.headers.get("X-Mockdock-Variant") or next(
                         iter(query.get("__variant", [])), None
                     )
-                response = self._response(
-                    route,
-                    selected,
-                    request_query=query,
-                    request_body=request_body,
+                explicit_variant = self.headers.get("X-Mockdock-Variant") or next(
+                    iter(query.get("__variant", [])), None
+                ) or next(iter(query.get("__mockdock_variant", [])), None)
+                explicit_scenario = self.headers.get("X-Mockdock-Scenario") or next(
+                    iter(query.get("__scenario", [])), None
                 )
+                ordered_variant = None
+                if not explicit_variant and not explicit_scenario and not route.get("har_imported"):
+                    with playback_lock:
+                        ordered_variant = playback_store.next_variant_id(route_id(route))
+                        if ordered_variant is not None:
+                            response = variant_store.response(route_id(route), ordered_variant)
+                            if response["id"] != ordered_variant:
+                                self._send_json(
+                                    {
+                                        "error": (
+                                            "顺序播放引用的响应变体不存在或已停用："
+                                            + ordered_variant
+                                        )
+                                    },
+                                    500,
+                                )
+                                return
+                if ordered_variant is None:
+                    response = self._response(
+                        route,
+                        selected,
+                        request_query=query,
+                        request_body=request_body,
+                    )
                 response_headers = dict(response.get("headers", {}))
                 response_name = str(response.get("name", response.get("id", "响应")))
                 response_id = str(response.get("id", ""))

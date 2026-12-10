@@ -1,0 +1,56 @@
+openapi: 3.0.3
+info:
+  title: 订单状态轮询示例
+  version: 1.0.0
+  description: 使用同一路由依次返回处理中和处理成功的订单响应。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/orders/{orderId}:
+    get:
+      operationId: getOrder
+      summary: 查询订单状态
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          description: 订单编号
+          schema:
+            type: string
+          example: order-1001
+      responses:
+        '202':
+          description: 订单仍在处理中
+          content:
+            application/json:
+              example:
+                orderId: order-1001
+                status: processing
+                message: 订单正在处理中
+        '200':
+          description: 订单处理完成
+          content:
+            application/json:
+              example:
+                orderId: order-1001
+                status: succeeded
+                message: 订单已完成
+                receiptId: receipt-9001
+      x-mockdock-scenarios:
+        default: processing
+        scenarios:
+          processing:
+            description: 订单仍在处理中
+            status: 202
+            body:
+              orderId: order-1001
+              status: processing
+              message: 订单正在处理中
+          succeeded:
+            description: 订单处理完成
+            status: 200
+            body:
+              orderId: order-1001
+              status: succeeded
+              message: 订单已完成
+              receiptId: receipt-9001

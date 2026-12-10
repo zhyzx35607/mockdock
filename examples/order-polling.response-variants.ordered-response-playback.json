@@ -1,0 +1,17 @@
+{
+  "routes": {
+    "GET /api/orders/{orderId}": {
+      "steps": [
+        {
+          "variant_id": "processing",
+          "repeat": 2
+        },
+        {
+          "variant_id": "succeeded",
+          "repeat": 1
+        }
+      ],
+      "mode": "hold"
+    }
+  }
+}
