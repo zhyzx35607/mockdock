@@ -2,7 +2,8 @@
   "name": "mockdock-browser-smoke",
   "private": true,
   "scripts": {
-    "smoke": "node openapi-contract-diff-smoke.cjs"
+    "smoke": "node api-console-e2e-smoke.cjs",
+    "contract-diff": "node openapi-contract-diff-smoke.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.2"
