@@ -988,6 +988,17 @@ def _handler(
             if path == "/__mockdock/health" and method in {"GET", "HEAD"}:
                 self._send_json({"status": "ok"})
                 return
+            if path == "/_mockdock/share" and method in {"GET", "HEAD"}:
+                from .request_share import render_share_page
+
+                payload = render_share_page().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                if method != "HEAD":
+                    self.wfile.write(payload)
+                return
             if path == "/" and method in {"GET", "HEAD"}:
                 from .web import index_html
 

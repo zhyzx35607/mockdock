@@ -2147,6 +2147,39 @@ def index_html():
         return panel;
       }
 
+      function renderShareActions(method, path, query = {}) {
+        const queryParams = new URLSearchParams();
+        Object.entries(query || {}).forEach(([name, values]) => {
+          (Array.isArray(values) ? values : [values]).forEach(value => queryParams.append(name, value));
+        });
+        const routePath = path + (queryParams.size ? '?' + queryParams.toString() : '');
+        const sharePath = '/_mockdock/share?' + new URLSearchParams({
+          method: method.toUpperCase(),
+          path: routePath
+        }).toString();
+        const actions = el('div', undefined, 'actions');
+        const openButton = el('button', '打开分享试调用页面', 'secondary');
+        openButton.type = 'button';
+        openButton.addEventListener('click', () => {
+          window.open(sharePath, '_blank', 'noopener');
+        });
+        const copyButton = el('button', '复制分享链接', 'secondary');
+        copyButton.type = 'button';
+        const status = el('span', '', 'status');
+        copyButton.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(window.location.origin + sharePath);
+            status.textContent = '分享链接已复制';
+            status.className = 'status';
+          } catch (error) {
+            status.textContent = '复制失败：' + error.message;
+            status.className = 'status error';
+          }
+        });
+        actions.append(openButton, copyButton, status);
+        return actions;
+      }
+
       function showImportedRoute(route) {
         detail.replaceChildren();
         const title = el('h1', route.summary);
@@ -2156,7 +2189,7 @@ def index_html():
         queryPreview.className = 'har-preview';
         const matchDetails = el('div', undefined, 'field');
         matchDetails.append(matching, queryPreview);
-        detail.append(title, subtitle, matchDetails);
+        detail.append(title, subtitle, renderShareActions(route.method, route.path, route.matchQuery), matchDetails);
 
         const sendButton = el('button', '按记录参数发送', 'send');
         sendButton.type = 'button';
@@ -2220,7 +2253,7 @@ def index_html():
         detail.replaceChildren();
         const title = el('h1', route.operation.summary || route.path);
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
-        detail.append(title, subtitle);
+        detail.append(title, subtitle, renderShareActions(route.method, route.path));
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
         detail.append(renderRequestResponseRulesPanel(route, requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : '', Boolean(requestRuleLoadError)));
 
