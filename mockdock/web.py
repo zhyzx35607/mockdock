@@ -203,6 +203,7 @@ def index_html():
   <header><strong>Mockdock</strong><span>本地模拟接口与请求试跑</span></header>
   <nav class="workspace-switch" aria-label="工作区">
     <button id="routes-tab" class="active" type="button">接口试跑</button>
+    <button id="curl-import-tab" type="button">导入 curl</button>
     <button id="sequences-tab" type="button">流程演练</button>
     <button id="comparison-tab" type="button">版本对比</button>
     <button id="import-tab" type="button">导入 HAR</button>
@@ -297,6 +298,20 @@ def index_html():
       <div id="har-result" aria-live="polite"></div>
     </section>
   </main>
+  <main id="curl-import-page" class="import-page" hidden>
+    <section class="import-card" aria-labelledby="curl-import-title">
+      <h1 id="curl-import-title">从 curl 创建 Mock 接口</h1>
+      <p class="import-intro">粘贴一条 curl 命令，预览解析出的请求方法、路径、查询参数、请求头和请求体，再创建可编辑的本地 Mock 路由。</p>
+      <div class="field"><label for="curl-command">curl 命令</label><textarea id="curl-command" placeholder="curl 'https://api.example.com/v1/items?page=2' \\\n  -H 'Content-Type: application/json' \\\n  -H 'X-Client: demo' \\\n  -d '{\"name\":\"sample\"}'"></textarea></div>
+      <div class="import-controls">
+        <button class="import-action secondary" id="curl-preview-button" type="button">解析并预览</button>
+        <button class="import-action" id="curl-create-button" type="button" disabled>创建 Mock 路由</button>
+        <span id="curl-status" role="status" aria-live="polite">粘贴 curl 命令后即可解析。</span>
+      </div>
+      <div id="curl-preview" class="har-table-wrap" hidden></div>
+      <div id="curl-result" aria-live="polite"></div>
+    </section>
+  </main>
   <main id="playground-page" class="playground-page" hidden>
     <section class="playground-panel" aria-labelledby="playground-title">
       <h1 id="playground-title">Webhook 事件调试</h1>
@@ -357,6 +372,8 @@ def index_html():
       const comparisonKind = document.querySelector('#comparison-kind');
       const downloadDiffButton = document.querySelector('#download-openapi-diff');
       let routes = [];
+      let documentRoutes = [];
+      let activeDocument = null;
       let active = -1;
       let contractChanges = [];
       let comparedFileNames = { before: '', after: '' };
@@ -378,8 +395,16 @@ def index_html():
       const routesPage = document.querySelector('#routes-page');
       const sequencesTab = document.querySelector('#sequences-tab');
       const importPage = document.querySelector('#import-page');
+      const curlImportPage = document.querySelector('#curl-import-page');
       const routesTab = document.querySelector('#routes-tab');
       const importTab = document.querySelector('#import-tab');
+      const curlImportTab = document.querySelector('#curl-import-tab');
+      const curlCommand = document.querySelector('#curl-command');
+      const curlPreviewButton = document.querySelector('#curl-preview-button');
+      const curlCreateButton = document.querySelector('#curl-create-button');
+      const curlStatus = document.querySelector('#curl-status');
+      const curlPreview = document.querySelector('#curl-preview');
+      const curlResult = document.querySelector('#curl-result');
       const playgroundTab = document.querySelector('#playground-tab');
       const playgroundPage = document.querySelector('#playground-page');
       const harFile = document.querySelector('#har-file');
@@ -395,6 +420,7 @@ def index_html():
       let harDocument = null;
       let harPreviewRows = [];
       let chosenHarFile = null;
+      let curlRequest = null;
 
       function el(tag, text, className) {
         const node = document.createElement(tag);
@@ -408,11 +434,13 @@ def index_html():
         sequenceView.hidden = page !== 'sequences';
         comparisonPage.hidden = page !== 'comparison';
         importPage.hidden = page !== 'import';
+        curlImportPage.hidden = page !== 'curl-import';
         playgroundPage.hidden = page !== 'playground';
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
         importTab.classList.toggle('active', page === 'import');
+        curlImportTab.classList.toggle('active', page === 'curl-import');
         playgroundTab.classList.toggle('active', page === 'playground');
       }
 
@@ -430,6 +458,7 @@ def index_html():
         }
       });
       importTab.addEventListener('click', () => showPage('import'));
+      curlImportTab.addEventListener('click', () => showPage('curl-import'));
       playgroundTab.addEventListener('click', async () => {
         showPage('playground');
         await Promise.all([loadPlaygroundConfig(), refreshPlaygroundEvents()]);
@@ -1193,11 +1222,149 @@ def index_html():
         };
       }
 
+      function curlRoute(route, document) {
+        return {
+          method: route.method.toLowerCase(),
+          path: route.path,
+          summary: route.summary || route.operation?.summary || 'curl 导入接口',
+          operation: route.operation || { summary: route.summary || 'curl 导入接口' },
+          request_examples: route.request_examples || { parameters: [] },
+          document,
+          isCurl: true
+        };
+      }
+
+      function refreshServiceRoutes(serviceRoutes) {
+        routes = documentRoutes.slice();
+        const imported = serviceRoutes || [];
+        routes.push(...imported.filter(route => route.is_har).map(importedRoute));
+        imported.filter(route => route.is_curl).map(route => curlRoute(route, activeDocument)).forEach(route => {
+          const existing = routes.findIndex(item => !item.isHar &&
+            item.method.toUpperCase() === route.method.toUpperCase() && item.path === route.path);
+          if (existing < 0) routes.push(route);
+          else routes[existing] = route;
+        });
+        renderRoutes();
+      }
+
+      function renderCurlPreview(request) {
+        curlPreview.replaceChildren();
+        const table = el('table', undefined, 'har-table');
+        const rows = [
+          ['方法', request.method],
+          ['路径', request.path],
+          ['查询参数', queryText(request.query || {})],
+          ['请求头', Object.entries(request.headers || {}).map(([name, value]) => name + ': ' + value).join('\n') || '(无)'],
+          ['请求体', request.body_text || pretty(request.body)]
+        ];
+        rows.forEach(([name, value]) => {
+          const row = el('tr');
+          row.append(el('th', name), el('td', value || '(无)'));
+          table.append(row);
+        });
+        curlPreview.append(table);
+        curlPreview.hidden = false;
+      }
+
+      curlCommand.addEventListener('input', () => {
+        curlRequest = null;
+        curlCreateButton.disabled = true;
+        curlPreview.hidden = true;
+        curlPreview.replaceChildren();
+        curlResult.replaceChildren();
+        curlStatus.textContent = '命令已更改，请重新解析。';
+        curlStatus.className = '';
+      });
+
+      curlPreviewButton.addEventListener('click', async () => {
+        curlPreviewButton.disabled = true;
+        curlCreateButton.disabled = true;
+        curlStatus.textContent = '正在解析 curl 命令…';
+        curlStatus.className = '';
+        curlResult.replaceChildren();
+        try {
+          const result = await responseVariantApi('/_mockdock/curl/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: curlCommand.value })
+          });
+          curlRequest = result.request || result;
+          renderCurlPreview(curlRequest);
+          curlCreateButton.disabled = false;
+          curlStatus.textContent = '解析完成，可检查后创建 Mock 路由。';
+        } catch (error) {
+          curlRequest = null;
+          curlPreview.hidden = true;
+          curlStatus.textContent = '解析失败：' + error.message;
+          curlStatus.className = 'error';
+        } finally {
+          curlPreviewButton.disabled = false;
+        }
+      });
+
+      curlCreateButton.addEventListener('click', async () => {
+        if (!curlRequest) return;
+        const duplicateIndex = routes.findIndex(route =>
+          route.method.toUpperCase() === String(curlRequest.method).toUpperCase() &&
+          route.path === curlRequest.path);
+        if (duplicateIndex >= 0) {
+          curlStatus.textContent = '已有相同方法和路径的路由，请在接口列表中编辑现有接口。';
+          curlStatus.className = 'error';
+          return;
+        }
+        curlCreateButton.disabled = true;
+        curlPreviewButton.disabled = true;
+        curlStatus.textContent = '正在保存 Mock 路由…';
+        curlStatus.className = '';
+        try {
+          const result = await responseVariantApi('/_mockdock/routes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(curlRequest)
+          });
+          const routesResponse = await responseVariantApi('/_mockdock/routes');
+          refreshServiceRoutes(routesResponse.routes || []);
+          try {
+            const variantResult = await responseVariantApi('/_mockdock/response-variants');
+            responseVariants = new Map((variantResult.routes || []).map(route => [route.id, route]));
+            responseVariantLoadError = '';
+          } catch (error) {
+            responseVariantLoadError = error.message;
+          }
+          try {
+            const ruleResult = await requestResponseRuleApi();
+            requestRules = new Map((ruleResult.routes || []).map(route => [route.id, route]));
+            requestRuleDrafts.clear();
+            requestRuleLoadError = '';
+          } catch (error) {
+            requestRuleLoadError = error.message;
+          }
+          const created = result.route || curlRequest;
+          const routeIndex = routes.findIndex(route => route.isCurl &&
+            route.method.toUpperCase() === String(created.method || curlRequest.method).toUpperCase() &&
+            route.path === (created.path || curlRequest.path));
+          if (routeIndex < 0) throw new Error('路由已保存，但接口列表未返回该路由');
+          const mockUrl = window.location.origin + routes[routeIndex].path;
+          curlResult.replaceChildren(el('p', '已保存 Mock 路由，可直接调用：' + mockUrl, 'notice'));
+          curlRequest = null;
+          curlCreateButton.disabled = true;
+          curlStatus.textContent = '路由已保存，正在打开可编辑详情。';
+          showPage('routes');
+          showRoute(routeIndex);
+        } catch (error) {
+          curlStatus.textContent = '创建失败：' + error.message;
+          curlStatus.className = 'error';
+          curlCreateButton.disabled = false;
+        } finally {
+          curlPreviewButton.disabled = false;
+        }
+      });
+
       async function refreshHarRoutes() {
         const response = await fetch('/_mockdock/routes');
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const result = await response.json();
-        routes = routes.filter(route => !route.isHar).concat((result.routes || []).filter(route => route.is_har).map(importedRoute));
+        refreshServiceRoutes(result.routes || []);
         active = -1;
         renderRoutes();
         const lastImported = routes.map((route, index) => route.isHar ? index : -1).filter(index => index >= 0).pop();
@@ -2429,19 +2596,20 @@ def index_html():
             requestRuleLoadError = error.message;
           }
           const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
+          activeDocument = document;
+          documentRoutes = [];
           Object.entries(document.paths || {}).forEach(([path, pathItem]) => {
             methods.forEach(method => {
               const operation = pathItem[method];
-              if (operation) routes.push({ document, path, method, operation, request_examples: byRoute.get(method.toUpperCase() + ' ' + path) });
+              if (operation) documentRoutes.push({ document, path, method, operation, request_examples: byRoute.get(method.toUpperCase() + ' ' + path) });
             });
           });
-          if (routes.length && sequenceDraft.length === 1 && sequenceDraft[0].path === '/') {
-            sequenceDraft[0].path = routes[0].path;
-            sequenceDraft[0].method = routes[0].method.toUpperCase();
+          refreshServiceRoutes(examples.routes || []);
+          if (documentRoutes.length && sequenceDraft.length === 1 && sequenceDraft[0].path === '/') {
+            sequenceDraft[0].path = documentRoutes[0].path;
+            sequenceDraft[0].method = documentRoutes[0].method.toUpperCase();
             renderSequenceSteps();
           }
-          routes.push(...(examples.routes || []).filter(route => route.is_har).map(importedRoute));
-          renderRoutes();
           if (routes.length) showRoute(0);
         } catch (error) {
           routeList.replaceChildren(el('div', 'OpenAPI 文档读取失败：' + error.message, 'empty error'));

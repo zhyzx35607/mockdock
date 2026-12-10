@@ -7,6 +7,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 读取 OpenAPI 3.x JSON 或 YAML 文档并提供真实 HTTP 接口。
 - 使用 `x-mockdock-scenarios` 为每个 OpenAPI 操作配置场景名称、说明、状态码、响应头和响应体。
 - 从 HAR 中选择带完整 JSON 响应体的记录，保存为本地模拟路由并立即生效。
+- 粘贴 `curl` 请求，预览并提取 HTTP 方法、路径、查询参数、请求头和请求体，生成可继续编辑的 Mock 路由。
 - 在管理页预览 HAR 接口、选择导入记录，并查看缺失响应体或不支持的记录原因。
 - 按 HTTP 方法、路径和 HAR 记录中的查询参数匹配导入路由。
 - 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
@@ -58,6 +59,28 @@ curl 'http://127.0.0.1:8000/api/catalog?category=books&limit=2'
 ```
 
 项目提供一份不含个人数据的原创示例 [examples/browser-export.har](examples/browser-export.har)，可用它预览导入界面。真实浏览器导出的 HAR 仍应按上述步骤从开发者工具导出。
+
+## 从 curl 创建 Mock 路由
+
+在 Mockdock 管理页打开路由创建入口，选择“从 curl 导入”，粘贴文档或终端中的 `curl` 命令并查看解析预览。确认方法、路径、查询参数、请求头和请求体后创建路由。创建后仍可编辑接口定义，并在路由详情中配置响应场景。保存的路由会立即接入当前模拟服务。
+
+例如，粘贴下面的命令后，预览会显示 `POST` 方法、`/v1/orders` 路径、查询参数、两个请求头和 JSON 请求体：
+
+```sh
+curl 'https://api.example.test/v1/orders?source=docs&dryRun=true' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Client: mockdock-guide' \
+  --data-raw '{"sku":"book-1","quantity":2}'
+```
+
+保存后，将原命令中的主机地址改为 Mockdock 地址，并使用同一方法、路径和请求数据即可调用生成的接口：
+
+```sh
+curl 'http://127.0.0.1:8000/v1/orders?source=docs&dryRun=true' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Client: mockdock-guide' \
+  --data-raw '{"sku":"book-1","quantity":2}'
+```
 
 ## 配置 OpenAPI 响应场景
 
