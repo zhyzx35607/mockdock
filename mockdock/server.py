@@ -43,6 +43,31 @@ HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "tra
 REQUEST_LOG_LIMIT = 200
 
 
+def _redact_rule_conditions(conditions: Any) -> Any:
+    if not isinstance(conditions, list):
+        return _redact_curl_example(conditions)
+    safe_conditions = []
+    for condition in conditions:
+        if not isinstance(condition, dict):
+            safe_conditions.append(_redact_curl_example(condition))
+            continue
+        safe_condition = _redact_curl_example(condition)
+        source = condition.get("source")
+        key = condition.get("key", "")
+        sensitive = (
+            _is_sensitive_example_name(key)
+            if source in {"query", "header"}
+            else source == "json"
+            and any(
+                _is_sensitive_example_name(part) for part in str(key).split(".")
+            )
+        )
+        if sensitive and "value" in condition:
+            safe_condition["value"] = REDACTED_VALUE
+        safe_conditions.append(safe_condition)
+    return safe_conditions
+
+
 def _resolve_ref(value: Any, document: dict[str, Any]) -> Any:
     if not isinstance(value, dict):
         return value
@@ -2538,7 +2563,9 @@ def _handler(
                             {
                                 "id": matched_rule["id"],
                                 "name": matched_rule["name"],
-                                "conditions": matched_rule["conditions"],
+                                "conditions": _redact_rule_conditions(
+                                    matched_rule["conditions"]
+                                ),
                             }
                             if matched_rule is not None
                             else None

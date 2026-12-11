@@ -96,6 +96,18 @@ function curlStatus(args) {
     ]));
     assert.equal(detailResponse.id, 'book-001');
     assert.equal(curlStatus(['--request', 'PUT', `${baseUrl}/api/books`]), '405');
+    assert.equal(curlStatus([`${baseUrl}/not-a-mock-route`]), '404');
+
+    const rawLog = await (await fetch(`${baseUrl}/_mockdock/request-log`)).json();
+    assert.equal(rawLog.requests.length, 4, 'only requests resolved against mock routes are recorded');
+    assert.deepEqual(
+      rawLog.requests.map(({ method, path }) => `${method} ${path}`).sort(),
+      ['GET /api/books', 'GET /api/books/book-001', 'POST /api/books', 'PUT /api/books']
+    );
+    assert(!JSON.stringify(rawLog).includes('/not-a-mock-route'), 'unmatched paths are not recorded');
+    assert(!JSON.stringify(rawLog).includes('synthetic-secret'), 'authentication values are absent from the raw log API');
+    const rawGet = rawLog.requests.find(request => request.method === 'GET' && request.path === '/api/books');
+    assert.equal(Object.entries(rawGet.headers).find(([name]) => name.toLowerCase() === 'authorization')?.[1], '[已脱敏]');
 
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
     const context = await browser.newContext();
@@ -176,15 +188,23 @@ function curlStatus(args) {
     await routeStatusFilter.selectOption('status:405');
     await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 1);
     assert.equal(await routeHistory.locator('.method').textContent(), 'PUT');
+    assert.equal(await routeHistory.locator('.request-log-replay').isDisabled(), true);
     await routeStatusFilter.selectOption('status:201');
     await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 1);
     assert.equal(await routeHistory.locator('.method').textContent(), 'POST');
     await routeStatusFilter.selectOption('all');
     await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 3);
 
+    const historyPost = routeHistory.filter({ has: page.locator('.method', { hasText: /^POST$/ }) });
+    await historyPost.locator('summary').click();
+    await historyPost.locator('.request-log-replay').click();
+    await page.locator('#detail > .subtitle').filter({ hasText: /^POST \/api\/books/ }).waitFor();
+
+    await page.locator('#request-log-tab').click();
     const getRecord = records
       .filter({ has: page.locator('.method', { hasText: /^GET$/ }) })
       .filter({ has: page.locator('.request-record-path', { hasText: /^\/api\/books$/ }) });
+    await getRecord.locator('summary').click();
     const copyButton = getRecord.locator('.request-log-copy');
     await page.evaluate(() => navigator.clipboard.writeText(''));
     await copyButton.click();
@@ -198,6 +218,7 @@ function curlStatus(args) {
     assert.equal(copied.body, null);
 
     const postRecord = records.filter({ has: page.locator('.method', { hasText: 'POST' }) });
+    await postRecord.locator('summary').click();
     await postRecord.locator('.request-log-replay').click();
     const targetUrl = page.locator('#request-target-url');
     await targetUrl.waitFor();

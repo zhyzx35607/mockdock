@@ -776,12 +776,16 @@ def index_html():
         return request.method + ' ' + (request.route || request.path);
       }
 
-      function replayRequestInTryIt(request) {
+      function requestReplayRouteIndex(request) {
         const method = String(request.method || '').toUpperCase();
         const requestRoute = request.route || request.path;
-        const routeIndex = routes.findIndex(route =>
+        return routes.findIndex(route =>
           route.method.toUpperCase() === method && (route.path === requestRoute || route.path === request.path)
         );
+      }
+
+      function replayRequestInTryIt(request) {
+        const routeIndex = requestReplayRouteIndex(request);
         if (routeIndex < 0) {
           requestLogStatus.textContent = '找不到对应的接口定义';
           return;
@@ -918,8 +922,11 @@ def index_html():
               copyButton.textContent = '复制失败';
             }
           });
-          const replayButton = el('button', '填入试请求', 'secondary request-log-replay');
+          const replayAvailable = requestReplayRouteIndex(request) >= 0;
+          const replayButton = el('button', replayAvailable ? '填入试请求' : '无对应接口', 'secondary request-log-replay');
           replayButton.type = 'button';
+          replayButton.disabled = !replayAvailable;
+          if (!replayAvailable) replayButton.title = '没有相同方法和路径的接口定义';
           replayButton.addEventListener('click', () => replayRequestInTryIt(request));
           content.append(copyButton, replayButton);
           record.append(content);
@@ -4242,8 +4249,7 @@ def index_html():
         let selectedRouteHistoryStatus = 'all';
         const renderRouteHistory = () => {
           const routeRows = requestLogRows.filter(request =>
-            String(request.method || '').toUpperCase() === route.method.toUpperCase() &&
-            (request.route === route.path || (!request.route && request.path === route.path))
+            request.route === route.path || (!request.route && request.path === route.path)
           );
           const statusCodes = [...new Set(routeRows.map(requestResponseStatus).filter(value => value !== null))]
             .sort((left, right) => left - right);
@@ -4294,11 +4300,12 @@ def index_html():
             addDetail('请求头', request.headers);
             addDetail('请求体', request.body);
             if (statusCode !== null) addDetail('响应状态', 'HTTP ' + statusCode);
-            const replayButton = el('button', '填入试请求', 'secondary request-log-replay');
+            const replayAvailable = requestReplayRouteIndex(request) >= 0;
+            const replayButton = el('button', replayAvailable ? '填入试请求' : '无对应接口', 'secondary request-log-replay');
             replayButton.type = 'button';
-            replayButton.addEventListener('click', () => {
-              if (activeRequestReplay) activeRequestReplay(request);
-            });
+            replayButton.disabled = !replayAvailable;
+            if (!replayAvailable) replayButton.title = '没有相同方法和路径的接口定义';
+            replayButton.addEventListener('click', () => replayRequestInTryIt(request));
             content.append(replayButton);
             record.append(content);
             routeHistoryList.append(record);
@@ -4545,6 +4552,7 @@ def index_html():
         const copyButton = el('button', '复制请求', 'secondary');
         copyButton.type = 'button';
         const sendButton = el('button', '发送请求', 'send');
+        sendButton.id = 'request-send-button';
         sendButton.type = 'button';
         const status = el('span', '请求尚未发送', 'status');
         const actions = el('div', undefined, 'actions');
@@ -4598,11 +4606,41 @@ def index_html():
           status.className = '';
         });
 
+        let replayingRecordedRequest = false;
+
+        function extraObjectValue(input, label) {
+          let value;
+          try {
+            value = JSON.parse(input.value || '{}');
+          } catch (_) {
+            throw new Error(label + '必须是有效 JSON 对象');
+          }
+          if (!value || Array.isArray(value) || typeof value !== 'object') {
+            throw new Error(label + '必须是 JSON 对象');
+          }
+          return value;
+        }
+
+        function appendExtraQuery(query, values) {
+          Object.entries(values).forEach(([name, value]) => {
+            const items = Array.isArray(value) ? value : [value];
+            items.forEach(item => {
+              if (item === undefined) return;
+              const text = item === null
+                ? ''
+                : (typeof item === 'object' ? JSON.stringify(item) : String(item));
+              query.append(name, text);
+            });
+          });
+        }
+
         function currentRequest() {
-          let path = route.path;
+          const target = new URL(targetUrlInput.value.trim() || route.path, window.location.href);
+          let path = target.pathname || route.path;
           const query = new URLSearchParams();
           const options = { method: route.method.toUpperCase(), headers: {} };
           const cookies = [];
+          target.searchParams.forEach((value, name) => query.append(name, value));
           if (bodyInput && bodyInput.value.trim()) {
             options.headers['Content-Type'] = bodyMediaType;
             options.body = bodyInput.value;
@@ -4612,7 +4650,9 @@ def index_html():
             if (value === '') return;
             if (parameter.in === 'path') {
               const replacement = pathParameterValue(parameter, value);
-              path = path.split('{' + parameter.name + '}').join(replacement);
+              const placeholder = '{' + parameter.name + '}';
+              path = path.split(placeholder).join(replacement);
+              path = path.split(encodeURIComponent(placeholder)).join(replacement);
             } else if (parameter.in === 'query') {
               queryEntries(parameter, value).forEach(([name, item]) => query.append(name, item));
             } else if (parameter.in === 'header') {
@@ -4621,9 +4661,37 @@ def index_html():
               queryEntries(parameter, value).forEach(([name, item]) => cookies.push(name + '=' + item));
             }
           });
-          if (scenarioNames.length && scenarioSelect.value) query.set('__scenario', scenarioSelect.value);
-          const url = path + (query.size ? '?' + query.toString() : '');
-          return { url, options, cookie: cookies.join('; ') };
+          appendExtraQuery(query, extraObjectValue(extraQueryInput, '额外查询参数'));
+          Object.entries(extraObjectValue(extraHeadersInput, '额外请求头')).forEach(([name, value]) => {
+            if (value === null || value === undefined) return;
+            const existing = Object.keys(options.headers).find(key => key.toLowerCase() === name.toLowerCase());
+            if (existing) delete options.headers[existing];
+            options.headers[name] = Array.isArray(value)
+              ? value.map(item => item === null ? '' : String(item)).join(', ')
+              : (typeof value === 'object' ? JSON.stringify(value) : String(value));
+          });
+          if (!replayingRecordedRequest && scenarioNames.length && scenarioSelect.value) {
+            query.set('__scenario', scenarioSelect.value);
+          }
+          target.pathname = path;
+          target.search = query.toString();
+          return { url: target.href, options, cookie: cookies.join('; ') };
+        }
+
+        activeRequestReplay = request => {
+          targetUrlInput.value = new URL(request.path || route.path, window.location.origin).href;
+          inputs.forEach(({ parameter, input }) => {
+            if (parameter.in === 'query' || parameter.in === 'header') input.value = '';
+          });
+          extraQueryInput.value = JSON.stringify(request.query || {}, null, 2);
+          extraHeadersInput.value = JSON.stringify(request.headers || {}, null, 2);
+          bodyInput.value = request.body === null || request.body === undefined
+            ? ''
+            : (typeof request.body === 'string' ? request.body : JSON.stringify(request.body, null, 2));
+          replayingRecordedRequest = true;
+          refreshCodeExamples();
+          updateRequestStatus('已填入实际请求，可编辑后发送');
+          status.className = '';
         }
 
         let generatedCodeExamples = null;
@@ -4719,17 +4787,19 @@ def index_html():
         copyJavascriptExampleButton.addEventListener('click', () => copyCodeExample('javascript'));
         downloadCodeExampleButton.addEventListener('click', downloadCodeExample);
         inputs.forEach(({ input }) => input.addEventListener('input', refreshCodeExamples));
-        if (bodyInput) bodyInput.addEventListener('input', refreshCodeExamples);
+        [targetUrlInput, extraQueryInput, extraHeadersInput, bodyInput].forEach(input => {
+          if (input) input.addEventListener('input', refreshCodeExamples);
+        });
         scenarioSelect.addEventListener('change', refreshCodeExamples);
         refreshCodeExamples();
 
         copyButton.addEventListener('click', async () => {
-          const request = currentRequest();
-          const lines = ['curl -X ' + shellQuote(request.options.method) + ' ' + shellQuote(window.location.origin + request.url)];
-          Object.entries(request.options.headers).forEach(([name, value]) => lines.push('  -H ' + shellQuote(name + ': ' + value)));
-          if (request.cookie) lines.push('  -b ' + shellQuote(request.cookie));
-          if (request.options.body !== undefined) lines.push('  --data-raw ' + shellQuote(request.options.body));
           try {
+            const request = currentRequest();
+            const lines = ['curl -X ' + shellQuote(request.options.method) + ' ' + shellQuote(request.url)];
+            Object.entries(request.options.headers).forEach(([name, value]) => lines.push('  -H ' + shellQuote(name + ': ' + value)));
+            if (request.cookie) lines.push('  -b ' + shellQuote(request.cookie));
+            if (request.options.body !== undefined) lines.push('  --data-raw ' + shellQuote(request.options.body));
             await navigator.clipboard.writeText(lines.join(' \\\n'));
             updateRequestStatus('请求内容已复制');
             status.className = '';
@@ -4773,7 +4843,17 @@ def index_html():
         ));
 
         async function sendRequest() {
-          const request = currentRequest();
+          let request;
+          try {
+            request = currentRequest();
+          } catch (error) {
+            updateRequestStatus('请求配置无效');
+            responseStatus.textContent = '请求无效';
+            responseStatus.className = 'error';
+            responseBody.textContent = error.message;
+            status.className = 'error';
+            return;
+          }
           sendButton.disabled = true;
           scenarioSelect.disabled = true;
           detailScenarioSelect.disabled = true;
@@ -4821,7 +4901,10 @@ def index_html():
         }
 
         sendButton.addEventListener('click', sendRequest);
-        scenarioSelect.addEventListener('change', sendRequest);
+        scenarioSelect.addEventListener('change', () => {
+          replayingRecordedRequest = false;
+          sendRequest();
+        });
       }
 
       function editorStep(step = {}, number = sequenceDraft.length + 1) {

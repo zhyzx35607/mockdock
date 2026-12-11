@@ -97,6 +97,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         route_id = "POST /accounts"
         endpoint = self.base_url + "/_mockdock/request-response-rules"
         variants_endpoint = self.base_url + "/_mockdock/response-variants"
+        auth_sentinel = "request-rule-auth-sentinel-83afc1"
 
         for variant_id, name, state in (
             ("complete", "完整账户", "complete"),
@@ -128,6 +129,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
                     {"source": "query", "key": "user_id", "op": "equals", "value": "42"},
                     {"source": "header", "key": "X-Account-Mode", "op": "equals", "value": "live"},
                     {"source": "json", "key": "account.status", "op": "equals", "value": "active"},
+                    {"source": "header", "key": "Authorization", "op": "equals", "value": auth_sentinel},
                 ],
             },
             {
@@ -200,7 +202,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
             self.base_url + "/accounts?user_id=42",
             "POST",
             {"account": {"status": "active"}},
-            {"X-Account-Mode": "live"},
+            {"X-Account-Mode": "live", "Authorization": auth_sentinel},
         )
         self.assertEqual((status, body), (200, {"state": "complete"}))
         self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
@@ -210,9 +212,11 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         latest = request_log["requests"][0]
         self.assertEqual(latest["response"], {"id": "complete", "name": "完整账户"})
         self.assertEqual(latest["matched_rule"]["id"], "complete-account")
-        self.assertEqual(
-            latest["matched_rule"]["conditions"], rules[0]["conditions"]
-        )
+        logged_conditions = latest["matched_rule"]["conditions"]
+        self.assertEqual(logged_conditions[:3], rules[0]["conditions"][:3])
+        self.assertEqual(logged_conditions[3]["value"], "[已脱敏]")
+        self.assertEqual(latest["headers"]["Authorization"], "[已脱敏]")
+        self.assertNotIn(auth_sentinel, json.dumps(latest, ensure_ascii=False))
         # An explicit one-request variant selector overrides a matching rule.
         status, headers, body = request_json(
             self.base_url + "/accounts?user_id=42",
@@ -279,7 +283,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
             self.base_url + "/accounts?user_id=42",
             "POST",
             {"account": {"status": "active"}},
-            {"X-Account-Mode": "live"},
+            {"X-Account-Mode": "live", "Authorization": auth_sentinel},
         )
         self.assertEqual((status, body), (200, {"state": "complete"}))
         self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
