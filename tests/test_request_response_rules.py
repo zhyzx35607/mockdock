@@ -159,6 +159,18 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([item["id"] for item in result["rules"]], [item["id"] for item in rules])
 
+        # Configured rules also take precedence over ordered playback.
+        status, _, _ = request_json(
+            self.base_url + "/_mockdock/ordered-response-playback",
+            "PUT",
+            {
+                "route_id": route_id,
+                "steps": [{"variant_id": "query-only", "repeat": 1}],
+                "mode": "hold",
+            },
+        )
+        self.assertEqual(status, 200)
+
         status, _, _ = request_json(
             variants_endpoint,
             "PATCH",
@@ -213,6 +225,12 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual(
             latest["matched_rule"]["conditions"], rules[0]["conditions"]
         )
+        status, _, playback = request_json(
+            self.base_url + "/_mockdock/ordered-response-playback"
+        )
+        self.assertEqual(status, 200)
+        playback_route = next(item for item in playback["routes"] if item["id"] == route_id)
+        self.assertEqual(playback_route["total_requests"], 0)
 
         # An explicit one-request variant selector overrides a matching rule.
         status, headers, body = request_json(

@@ -2241,7 +2241,12 @@ def _handler(
                     iter(query.get("__scenario", [])), None
                 )
                 ordered_variant = None
-                if not explicit_variant and not explicit_scenario and not route.get("har_imported"):
+                if (
+                    not explicit_variant
+                    and not explicit_scenario
+                    and not route.get("har_imported")
+                    and not rule_store.has_rules(route_id(route))
+                ):
                     with playback_lock:
                         ordered_variant = playback_store.next_variant_id(route_id(route))
                         if ordered_variant is not None:
