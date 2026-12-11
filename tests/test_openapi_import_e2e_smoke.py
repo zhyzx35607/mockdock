@@ -13,7 +13,7 @@ from mockdock.server import make_server
 
 class OpenAPIImportEndToEndSmokeTests(unittest.TestCase):
     def test_import_save_and_call_get_and_post_routes(self):
-        example = Path(__file__).parents[1] / "examples" / "openapi.yaml"
+        example = Path(__file__).parents[1] / "examples" / "openapi-import.yaml"
         spec_text = example.read_text(encoding="utf-8")
         initial_document = {
             "openapi": "3.0.3",
@@ -47,6 +47,10 @@ class OpenAPIImportEndToEndSmokeTests(unittest.TestCase):
                     return response.status, json.load(response)
 
             try:
+                with urlopen(base_url + "/", timeout=5) as response:
+                    page = response.read().decode("utf-8")
+                self.assertIn("导入 OpenAPI", page)
+
                 status, preview = post_json(
                     "/_mockdock/openapi/preview",
                     {"spec": spec_text, "filename": example.name},
@@ -55,6 +59,14 @@ class OpenAPIImportEndToEndSmokeTests(unittest.TestCase):
                 routes = preview["routes"]
                 self.assertTrue(any(route["method"] == "GET" and route["path"] == "/api/books" for route in routes))
                 self.assertTrue(any(route["method"] == "POST" and route["path"] == "/api/books" for route in routes))
+
+                edited_response = {"items": [{"title": "导入后编辑的图书"}]}
+                get_route = next(
+                    route for route in routes
+                    if route["method"] == "GET" and route["path"] == "/api/books"
+                )
+                get_route["status"] = 202
+                get_route["response_example"] = edited_response
 
                 conflict = dict(routes[0])
                 conflict.update({"method": "GET", "path": "/health"})
@@ -69,9 +81,15 @@ class OpenAPIImportEndToEndSmokeTests(unittest.TestCase):
                 self.assertTrue(saved.get("routes"))
 
                 with urlopen(base_url + "/api/books", timeout=5) as response:
-                    self.assertEqual(response.status, 200)
-                    books = json.load(response)
-                self.assertEqual(books[0]["title"], "百年孤独")
+                    self.assertEqual(response.status, 202)
+                    self.assertEqual(json.load(response), edited_response)
+
+                status, route_test = post_json(
+                    "/_mockdock/try", {"method": "GET", "path": "/api/books"}
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(route_test["status"], 202)
+                self.assertEqual(route_test["body"], edited_response)
 
                 request = Request(
                     base_url + "/api/books",
@@ -82,7 +100,7 @@ class OpenAPIImportEndToEndSmokeTests(unittest.TestCase):
                 with urlopen(request, timeout=5) as response:
                     created = json.load(response)
                     self.assertEqual(response.status, 201)
-                self.assertEqual(created["id"], "book-003")
+                self.assertEqual(created["id"], "book-002")
 
                 # 解析失败必须以中文错误返回给导入界面。
                 with self.assertRaises(HTTPError) as failure:

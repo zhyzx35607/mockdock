@@ -74,6 +74,70 @@ class OpenAPIImportSmokeTests(unittest.TestCase):
             {"id": 1, "profile": {"name": "示例值"}, "tags": ["示例值"]},
         )
 
+    def test_local_path_item_reference_generates_route(self):
+        spec = {
+            "openapi": "3.1.0",
+            "paths": {"/health": {"$ref": "#/components/pathItems/health"}},
+            "components": {
+                "pathItems": {
+                    "health": {
+                        "get": {
+                            "summary": "健康检查",
+                            "responses": {
+                                "200": {
+                                    "description": "ok",
+                                    "content": {
+                                        "application/json": {"example": {"ok": True}}
+                                    },
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+        }
+
+        route = import_openapi(json.dumps(spec))["routes"][0]
+
+        self.assertEqual(
+            (route["method"], route["path"], route["summary"]),
+            ("GET", "/health", "健康检查"),
+        )
+        self.assertEqual(route["response_example"], {"ok": True})
+
+    def test_openapi_31_response_schema_examples_with_nullable_type(self):
+        spec = {
+            "openapi": "3.1.0",
+            "paths": {
+                "/status": {
+                    "get": {
+                        "responses": {
+                            "200": {
+                                "description": "ok",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {
+                                            "type": "object",
+                                            "properties": {
+                                                "state": {
+                                                    "type": ["string", "null"],
+                                                    "examples": ["ready"],
+                                                }
+                                            },
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            },
+        }
+
+        route = import_openapi(json.dumps(spec))["routes"][0]
+
+        self.assertEqual(route["response_example"], {"state": "ready"})
+
 
 if __name__ == "__main__":
     unittest.main()

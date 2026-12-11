@@ -46,9 +46,11 @@ def build_routes(document: Mapping[str, Any]) -> list[dict[str, Any]]:
 
     routes: list[dict[str, Any]] = []
     for path, path_item in document["paths"].items():
+        path_item = _resolve(path_item, document)
         if not isinstance(path, str) or not isinstance(path_item, Mapping):
             continue
         for method, operation in path_item.items():
+            operation = _resolve(operation, document)
             if str(method).lower() not in HTTP_METHODS or not isinstance(operation, Mapping):
                 continue
             request_examples = generate_request_example(document, path, operation)
@@ -105,6 +107,8 @@ def _example(value: Any, document: Mapping[str, Any], depth: int = 0) -> Any:
         if key in value:
             return value[key]
     examples = value.get("examples")
+    if isinstance(examples, list) and examples:
+        return examples[0]
     if isinstance(examples, Mapping) and examples:
         first = _resolve(next(iter(examples.values())), document)
         if isinstance(first, Mapping) and "value" in first:
@@ -134,6 +138,12 @@ def _example(value: Any, document: Mapping[str, Any], depth: int = 0) -> Any:
         if isinstance(choices, list) and choices:
             return _example(choices[0], document, depth + 1)
     kind = schema.get("type")
+    if isinstance(kind, list):
+        type_names = [item for item in kind if isinstance(item, str)]
+        kind = next(
+            (name for name in type_names if name != "null"),
+            type_names[0] if type_names else None,
+        )
     if kind == "object" or isinstance(schema.get("properties"), Mapping):
         return {key: _example(child, document, depth + 1) for key, child in schema.get("properties", {}).items()}
     if kind == "array":
