@@ -97,6 +97,15 @@ def index_html():
     .scenario-description { min-height: 20px; margin: -5px 0 16px; color: #70808e; font-size: 13px; }
     .scenario-summary { padding: 1px 14px 10px; border: 1px solid #e5eaed; border-radius: 7px; background: #fbfcfc; }
     .scenario-hint { margin: -8px 0 16px; color: #71808c; font-size: 12px; }
+    .code-examples { margin: 22px 0 8px; padding: 15px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .code-example-toolbar, .code-example-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .code-example-toolbar { justify-content: space-between; margin-bottom: 10px; }
+    .code-example-toolbar .section-title { margin: 0; }
+    .code-example-toolbar select { width: auto; min-width: 150px; }
+    .code-example-actions { margin-top: 10px; }
+    .code-example-actions .status { margin-left: auto; color: #71808c; font-size: 12px; }
+    .code-example-actions .status.error { color: #ae3434; }
+    .code-example-preview { min-height: 70px; max-height: 340px; overflow: auto; padding: 12px; border: 1px solid #dfe6ea; border-radius: 6px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 "IBM Plex Mono", monospace; }
     input, select, textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid #cfd7dd; border-radius: 6px; color: #263642; background: #fff; font: 13px/1.5 inherit; }
     textarea { min-height: 150px; resize: vertical; font-family: "IBM Plex Mono", monospace; }
     .request-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
@@ -4020,6 +4029,7 @@ def index_html():
         const scenarioSummary = el('section', undefined, 'scenario-summary');
         scenarioSummary.append(el('h2', '接口响应场景', 'section-title'));
         const detailScenarioSelect = el('select');
+        detailScenarioSelect.id = 'detail-scenario-select';
         detailScenarioSelect.setAttribute('aria-label', '接口详情中的响应场景');
         const detailScenarioHint = el('p', '', 'scenario-description');
         scenarioSummary.append(field('查看场景', detailScenarioSelect, ''), detailScenarioHint);
@@ -4290,11 +4300,49 @@ def index_html():
         actions.append(fillButton, copyButton, sendButton, status);
         detail.append(actions);
 
+        const codeExamplesSection = el('section', undefined, 'code-examples');
+        codeExamplesSection.id = 'request-code-examples';
+        const codeExamplesToolbar = el('div', undefined, 'code-example-toolbar');
+        codeExamplesToolbar.append(el('h2', '调用代码示例', 'section-title'));
+        const codeLanguage = el('select');
+        codeLanguage.id = 'request-code-language';
+        codeLanguage.setAttribute('aria-label', '代码示例语言');
+        [['curl', 'cURL'], ['python', 'Python'], ['javascript', 'JavaScript']].forEach(([value, label]) => {
+          const option = el('option', label);
+          option.value = value;
+          codeLanguage.append(option);
+        });
+        codeExamplesToolbar.append(codeLanguage);
+        const codePreview = el('pre', '正在生成调用示例…', 'code-example-preview');
+        codePreview.id = 'request-code-preview';
+        codePreview.tabIndex = 0;
+        const codeExampleActions = el('div', undefined, 'code-example-actions');
+        const copyCurlExampleButton = el('button', '复制 cURL', 'secondary');
+        copyCurlExampleButton.id = 'copy-curl-example';
+        const copyPythonExampleButton = el('button', '复制 Python', 'secondary');
+        copyPythonExampleButton.id = 'copy-python-example';
+        const copyJavascriptExampleButton = el('button', '复制 JavaScript', 'secondary');
+        copyJavascriptExampleButton.id = 'copy-javascript-example';
+        const downloadCodeExampleButton = el('button', '下载示例', 'secondary');
+        downloadCodeExampleButton.id = 'download-code-example';
+        const codeExampleStatus = el('span', '正在生成调用示例…', 'status');
+        codeExampleStatus.setAttribute('role', 'status');
+        codeExampleActions.append(
+          copyCurlExampleButton,
+          copyPythonExampleButton,
+          copyJavascriptExampleButton,
+          downloadCodeExampleButton,
+          codeExampleStatus
+        );
+        codeExamplesSection.append(codeExamplesToolbar, codePreview, codeExampleActions);
+        detail.append(codeExamplesSection);
+
         fillButton.addEventListener('click', () => {
           inputs.forEach(({ parameter, input }) => {
             input.value = displayValue(parameter.value);
           });
           if (bodyInput) bodyInput.value = requestExample.body_text || '';
+          refreshCodeExamples();
           updateRequestStatus('已填入 OpenAPI 请求示例');
           status.className = '';
         });
@@ -4326,6 +4374,103 @@ def index_html():
           const url = path + (query.size ? '?' + query.toString() : '');
           return { url, options, cookie: cookies.join('; ') };
         }
+
+        let generatedCodeExamples = null;
+        let codeExampleRevision = 0;
+        const codeExampleButtons = [
+          copyCurlExampleButton,
+          copyPythonExampleButton,
+          copyJavascriptExampleButton,
+          downloadCodeExampleButton
+        ];
+
+        function showSelectedCodeExample() {
+          codePreview.textContent = generatedCodeExamples
+            ? generatedCodeExamples[codeLanguage.value]
+            : '正在生成调用示例…';
+        }
+
+        async function refreshCodeExamples() {
+          const revision = ++codeExampleRevision;
+          generatedCodeExamples = null;
+          codeExampleButtons.forEach(button => { button.disabled = true; });
+          codePreview.textContent = '正在生成调用示例…';
+          codeExampleStatus.textContent = '正在生成调用示例…';
+          codeExampleStatus.className = 'status';
+          const request = currentRequest();
+          const headers = { ...request.options.headers };
+          if (request.cookie) {
+            const cookieHeader = Object.keys(headers).find(name => name.toLowerCase() === 'cookie');
+            headers.Cookie = [cookieHeader ? headers[cookieHeader] : '', request.cookie].filter(Boolean).join('; ');
+            if (cookieHeader && cookieHeader !== 'Cookie') delete headers[cookieHeader];
+          }
+          const payload = {
+            method: request.options.method,
+            url: window.location.origin + request.url,
+            headers
+          };
+          if (request.options.body !== undefined) payload.body = request.options.body;
+          try {
+            const response = await fetch('/_mockdock/code-examples', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+            if (revision !== codeExampleRevision) return;
+            generatedCodeExamples = result.examples;
+            showSelectedCodeExample();
+            codeExampleButtons.forEach(button => { button.disabled = false; });
+            codeExampleStatus.textContent = '示例已更新';
+          } catch (error) {
+            if (revision !== codeExampleRevision) return;
+            codePreview.textContent = '无法生成调用示例';
+            codeExampleStatus.textContent = '生成失败：' + error.message;
+            codeExampleStatus.className = 'status error';
+          }
+        }
+
+        async function copyCodeExample(language) {
+          if (!generatedCodeExamples) return;
+          try {
+            await navigator.clipboard.writeText(generatedCodeExamples[language]);
+            codeExampleStatus.textContent = language === 'curl'
+              ? 'cURL 示例已复制'
+              : language === 'python' ? 'Python 示例已复制' : 'JavaScript 示例已复制';
+            codeExampleStatus.className = 'status';
+          } catch (error) {
+            codeExampleStatus.textContent = '复制失败：' + error.message;
+            codeExampleStatus.className = 'status error';
+          }
+        }
+
+        function downloadCodeExample() {
+          if (!generatedCodeExamples) return;
+          const blob = new Blob([generatedCodeExamples[codeLanguage.value]], { type: 'text/plain;charset=utf-8' });
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const routeName = (route.operation.operationId || route.method + '-' + route.path)
+            .replace(/[\\/:*?"<>|{}]+/g, '-')
+            .replace(/-+/g, '-')
+            .replace(/^-|-$/g, '');
+          link.href = downloadUrl;
+          link.download = 'mockdock-' + (routeName || 'request') + '-' + codeLanguage.value + '.txt';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          codeExampleStatus.textContent = '示例文件已下载';
+          codeExampleStatus.className = 'status';
+        }
+
+        codeLanguage.addEventListener('change', showSelectedCodeExample);
+        copyCurlExampleButton.addEventListener('click', () => copyCodeExample('curl'));
+        copyPythonExampleButton.addEventListener('click', () => copyCodeExample('python'));
+        copyJavascriptExampleButton.addEventListener('click', () => copyCodeExample('javascript'));
+        downloadCodeExampleButton.addEventListener('click', downloadCodeExample);
+        inputs.forEach(({ input }) => input.addEventListener('input', refreshCodeExamples));
+        if (bodyInput) bodyInput.addEventListener('input', refreshCodeExamples);
+        scenarioSelect.addEventListener('change', refreshCodeExamples);
+        refreshCodeExamples();
 
         copyButton.addEventListener('click', async () => {
           const request = currentRequest();

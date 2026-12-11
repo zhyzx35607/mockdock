@@ -29,6 +29,7 @@ from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
 from mockdock.stateful_collections import StatefulCollectionStore
 from mockdock.curl_import import parse_curl
+from mockdock.code_snippets import generate_code_examples
 from mockdock.redaction import (
     REDACTED_VALUE,
     is_sensitive_name as _is_sensitive_example_name,
@@ -1961,6 +1962,25 @@ def _handler(
                     self._send_json({"error": str(error)}, 400)
                     return
                 self._send_json({"request": request})
+                return
+            if path == "/_mockdock/code-examples":
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(payload, dict):
+                    self._send_json({"error": "请求示例参数必须是 JSON 对象"}, 400)
+                    return
+                try:
+                    examples = generate_code_examples(payload)
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return
+                self._send_json({"examples": examples})
                 return
             if self._response_templates_api(path, method):
                 return

@@ -26,6 +26,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 在 Webhook 调试工作台编辑事件名、请求头和 JSON 载荷，向本地接收端发送、保存常用载荷并重发。
 - 查看 Webhook 回调事件、请求和响应，并重放失败事件。
 - 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
+- 在路由详情中根据当前路径、查询参数、请求头、请求体和响应场景生成 cURL、Python 与 JavaScript 调用代码，可复制各语言示例或下载为文本文件。
 - 未配置具名场景的接口继续使用 OpenAPI 响应示例或 Schema 生成默认响应。
 
 ## 安装与启动
@@ -356,6 +357,30 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
 ```
 
 单次请求可用 `X-Mockdock-Scenario` 或 `__scenario` 选择场景；响应会包含 `X-Mockdock-Scenario-Id` 和 `X-Mockdock-Scenario-Name`，用于确认实际命中的场景。请求指定的场景优先于路由默认场景，不会更改已保存的默认选择。若指定的场景已停用，则使用路由当前启用的默认场景。旧的响应变体入口 `X-Mockdock-Variant` 和 `__mockdock_variant` 继续可用。
+
+## 从路由详情生成调用代码
+
+在管理页选择接口后，可在“试请求”中填写路径参数、查询参数、请求头和请求体，并在“响应场景”中选择要验证的场景。下方代码示例会按当前表单内容生成 cURL、Python 和 JavaScript 请求；切换接口或场景、修改请求值后，示例会同步更新。各语言示例可分别点击“复制 cURL”“复制 Python”或“复制 JavaScript”，也可点击“下载示例”保存为文本文件。
+
+cURL 示例可直接粘贴到终端执行。Python 示例使用标准库 `urllib`，无需安装额外 Python 包；将复制的代码保存为 `request.py` 后运行：
+
+```sh
+python3 request.py
+```
+
+JavaScript 示例可保存为 `request.js`，并用 Node.js 运行：
+
+```sh
+node request.js
+```
+
+例如，启动本地示例服务后，在 `GET /users` 的“试请求”中选择 `empty` 场景，生成的请求会带上本地服务地址和 `__scenario=empty`。cURL 可直接发送：
+
+```sh
+curl -i 'http://127.0.0.1:8000/users?__scenario=empty'
+```
+
+响应状态码和正文对应所选场景。若将 Mock 服务部署在其他主机或端口，请在生成调用代码前通过对应服务地址打开管理页。
 
 ## 在 Mock 响应中引用请求参数
 
