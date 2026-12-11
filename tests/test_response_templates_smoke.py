@@ -29,12 +29,17 @@ paths:
 """
 
 
-def request_json(url, payload=None, method="POST"):
+def request(url, payload=None, method="POST"):
     data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {"Content-Type": "application/json"} if data is not None else {}
     request = Request(url, data=data, method=method, headers=headers)
     with urlopen(request, timeout=2) as response:
-        return response.status, json.loads(response.read())
+        return response.status, response.headers.get_content_type(), response.read()
+
+
+def request_json(url, payload=None, method="POST"):
+    status, _, body = request(url, payload, method)
+    return status, json.loads(body)
 
 
 class ResponseTemplatesSmokeTest(unittest.TestCase):
@@ -95,6 +100,37 @@ class ResponseTemplatesSmokeTest(unittest.TestCase):
             preview["body"],
             {"user": "Grace", "locale": "ja-JP", "first_name": "グレース"},
         )
+
+        text_template = "{{path.name}} / {{query.locale}} / {{json.profile.first_name}}"
+        status, _ = request_json(
+            self.base_url + "/_mockdock/response-templates",
+            {
+                "route_id": "POST /users/{name}",
+                "template": text_template,
+                "body_type": "text",
+            },
+            method="PUT",
+        )
+        self.assertEqual(status, 200)
+
+        status, content_type, body = request(
+            self.base_url + "/users/Grace?locale=ja-JP", payload
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "text/plain")
+        self.assertEqual(body.decode("utf-8"), "Grace / ja-JP / 艾达")
+
+        status, text_preview = request_json(
+            self.base_url + "/_mockdock/try",
+            {
+                "method": "POST",
+                "path": "/users/Ada?locale=zh-CN",
+                "body": {"profile": {"first_name": "艾达"}},
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(text_preview["body_type"], "text")
+        self.assertEqual(text_preview["body"], "Ada / zh-CN / 艾达")
 
 
 if __name__ == "__main__":
