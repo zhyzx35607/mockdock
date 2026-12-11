@@ -155,6 +155,8 @@ def index_html():
     .request-log-route span { min-width: 0; overflow-wrap: anywhere; font: 12px/1.6 "IBM Plex Mono", monospace; }
     .request-log-toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; }
     .request-log-toolbar h1 { margin-right: auto; }
+    .request-log-filter { display: flex; align-items: center; gap: 6px; color: #52616d; font-size: 12px; }
+    .request-log-filter select { min-width: 130px; }
     .request-log-status { color: #71808c; font-size: 12px; }
     .request-log-list { display: grid; gap: 9px; }
     .request-record { border: 1px solid #e1e7eb; border-radius: 7px; overflow: hidden; }
@@ -163,11 +165,18 @@ def index_html():
     .request-record .method { flex-basis: 54px; }
     .request-record-path { min-width: 0; overflow-wrap: anywhere; font: 12px/1.6 "IBM Plex Mono", monospace; }
     .request-record-time { margin-left: auto; color: #778692; font-size: 11px; white-space: nowrap; }
+    .request-record-response-status { padding: 2px 7px; border-radius: 10px; color: #236548; background: #e7f5ec; font: 700 11px/1.5 "IBM Plex Mono", monospace; white-space: nowrap; }
+    .request-record-response-status.error { color: #9d3434; background: #fbeaea; }
     .request-record-content { padding: 3px 14px 14px; }
     .request-log-detail { padding-top: 11px; }
     .request-log-detail h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
     .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
     .request-log-copy { margin-top: 12px; }
+    .request-log-replay { margin: 12px 8px 0 0; }
+    .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
+    .route-request-history h2 { margin: 0 0 10px; }
+    .route-request-history .request-record { margin-top: 8px; }
+    .request-target-url { width: 100%; }
     .sequence-view { max-width: 1440px; margin: 0 auto; padding: 22px; }
     .sequence-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
     .sequence-top { display: grid; grid-template-columns: minmax(180px, 1fr) auto; align-items: end; gap: 16px; }
@@ -366,6 +375,11 @@ def index_html():
     <article>
       <div class="request-log-toolbar">
         <h1>实际请求日志</h1>
+        <label class="request-log-filter" for="request-log-status-filter">响应状态
+          <select id="request-log-status-filter" aria-label="按响应状态筛选">
+            <option value="all">全部状态</option>
+          </select>
+        </label>
         <span id="request-log-status" class="request-log-status" role="status">自动更新中</span>
         <button id="clear-request-log" class="secondary" type="button">清空记录</button>
       </div>
@@ -699,6 +713,7 @@ def index_html():
       const requestLogRoutes = document.querySelector('#request-log-routes');
       const requestLogList = document.querySelector('#request-log-list');
       const requestLogStatus = document.querySelector('#request-log-status');
+      const requestLogStatusFilter = document.querySelector('#request-log-status-filter');
       const webhookCaptureTab = document.querySelector('#webhook-capture-tab');
       const webhookCapturePage = document.querySelector('#webhook-capture-page');
       const webhookCaptureStatus = document.querySelector('#webhook-capture-status');
@@ -708,6 +723,9 @@ def index_html():
       const webhookCaptureDetail = document.querySelector('#webhook-capture-detail');
       let requestLogRows = [];
       let selectedRequestRoute = '';
+      let selectedRequestStatus = 'all';
+      let activeRequestReplay = null;
+      let activeRouteHistoryRefresh = null;
       let webhookCaptureEndpoints = [];
       let selectedWebhookCaptureId = '';
       let selectedWebhookCaptureRequestId = '';
@@ -758,7 +776,51 @@ def index_html():
         return request.method + ' ' + (request.route || request.path);
       }
 
+      function replayRequestInTryIt(request) {
+        const method = String(request.method || '').toUpperCase();
+        const requestRoute = request.route || request.path;
+        const routeIndex = routes.findIndex(route =>
+          route.method.toUpperCase() === method && (route.path === requestRoute || route.path === request.path)
+        );
+        if (routeIndex < 0) {
+          requestLogStatus.textContent = '找不到对应的接口定义';
+          return;
+        }
+        showPage('routes');
+        showRoute(routeIndex);
+        if (activeRequestReplay) activeRequestReplay(request);
+      }
+
+      function requestResponseStatus(request) {
+        const status = Number(request.status);
+        return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
+      }
+
+      function updateRequestLogStatusOptions() {
+        const selectedValue = selectedRequestStatus;
+        const statusCodes = [...new Set(requestLogRows.map(requestResponseStatus).filter(status => status !== null))]
+          .sort((left, right) => left - right);
+        requestLogStatusFilter.replaceChildren();
+        const options = [
+          ['all', '全部状态'],
+          ['2xx', '2xx 成功'],
+          ['3xx', '3xx 重定向'],
+          ['4xx', '4xx 客户端错误'],
+          ['5xx', '5xx 服务端错误'],
+          ['unknown', '状态未知'],
+          ...statusCodes.map(status => ['status:' + status, 'HTTP ' + status])
+        ];
+        options.forEach(([value, label]) => {
+          const option = el('option', label);
+          option.value = value;
+          requestLogStatusFilter.append(option);
+        });
+        requestLogStatusFilter.value = options.some(([value]) => value === selectedValue) ? selectedValue : 'all';
+        selectedRequestStatus = requestLogStatusFilter.value;
+      }
+
       function renderRequestLog() {
+        updateRequestLogStatusOptions();
         const expandedRequestIds = new Set(
           [...requestLogList.querySelectorAll('.request-record[open]')].map(record => record.dataset.requestId)
         );
@@ -784,9 +846,16 @@ def index_html():
           requestLogRoutes.append(button);
         });
 
-        const visibleRows = selectedRequestRoute
+        const routeRows = selectedRequestRoute
           ? requestLogRows.filter(request => requestRouteKey(request) === selectedRequestRoute)
           : requestLogRows;
+        const visibleRows = routeRows.filter(request => {
+          if (selectedRequestStatus === 'all') return true;
+          const status = requestResponseStatus(request);
+          if (selectedRequestStatus === 'unknown') return status === null;
+          if (selectedRequestStatus.startsWith('status:')) return status === Number(selectedRequestStatus.slice(7));
+          return status !== null && String(status).startsWith(selectedRequestStatus[0]);
+        });
         requestLogList.replaceChildren();
         if (!visibleRows.length) {
           requestLogList.append(el('div', '还没有收到请求。向 Mock 接口发送请求后，记录会自动显示在这里。', 'empty'));
@@ -802,6 +871,8 @@ def index_html():
           summary.append(
             el('span', request.method, 'method'),
             el('span', request.path, 'request-record-path'),
+            el('span', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request),
+              'request-record-response-status' + (requestResponseStatus(request) !== null && requestResponseStatus(request) >= 400 ? ' error' : '')),
             el('time', new Date(request.timestamp).toLocaleString(), 'request-record-time')
           );
           record.append(summary);
@@ -815,6 +886,7 @@ def index_html():
           addDetail('查询参数', request.query);
           addDetail('请求头', request.headers);
           addDetail('请求体', request.body);
+          if (requestResponseStatus(request) !== null) addDetail('响应状态', 'HTTP ' + requestResponseStatus(request));
           const response = request.response || {};
           const responseVariantId = request.response_variant_id || response.id;
           if (response.name || responseVariantId) {
@@ -846,7 +918,10 @@ def index_html():
               copyButton.textContent = '复制失败';
             }
           });
-          content.append(copyButton);
+          const replayButton = el('button', '填入试请求', 'secondary request-log-replay');
+          replayButton.type = 'button';
+          replayButton.addEventListener('click', () => replayRequestInTryIt(request));
+          content.append(copyButton, replayButton);
           record.append(content);
           requestLogList.append(record);
         });
@@ -860,6 +935,7 @@ def index_html():
           requestLogRows = result.requests || [];
           requestLogStatus.textContent = '最近 ' + requestLogRows.length + ' 条记录 · 自动更新中';
           renderRequestLog();
+          if (activeRouteHistoryRefresh) activeRouteHistoryRefresh();
         } catch (error) {
           requestLogStatus.textContent = '读取失败：' + error.message;
         }
@@ -1122,6 +1198,11 @@ def index_html():
         }
       });
 
+      requestLogStatusFilter.addEventListener('change', () => {
+        selectedRequestStatus = requestLogStatusFilter.value;
+        renderRequestLog();
+      });
+
       document.querySelector('#clear-request-log').addEventListener('click', async event => {
         const button = event.currentTarget;
         button.disabled = true;
@@ -1133,6 +1214,7 @@ def index_html():
           selectedRequestRoute = '';
           requestLogStatus.textContent = '记录已清空';
           renderRequestLog();
+          if (activeRouteHistoryRefresh) activeRouteHistoryRefresh();
         } catch (error) {
           requestLogStatus.textContent = '清空失败：' + error.message;
         } finally {
@@ -1184,7 +1266,7 @@ def index_html():
         await loadWebhookCaptures();
       });
       setInterval(() => {
-        if (!requestLogPage.hidden) loadRequestLog();
+        if (!requestLogPage.hidden || !routesPage.hidden) loadRequestLog();
       }, 1500);
       setInterval(() => {
         if (!webhookCapturePage.hidden) loadWebhookCaptures();
@@ -4072,6 +4154,8 @@ def index_html():
       function showRoute(index) {
         active = index;
         const route = routes[index];
+        activeRequestReplay = null;
+        activeRouteHistoryRefresh = null;
         renderRoutes();
         detail.replaceChildren();
         const title = el('h1', route.operation.summary || route.path);
@@ -4099,6 +4183,13 @@ def index_html():
         detail.append(el('h2', '试请求', 'section-title'));
 
         const requestExample = route.request_examples || { parameters: [] };
+        const targetUrlInput = el('input');
+        targetUrlInput.type = 'url';
+        targetUrlInput.id = 'request-target-url';
+        targetUrlInput.className = 'request-target-url';
+        targetUrlInput.value = window.location.origin + route.path;
+        detail.append(field('目标地址', targetUrlInput, '发送前可修改目标环境'));
+
         const parameters = requestExample.parameters || [];
         const requestParameters = parameters.filter(parameter => ['path', 'query', 'header', 'cookie'].includes(parameter.in));
         const requestFields = el('div', undefined, 'request-fields');
@@ -4118,16 +4209,109 @@ def index_html():
         });
         detail.append(requestFields);
 
-        let bodyInput = null;
+        const extraQueryInput = el('textarea');
+        extraQueryInput.id = 'request-extra-query';
+        extraQueryInput.value = '{}';
+        detail.append(field('额外查询参数 JSON', extraQueryInput, '填写 JSON 对象，数组值会作为重复参数发送'));
+
+        const extraHeadersInput = el('textarea');
+        extraHeadersInput.id = 'request-extra-headers';
+        extraHeadersInput.value = '{}';
+        detail.append(field('额外请求头 JSON', extraHeadersInput, '填写 JSON 对象'));
+
         const bodyMediaType = requestExample.body_media_type || 'application/json';
-        if (Object.prototype.hasOwnProperty.call(requestExample, 'body')) {
-          bodyInput = el('textarea');
-          bodyInput.value = requestExample.body_text || '';
-          const requestBody = route.operation.requestBody || {};
-          detail.append(field('请求体 ' + bodyMediaType, bodyInput, requestBody.required ? '（必填）' : ''));
-        }
+        const bodyInput = el('textarea');
+        bodyInput.id = 'request-body-input';
+        bodyInput.value = requestExample.body_text || '';
+        const requestBody = route.operation.requestBody || {};
+        detail.append(field('请求体 ' + bodyMediaType, bodyInput, requestBody.required ? '（必填）' : ''));
 
         const routeId = routeIdentity(route);
+        const routeHistoryPanel = el('section', undefined, 'route-request-history');
+        routeHistoryPanel.id = 'route-request-history';
+        routeHistoryPanel.append(el('h2', '实际收到的请求', 'section-title'));
+        const routeHistoryStatusFilter = el('select');
+        routeHistoryStatusFilter.id = 'route-request-history-status-filter';
+        routeHistoryStatusFilter.setAttribute('aria-label', '按响应状态筛选请求记录');
+        const routeHistoryToolbar = el('div', undefined, 'actions');
+        routeHistoryToolbar.append(field('响应状态', routeHistoryStatusFilter, ''));
+        const routeHistoryList = el('div', undefined, 'request-log-list');
+        routeHistoryList.id = 'route-request-history-list';
+        routeHistoryPanel.append(routeHistoryToolbar, routeHistoryList);
+
+        let selectedRouteHistoryStatus = 'all';
+        const renderRouteHistory = () => {
+          const routeRows = requestLogRows.filter(request =>
+            String(request.method || '').toUpperCase() === route.method.toUpperCase() &&
+            (request.route === route.path || (!request.route && request.path === route.path))
+          );
+          const statusCodes = [...new Set(routeRows.map(requestResponseStatus).filter(value => value !== null))]
+            .sort((left, right) => left - right);
+          const statusOptions = [['all', '全部状态'], ...statusCodes.map(value => ['status:' + value, 'HTTP ' + value])];
+          routeHistoryStatusFilter.replaceChildren();
+          statusOptions.forEach(([value, label]) => {
+            const option = el('option', label);
+            option.value = value;
+            routeHistoryStatusFilter.append(option);
+          });
+          if (!statusOptions.some(([value]) => value === selectedRouteHistoryStatus)) selectedRouteHistoryStatus = 'all';
+          routeHistoryStatusFilter.value = selectedRouteHistoryStatus;
+
+          const expandedIds = new Set(
+            [...routeHistoryList.querySelectorAll('.route-request-record[open]')].map(record => record.dataset.requestId)
+          );
+          const visibleRows = routeRows.filter(request => {
+            if (selectedRouteHistoryStatus === 'all') return true;
+            return requestResponseStatus(request) === Number(selectedRouteHistoryStatus.slice(7));
+          });
+          routeHistoryList.replaceChildren();
+          if (!visibleRows.length) {
+            routeHistoryList.append(el('div', '还没有收到此接口的请求。', 'empty'));
+            return;
+          }
+          visibleRows.forEach(request => {
+            const record = document.createElement('details');
+            record.className = 'request-record route-request-record';
+            record.dataset.requestId = String(request.id);
+            record.open = expandedIds.has(String(request.id));
+            const statusCode = requestResponseStatus(request);
+            const summary = document.createElement('summary');
+            summary.append(
+              el('span', request.method, 'method'),
+              el('span', request.path, 'request-record-path'),
+              el('span', statusCode === null ? '状态未知' : 'HTTP ' + statusCode,
+                'request-record-response-status' + (statusCode !== null && statusCode >= 400 ? ' error' : '')),
+              el('time', new Date(request.timestamp).toLocaleString(), 'request-record-time')
+            );
+            record.append(summary);
+            const content = el('div', undefined, 'request-record-content');
+            const addDetail = (title, value) => {
+              const section = el('section', undefined, 'request-log-detail');
+              section.append(el('h3', title), el('pre', formatRequestLogValue(value)));
+              content.append(section);
+            };
+            addDetail('查询参数', request.query);
+            addDetail('请求头', request.headers);
+            addDetail('请求体', request.body);
+            if (statusCode !== null) addDetail('响应状态', 'HTTP ' + statusCode);
+            const replayButton = el('button', '填入试请求', 'secondary request-log-replay');
+            replayButton.type = 'button';
+            replayButton.addEventListener('click', () => {
+              if (activeRequestReplay) activeRequestReplay(request);
+            });
+            content.append(replayButton);
+            record.append(content);
+            routeHistoryList.append(record);
+          });
+        };
+        routeHistoryStatusFilter.addEventListener('change', () => {
+          selectedRouteHistoryStatus = routeHistoryStatusFilter.value;
+          renderRouteHistory();
+        });
+        activeRouteHistoryRefresh = renderRouteHistory;
+        renderRouteHistory();
+        detail.append(routeHistoryPanel);
+
         const hasConfiguredRules = () => {
           const ruleState = requestRules.get(routeId);
           return Boolean(ruleState && Array.isArray(ruleState.rules) && ruleState.rules.length);

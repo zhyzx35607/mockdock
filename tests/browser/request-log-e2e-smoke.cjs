@@ -63,6 +63,13 @@ function curl(args) {
   });
 }
 
+function curlStatus(args) {
+  return execFileSync('curl', ['--silent', '--show-error', '--output', '/dev/null', '--write-out', '%{http_code}', ...args], {
+    cwd: root,
+    encoding: 'utf8'
+  });
+}
+
 (async () => {
   const { child, ready } = startMockServer();
   let browser;
@@ -73,7 +80,8 @@ function curl(args) {
     const getResponse = JSON.parse(curl([
       '--get', `${baseUrl}/api/books`,
       '--data-urlencode', 'q=自动化冒烟', '--data-urlencode', 'page=7',
-      '--header', 'X-Smoke-Case: get-synthetic'
+      '--header', 'X-Smoke-Case: get-synthetic',
+      '--header', 'Authorization: Bearer synthetic-secret'
     ]));
     assert.equal(getResponse[0].title, '百年孤独');
     const expectedBody = { title: '端到端冒烟', author: '自动化测试' };
@@ -82,6 +90,12 @@ function curl(args) {
       '--header', 'X-Smoke-Case: post-synthetic', '--data-raw', JSON.stringify(expectedBody)
     ]));
     assert.equal(postResponse.id, 'book-003');
+    const detailResponse = JSON.parse(curl([
+      '--get', `${baseUrl}/api/books/book-001`,
+      '--data-urlencode', 'includeReviews=true'
+    ]));
+    assert.equal(detailResponse.id, 'book-001');
+    assert.equal(curlStatus(['--request', 'PUT', `${baseUrl}/api/books`]), '405');
 
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
     const context = await browser.newContext();
@@ -89,33 +103,88 @@ function curl(args) {
     const page = await context.newPage();
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
     await page.locator('#request-log-tab').click();
-    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 2);
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 4);
+    await page.waitForTimeout(1700);
+    assert.equal(await page.locator('#request-log-list .request-record').count(), 4,
+      'management-page polling does not create mock request records');
 
     const records = page.locator('#request-log-list .request-record');
-    await records.nth(0).locator('summary').click();
-    await records.nth(1).locator('summary').click();
+    await records.evaluateAll(nodes => nodes.forEach(record => { record.open = true; }));
     const rows = await records.evaluateAll(nodes => nodes.map(record => ({
       method: record.querySelector('.method').textContent,
       path: record.querySelector('.request-record-path').textContent,
+      time: record.querySelector('.request-record-time')?.textContent,
+      status: record.querySelector('.request-record-response-status')?.textContent,
       details: Object.fromEntries([...record.querySelectorAll('.request-log-detail')].map(section => [
         section.querySelector('h3').textContent,
         section.querySelector('pre').textContent
       ]))
     })));
     const header = (headers, name) => Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
-    const get = rows.find(row => row.method === 'GET');
+    const get = rows.find(row => row.method === 'GET' && row.path === '/api/books');
     const post = rows.find(row => row.method === 'POST');
     assert(get && post, 'both request methods are shown');
+    assert(get.time, 'request timestamp is shown');
     assert.equal(get.path, '/api/books');
     assert.deepEqual(JSON.parse(get.details['查询参数']), { q: ['自动化冒烟'], page: ['7'] });
     assert.equal(header(JSON.parse(get.details['请求头']), 'X-Smoke-Case'), 'get-synthetic');
+    assert.equal(header(JSON.parse(get.details['请求头']), 'Authorization'), '[已脱敏]');
+    assert(!JSON.stringify(get.details).includes('synthetic-secret'), 'authentication values are hidden');
     assert.equal(get.details['请求体'], '（空）');
+    assert.match(get.status, /200/);
     assert.equal(post.path, '/api/books');
     assert.deepEqual(JSON.parse(post.details['查询参数']), {});
     assert.equal(header(JSON.parse(post.details['请求头']), 'X-Smoke-Case'), 'post-synthetic');
     assert.deepEqual(JSON.parse(post.details['请求体']), expectedBody);
+    assert.match(post.status, /201/);
 
-    const getRecord = records.filter({ has: page.locator('.method', { hasText: 'GET' }) });
+    const statusFilter = page.locator('#request-log-status-filter');
+    await statusFilter.selectOption('status:405');
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 1);
+    assert.equal(await page.locator('#request-log-list .request-record .method').textContent(), 'PUT');
+    await statusFilter.selectOption('status:201');
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 1);
+    assert.equal(await page.locator('#request-log-list .request-record .method').textContent(), 'POST');
+    await statusFilter.selectOption('status:200');
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 2);
+
+    const detailRoute = page.locator('#request-log-routes .request-log-route').filter({ hasText: '/api/books/{bookId}' });
+    await detailRoute.click();
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 1);
+    assert((await page.locator('#request-log-list .request-record .request-record-path').textContent()).includes('/api/books/book-001'));
+    await page.locator('#request-log-routes .request-log-route').first().click();
+    await statusFilter.selectOption('all');
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 4);
+
+    await page.locator('#routes-tab').click();
+    const booksRoute = page.locator('#routes .route')
+      .filter({ has: page.locator('.method', { hasText: /^GET$/ }) })
+      .filter({ has: page.locator('.route-path', { hasText: /^\/api\/books$/ }) });
+    await booksRoute.click();
+    const routeHistory = page.locator('#route-request-history-list .route-request-record');
+    await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 3);
+    const historyGet = routeHistory
+      .filter({ has: page.locator('.method', { hasText: /^GET$/ }) })
+      .filter({ has: page.locator('.request-record-path', { hasText: /^\/api\/books$/ }) });
+    await historyGet.locator('summary').click();
+    const historyDetails = Object.fromEntries(await historyGet.locator('.request-log-detail').evaluateAll(sections =>
+      sections.map(section => [section.querySelector('h3').textContent, section.querySelector('pre').textContent])
+    ));
+    assert.deepEqual(JSON.parse(historyDetails['查询参数']), { q: ['自动化冒烟'], page: ['7'] });
+    assert.equal(historyDetails['响应状态'], 'HTTP 200');
+    const routeStatusFilter = page.locator('#route-request-history-status-filter');
+    await routeStatusFilter.selectOption('status:405');
+    await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 1);
+    assert.equal(await routeHistory.locator('.method').textContent(), 'PUT');
+    await routeStatusFilter.selectOption('status:201');
+    await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 1);
+    assert.equal(await routeHistory.locator('.method').textContent(), 'POST');
+    await routeStatusFilter.selectOption('all');
+    await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 3);
+
+    const getRecord = records
+      .filter({ has: page.locator('.method', { hasText: /^GET$/ }) })
+      .filter({ has: page.locator('.request-record-path', { hasText: /^\/api\/books$/ }) });
     const copyButton = getRecord.locator('.request-log-copy');
     await page.evaluate(() => navigator.clipboard.writeText(''));
     await copyButton.click();
@@ -125,12 +194,39 @@ function curl(args) {
     assert.equal(copied.path, '/api/books');
     assert.deepEqual(copied.query, { q: ['自动化冒烟'], page: ['7'] });
     assert.equal(header(copied.headers, 'X-Smoke-Case'), 'get-synthetic');
+    assert.equal(header(copied.headers, 'Authorization'), '[已脱敏]');
     assert.equal(copied.body, null);
 
+    const postRecord = records.filter({ has: page.locator('.method', { hasText: 'POST' }) });
+    await postRecord.locator('.request-log-replay').click();
+    const targetUrl = page.locator('#request-target-url');
+    await targetUrl.waitFor();
+    assert((await targetUrl.inputValue()).startsWith(baseUrl + '/api/books'));
+    await page.locator('#request-extra-query').fill(JSON.stringify({ replayCase: 'edited' }));
+    await page.locator('#request-extra-headers').fill(JSON.stringify({ 'X-Smoke-Case': 'replay-edited' }));
+    const replayBody = { title: '修改后图书', author: '浏览器重放冒烟' };
+    await page.locator('#request-body-input').fill(JSON.stringify(replayBody));
+    await page.locator('#request-send-button').click();
+    await page.waitForFunction(() => document.querySelector('#response-status')?.textContent.includes('201'));
+
+    await page.locator('#request-log-tab').click();
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 5);
+    const replayRecord = page.locator('#request-log-list .request-record').filter({
+      has: page.locator('.request-record-path', { hasText: '/api/books' })
+    }).filter({ has: page.locator('.method', { hasText: 'POST' }) }).first();
+    await replayRecord.locator('summary').click();
+    const replayDetails = Object.fromEntries(await replayRecord.locator('.request-log-detail').evaluateAll(sections =>
+      sections.map(section => [section.querySelector('h3').textContent, section.querySelector('pre').textContent])
+    ));
+    assert.deepEqual(JSON.parse(replayDetails['查询参数']), { replayCase: ['edited'] });
+    assert.equal(header(JSON.parse(replayDetails['请求头']), 'X-Smoke-Case'), 'replay-edited');
+    assert.deepEqual(JSON.parse(replayDetails['请求体']), replayBody);
+
+    await page.locator('#request-log-status-filter').selectOption('all');
     await page.locator('#clear-request-log').click();
     await page.locator('#request-log-list').getByText('还没有收到请求').waitFor();
     assert.deepEqual(await page.evaluate(async () => (await fetch('/_mockdock/request-log')).json()), { requests: [] });
-    console.log('Request-log E2E smoke passed: curl GET/POST, UI details, clipboard copy, clear.');
+    console.log('Request-log E2E smoke passed: curl requests, UI filters/redaction, replay, clipboard copy, and clear.');
   } finally {
     if (browser) await browser.close();
     await stopMockServer(child);

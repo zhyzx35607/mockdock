@@ -1474,6 +1474,36 @@ def _handler(
             except (json.JSONDecodeError, UnicodeDecodeError):
                 return raw.decode("utf-8", errors="replace")
 
+        def _record_request(
+            self,
+            method: str,
+            path: str,
+            route: dict[str, Any],
+            query: dict[str, list[str]],
+            body: Any,
+            status: int | None = None,
+        ) -> int:
+            nonlocal request_log_next_id
+            with request_log_lock:
+                logged_request_id = request_log_next_id
+                entry = {
+                    "id": logged_request_id,
+                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                    "method": method,
+                    "path": path,
+                    "route": route["path"],
+                    "query": _redact_curl_example(query),
+                    "headers": _redact_curl_example(dict(self.headers.items())),
+                    "body": _redact_request_log_body(body),
+                }
+                if status is not None:
+                    entry["status"] = status
+                request_log.append(entry)
+                request_log_next_id += 1
+                if len(request_log) > REQUEST_LOG_LIMIT:
+                    del request_log[:-REQUEST_LOG_LIMIT]
+            return logged_request_id
+
         def _webhook_api(self, path: str, method: str) -> bool:
             if path == "/_mockdock/webhook/playground/config":
                 if method == "GET":
@@ -1936,7 +1966,7 @@ def _handler(
             if path == "/_mockdock/request-log":
                 if method == "GET":
                     with request_log_lock:
-                        requests = list(reversed(request_log))
+                        requests = [dict(entry) for entry in reversed(request_log)]
                     self._send_json({"requests": requests})
                 elif method == "DELETE":
                     with request_log_lock:
@@ -2418,23 +2448,9 @@ def _handler(
             route = self._matching_route(method, path, query)
             if route:
                 request_body = self._request_body()
-                with request_log_lock:
-                    logged_request_id = request_log_next_id
-                    request_log.append(
-                        {
-                            "id": logged_request_id,
-                            "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-                            "method": method,
-                            "path": path,
-                            "route": route["path"],
-                            "query": _redact_curl_example(query),
-                            "headers": _redact_curl_example(dict(self.headers.items())),
-                            "body": _redact_request_log_body(request_body),
-                        }
-                    )
-                    request_log_next_id += 1
-                    if len(request_log) > REQUEST_LOG_LIMIT:
-                        del request_log[:-REQUEST_LOG_LIMIT]
+                logged_request_id = self._record_request(
+                    method, path, route, query, request_body
+                )
                 selected = self.headers.get("X-Mockdock-Scenario") or next(
                     iter(query.get("__scenario", [])), None
                 )
@@ -2461,6 +2477,17 @@ def _handler(
                             ordered_playback_state = playback_store.get(route_id(route))
                             response = variant_store.response(route_id(route), ordered_variant)
                             if response["id"] != ordered_variant:
+                                with request_log_lock:
+                                    logged_request = next(
+                                        (
+                                            entry
+                                            for entry in request_log
+                                            if entry["id"] == logged_request_id
+                                        ),
+                                        None,
+                                    )
+                                    if logged_request is not None:
+                                        logged_request["status"] = 500
                                 self._send_json(
                                     {
                                         "error": (
@@ -2502,6 +2529,7 @@ def _handler(
                         None,
                     )
                     if logged_request is not None:
+                        logged_request["status"] = response["status"]
                         logged_request["response"] = {
                             "id": response_id,
                             "name": response_name,
@@ -2570,9 +2598,22 @@ def _handler(
                         for item in matching_path
                     )
                     if query_mismatch:
+                        matching_route = next(
+                            item
+                            for item in matching_path
+                            if item["method"] == method and item.get("har_imported")
+                        )
+                        request_body = self._request_body()
+                        self._record_request(
+                            method, path, matching_route, query, request_body, 404
+                        )
                         self._send_json({"error": "未找到匹配查询参数的模拟路由", "path": path}, 404)
                         return
                     allowed = sorted({item["method"] for item in matching_path})
+                    request_body = self._request_body()
+                    self._record_request(
+                        method, path, matching_path[0], query, request_body, 405
+                    )
                     self._send_json({"error": "请求方法不受支持", "allowed": allowed}, 405)
                 else:
                     self._send_json({"error": "未找到模拟路由", "path": path}, 404)
