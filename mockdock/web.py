@@ -518,7 +518,7 @@ def index_html():
   <main id="import-page" class="import-page" hidden>
     <section class="import-card" aria-labelledby="import-title">
       <h1 id="import-title">从 HAR 生成本地接口</h1>
-      <p class="import-intro">拖入浏览器导出的 HAR 文件，预览其中的 HTTP JSON 响应，再选择要保存并立即回放的接口。Cookie、Authorization 和 Set-Cookie 不会导入。</p>
+      <p class="import-intro">拖入浏览器导出的 HAR 文件，预览带响应正文的 HTTP 请求，再选择要保存并立即回放的接口。Cookie、Authorization 和 Set-Cookie 不会导入。</p>
       <div class="dropzone" id="har-dropzone">
         <strong>将 HAR 文件拖到这里</strong>
         <span>也可以从电脑选择 .har 或 .json 文件</span>
@@ -534,8 +534,8 @@ def index_html():
       </div>
       <div class="har-table-wrap">
         <table class="har-table">
-          <thead><tr><th>导入</th><th>方法</th><th>路径</th><th>匹配查询参数</th><th>状态</th><th>响应预览</th><th>结果</th></tr></thead>
-          <tbody id="har-entries"><tr><td class="empty" colspan="7">读取 HAR 后显示接口记录。</td></tr></tbody>
+          <thead><tr><th>导入</th><th>方法</th><th>路径</th><th>匹配查询参数</th><th>状态</th><th>Content-Type</th><th>响应预览</th><th>结果</th></tr></thead>
+          <tbody id="har-entries"><tr><td class="empty" colspan="8">读取 HAR 后显示接口记录。</td></tr></tbody>
         </table>
       </div>
       <div id="har-result" aria-live="polite"></div>
@@ -1360,7 +1360,7 @@ def index_html():
         if (!entries.length) {
           harEntries.append(el('tr', undefined));
           harEntries.firstChild.append(el('td', 'HAR 中没有可识别的 HTTP 请求。', 'empty'));
-          harEntries.firstChild.firstChild.colSpan = 7;
+          harEntries.firstChild.firstChild.colSpan = 8;
           harSelectAll.checked = false;
           updateImportControls();
           return;
@@ -1386,10 +1386,14 @@ def index_html():
           row.append(el('td', entry.path || '—', 'har-path'));
           row.append(el('td', queryText(entry.query), 'har-query'));
           row.append(el('td', entry.status == null ? '—' : String(entry.status)));
+          row.append(el('td', entry.content_type || '未记录', 'har-query'));
           row.append(el('td', undefined));
-          const preview = el('pre', entry.response_preview || '无响应体', 'har-preview');
+          const previewText = entry.has_response_body
+            ? (entry.response_preview || (entry.response_body === '' ? '(空响应体)' : '响应体无法预览'))
+            : 'HAR 未包含响应正文';
+          const preview = el('pre', previewText, 'har-preview');
           row.lastChild.append(preview);
-          row.append(el('td', entry.selectable ? '可导入 JSON' : (entry.reason || '不可导入'), entry.selectable ? 'har-ok' : 'har-reason'));
+          row.append(el('td', entry.selectable ? '可导入' : (entry.reason || '不可导入'), entry.selectable ? 'har-ok' : 'har-reason'));
           harEntries.append(row);
         });
         harSelectAll.checked = entries.some(entry => entry.selectable) && entries.filter(entry => entry.selectable).every(entry => {
@@ -1413,7 +1417,7 @@ def index_html():
         harEntries.replaceChildren();
         harEntries.append(el('tr', undefined));
         harEntries.firstChild.append(el('td', file ? '点击“读取并预览”分析 HAR 记录。' : '读取 HAR 后显示接口记录。', 'empty'));
-        harEntries.firstChild.firstChild.colSpan = 7;
+        harEntries.firstChild.firstChild.colSpan = 8;
         harStatus.textContent = file ? '正在读取 HAR 文件…' : '选择 HAR 文件后即可预览。';
         harStatus.className = '';
         if (file) {
@@ -1469,7 +1473,7 @@ def index_html():
           renderHarRows(harPreviewRows);
           const eligible = harPreviewRows.filter(entry => entry.selectable).length;
           const missing = harPreviewRows.filter(entry => !entry.has_response_body).length;
-          harStatus.textContent = '已读取 ' + harPreviewRows.length + ' 条记录，可导入 ' + eligible + ' 条 JSON 接口，其中 ' + missing + ' 条缺少响应体。';
+          harStatus.textContent = '已读取 ' + harPreviewRows.length + ' 条记录，可导入 ' + eligible + ' 条接口，其中 ' + missing + ' 条缺少响应正文。';
         } catch (error) {
           harDocument = null;
           harPreviewRows = [];
@@ -2157,14 +2161,27 @@ def index_html():
         });
       }
 
+      function routeIdentity(route) {
+        return route.id || route.method.toUpperCase() + ' ' + route.path;
+      }
+
       function importedRoute(route) {
+        const matchQuery = route.match_query || {};
+        const summary = 'HAR 导入接口 · HTTP ' + route.status;
         return {
+          id: route.id,
           method: route.method.toLowerCase(),
           path: route.path,
-          summary: 'HAR 导入接口 · ' + route.status,
-          status: route.status,
-          responsePreview: route.response_preview,
-          matchQuery: route.match_query || {},
+          match_query: matchQuery,
+          summary,
+          operation: { summary, requestBody: {} },
+          request_examples: {
+            parameters: Object.entries(matchQuery).flatMap(([name, values]) => {
+              const value = Array.isArray(values) ? values : [values];
+              return [{ name, in: 'query', value: value.length > 1 ? value : value[0] }];
+            })
+          },
+          document: {},
           matching: route.query_matching || '精确匹配查询参数',
           isHar: true
         };
@@ -2172,6 +2189,7 @@ def index_html():
 
       function curlRoute(route, document) {
         return {
+          id: route.id,
           method: route.method.toLowerCase(),
           path: route.path,
           summary: route.summary || route.operation?.summary || 'curl 导入接口',
@@ -2185,6 +2203,7 @@ def index_html():
       function openApiImportedRoute(route) {
         const summary = route.summary || route.path;
         return {
+          id: route.id,
           method: route.method.toLowerCase(),
           path: route.path,
           summary,
@@ -2365,7 +2384,7 @@ def index_html():
       }
 
       function renderResponseTemplatePanel(route, requestExample, requestBodyMediaType, currentRequest, scenarioSelect) {
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const saved = responseTemplates.get(routeId) || { configured: false, template: null, body_type: 'json' };
         const panel = el('section', undefined, 'template-panel');
         const heading = el('h2', '动态响应模板', 'section-title');
@@ -2580,7 +2599,7 @@ def index_html():
       }
 
       function renderResponseVariantPanel(route, notice = '', failed = false) {
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const saved = responseVariants.get(routeId);
         const panel = el('section', undefined, 'variant-panel');
         panel.id = 'response-variants';
@@ -2903,7 +2922,7 @@ def index_html():
 
       function updateOrderedPlaybackProgress(route, progress = document.querySelector('#ordered-playback-progress')) {
         if (!progress || routes[active] !== route) return;
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const state = orderedPlaybackRoutes.get(routeId);
         if (!state || (!state.configured && !state.enabled)) {
           progress.textContent = orderedPlaybackLoadError
@@ -2943,7 +2962,7 @@ def index_html():
       }
 
       function renderOrderedPlaybackPanel(route, notice = '') {
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const state = orderedPlaybackRoutes.get(routeId) || { configured: false, steps: [], mode: 'hold' };
         const variantState = responseVariants.get(routeId) || {};
         const variants = variantState.variants || [];
@@ -3444,7 +3463,7 @@ def index_html():
       }
 
       function renderStatefulScenarioPanel(route, notice = '', failed = false) {
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const saved = statefulScenarios.get(routeId) || { writes: [], reads: [] };
         const panel = el('section', undefined, 'state-scenario-panel');
         panel.id = 'stateful-scenario-editor';
@@ -3580,7 +3599,7 @@ def index_html():
       }
 
       function renderRequestResponseRulesPanel(route, notice = '', failed = false) {
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const saved = requestRules.get(routeId);
         const variantState = responseVariants.get(routeId) || saved || {};
         const variants = variantState.variants || [];
@@ -3956,90 +3975,18 @@ def index_html():
         return panel;
       }
 
-      function showImportedRoute(route) {
-        detail.replaceChildren();
-        const title = el('h1', route.summary);
-        const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path, 'subtitle');
-        const matching = el('p', '匹配方式：方法、路径和查询参数精确匹配。', 'label');
-        const queryPreview = el('pre', queryText(route.matchQuery));
-        queryPreview.className = 'har-preview';
-        const matchDetails = el('div', undefined, 'field');
-        matchDetails.append(matching, queryPreview);
-        detail.append(
-          title,
-          subtitle,
-          renderShareActions(route.method, route.path, route.matchQuery),
-          renderPostmanExportActions([route.method.toUpperCase() + ' ' + route.path], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path),
-          matchDetails
-        );
-
-        const sendButton = el('button', '按记录参数发送', 'send');
-        sendButton.type = 'button';
-        const status = el('span', '请求尚未发送', 'status');
-        const actions = el('div', undefined, 'actions');
-        actions.append(sendButton, status);
-        detail.append(actions);
-
-        const response = el('section', undefined, 'response');
-        const responseHead = el('div', undefined, 'response-head');
-        const responseStatus = el('span', '响应结果', '');
-        responseStatus.id = 'response-status';
-        const duration = el('span', '', 'hint');
-        responseHead.append(responseStatus, duration);
-        const responseBody = el('pre', '等待请求');
-        response.append(responseHead, responseBody);
-        detail.append(response);
-
-        sendButton.addEventListener('click', async () => {
-          const query = new URLSearchParams();
-          Object.entries(route.matchQuery).forEach(([name, values]) => {
-            (Array.isArray(values) ? values : [values]).forEach(value => query.append(name, value));
-          });
-          const url = route.path + (query.size ? '?' + query.toString() : '');
-          sendButton.disabled = true;
-          status.textContent = '正在发送…';
-          status.className = '';
-          responseStatus.textContent = '请求中';
-          responseBody.textContent = '';
-          const started = performance.now();
-          try {
-            const result = await fetch(url, { method: route.method.toUpperCase() });
-            const text = await result.text();
-            let display = text;
-            try { display = JSON.stringify(JSON.parse(text), null, 2); } catch (_) {}
-            responseStatus.textContent = result.status + ' ' + result.statusText;
-            responseStatus.className = result.ok ? '' : 'error';
-            duration.textContent = Math.round(performance.now() - started) + ' 毫秒';
-            responseBody.textContent = display || '(空响应)';
-            status.textContent = '已完成';
-          } catch (error) {
-            responseStatus.textContent = '请求失败';
-            responseStatus.className = 'error';
-            responseBody.textContent = error.message;
-            status.textContent = '无法连接到本地模拟服务';
-            status.className = 'error';
-          } finally {
-            sendButton.disabled = false;
-          }
-        });
-      }
-
       function showRoute(index) {
         active = index;
         const route = routes[index];
         renderRoutes();
-        if (route.isHar) {
-          showImportedRoute(route);
-          return;
-        }
         detail.replaceChildren();
         const title = el('h1', route.operation.summary || route.path);
         const subtitle = el('p', route.method.toUpperCase() + ' ' + route.path + (route.operation.description ? ' · ' + route.operation.description : ''), 'subtitle');
         detail.append(
           title,
           subtitle,
-          renderShareActions(route.method, route.path),
-          renderPostmanExportActions([route.method.toUpperCase() + ' ' + route.path], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path)
+          renderShareActions(route.method, route.path, route.match_query),
+          renderPostmanExportActions([routeIdentity(route)], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path)
         );
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
         detail.append(renderOrderedPlaybackPanel(route));
@@ -4085,7 +4032,7 @@ def index_html():
           detail.append(field('请求体 ' + bodyMediaType, bodyInput, requestBody.required ? '（必填）' : ''));
         }
 
-        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const routeId = routeIdentity(route);
         const configuredRuleState = requestRules.get(routeId);
         const hasConfiguredRules = Boolean(configuredRuleState && Array.isArray(configuredRuleState.rules) && configuredRuleState.rules.length);
         const extension = route.operation['x-mockdock-scenarios'] || {};

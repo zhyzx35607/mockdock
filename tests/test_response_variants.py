@@ -8,8 +8,9 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from mockdock.response_variants import ResponseVariantStore
+from mockdock.response_variants import ResponseVariantStore, route_id
 from mockdock.server import create_server
+from mockdock.stateful_scenarios import StatefulScenarioStore
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -199,6 +200,35 @@ class ResponseVariantsSmokeTest(unittest.TestCase):
         self.assertEqual(response["id"], spaced_id)
         self.assertEqual(response["body"], {"source": "spaced"})
         self.assertEqual(len(long_id), 107)
+
+    def test_har_query_identity_and_text_response_defaults(self):
+        route = {
+            "method": "GET",
+            "path": "/items",
+            "har_imported": True,
+            "query_params": {"term": ["café"], "tag": ["red", "green"]},
+            "status": 206,
+            "response_example": "partial response",
+            "response_headers": {"Content-Type": "text/plain; charset=utf-8"},
+            "body_type": "text",
+            "operation": {},
+        }
+        identifier = "GET /items?tag=red&tag=green&term=caf%C3%A9"
+        variants = ResponseVariantStore([route])
+        state = StatefulScenarioStore([route])
+
+        self.assertEqual(route_id(route), identifier)
+        self.assertEqual(variants.response(identifier)["status"], 206)
+        self.assertEqual(variants.response(identifier)["body"], "partial response")
+        self.assertEqual(variants.response(identifier)["body_type"], "text")
+        self.assertEqual(
+            variants.response(identifier)["headers"]["Content-Type"],
+            "text/plain; charset=utf-8",
+        )
+        self.assertEqual(state.list_routes()[0]["id"], identifier)
+        self.assertEqual(
+            route_id({**route, "query_params": {}}), "GET /items?"
+        )
 
 
 if __name__ == "__main__":

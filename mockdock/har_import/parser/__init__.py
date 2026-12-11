@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
@@ -22,9 +23,6 @@ SUPPORTED_METHODS = {
 
 
 def _content_type(content: Any, response: Any) -> str:
-    if isinstance(content, dict) and isinstance(content.get("mimeType"), str):
-        if content["mimeType"].strip():
-            return content["mimeType"].strip()
     headers = response.get("headers", []) if isinstance(response, dict) else []
     if isinstance(headers, list):
         for header in headers:
@@ -34,6 +32,9 @@ def _content_type(content: Any, response: Any) -> str:
                 and isinstance(header.get("value"), str)
             ):
                 return header["value"].strip()
+    if isinstance(content, dict) and isinstance(content.get("mimeType"), str):
+        if content["mimeType"].strip():
+            return content["mimeType"].strip()
     return ""
 
 
@@ -48,13 +49,13 @@ def _read_body(content: Any) -> tuple[bool, str | None, str | None]:
 
     text = content["text"]
     if str(content.get("encoding", "")).lower() != "base64":
-        return True, text, None
+        return (bool(text), text if text else None, None)
 
     try:
         decoded = base64.b64decode(text, validate=True).decode("utf-8")
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return True, None, "HAR 中的响应体无法按 UTF-8 Base64 解码"
-    return True, decoded, None
+    return (bool(decoded), decoded if decoded else None, None)
 
 
 def _preview(value: Any, limit: int = 480) -> str:
@@ -74,8 +75,8 @@ def _json_body(text: str) -> Any:
 def parse_har(har: Any) -> list[dict[str, Any]]:
     """解析 HAR 1.2，返回 HTTP 条目及其可导入状态。
 
-    条目中仅包含请求方法、路径、查询参数和响应 JSON，不会读取或返回
-    Cookie、Authorization、Set-Cookie 等请求/响应头。
+    JSON 响应会解析为 JSON 值，其他 UTF-8 响应作为文本保存。条目中仅包含
+    请求方法、路径、查询参数和响应正文，不会返回 HAR 中的请求或响应头。
     """
     if not isinstance(har, dict):
         raise ValueError("HAR 内容必须是 JSON 对象")
@@ -92,7 +93,7 @@ def parse_har(har: Any) -> list[dict[str, Any]]:
             continue
         request = entry.get("request")
         response = entry.get("response")
-        if not isinstance(request, dict) or not isinstance(response, dict):
+        if not isinstance(request, dict):
             continue
         method = str(request.get("method", "")).strip().upper()
         request_url = request.get("url")
@@ -109,36 +110,43 @@ def parse_har(har: Any) -> list[dict[str, Any]]:
         for name, value in parse_qsl(parsed_url.query, keep_blank_values=True):
             query.setdefault(name, []).append(value)
 
+        if not isinstance(response, dict):
+            response = {}
         content = response.get("content")
         content_type = _content_type(content, response)
         has_response_body, body_text, decode_error = _read_body(content)
         status_value = response.get("status")
         status = status_value if isinstance(status_value, int) and not isinstance(status_value, bool) else 0
-        is_json = False
+        is_json = _is_json_content_type(content_type)
         response_body: Any = None
+        body_type = "json" if is_json else "text"
         reason = ""
 
         if method not in SUPPORTED_METHODS:
             reason = "本地模拟服务暂不支持此 HTTP 方法"
         elif not has_response_body:
             reason = "HAR 未包含完整响应体，无法生成可回放路由"
-        elif not 100 <= status <= 599:
+        elif not 200 <= status <= 599:
             reason = "HAR 中的 HTTP 状态码无效"
         elif decode_error:
             reason = decode_error
-        elif not _is_json_content_type(content_type):
-            reason = "响应 Content-Type 不是 JSON"
+        elif not content_type:
+            reason = "HAR 未包含响应 Content-Type"
+        elif "\r" in content_type or "\n" in content_type:
+            reason = "响应 Content-Type 包含无效换行"
         else:
-            try:
-                response_body = _json_body(body_text or "")
-            except (json.JSONDecodeError, ValueError):
-                reason = "响应体不是有效 JSON"
+            if is_json:
+                try:
+                    response_body = _json_body(body_text or "")
+                except (json.JSONDecodeError, ValueError):
+                    body_type = "text"
+                    response_body = body_text
             else:
-                is_json = True
+                response_body = body_text
 
         selectable = is_json and not reason
-        if selectable:
-            reason = ""
+        if body_type == "text" and has_response_body and not reason:
+            selectable = True
 
         candidates.append(
             {
@@ -149,7 +157,8 @@ def parse_har(har: Any) -> list[dict[str, Any]]:
                 "status": status,
                 "content_type": content_type,
                 "response_body": response_body,
-                "response_preview": _preview(response_body) if is_json else "",
+                "response_preview": _preview(response_body),
+                "body_type": body_type,
                 "has_response_body": has_response_body,
                 "is_json": is_json,
                 "selectable": selectable,
@@ -160,4 +169,56 @@ def parse_har(har: Any) -> list[dict[str, Any]]:
     return candidates
 
 
-__all__ = ["parse_har"]
+def build_route(entry: dict[str, Any]) -> dict[str, Any]:
+    """将可导入条目转换为 Mockdock 使用的路由配置。"""
+    if not isinstance(entry, dict) or not entry.get("selectable"):
+        raise ValueError("HAR 条目缺少可回放的响应正文")
+
+    path = str(entry["path"])
+    parts = re.split(r"(\{[^/{}]+\})", path)
+    pattern = "".join(
+        r"[^/]+" if part.startswith("{") and part.endswith("}") else re.escape(part)
+        for part in parts
+    )
+    query = entry.get("query", {})
+    normalized_query = {
+        str(name): [str(value) for value in (values if isinstance(values, list) else [values])]
+        for name, values in query.items()
+    } if isinstance(query, dict) else {}
+    response_headers = {"Content-Type": str(entry["content_type"])}
+    body = entry["response_body"]
+    return {
+        "method": str(entry["method"]).upper(),
+        "path": path,
+        "summary": "HAR 导入路由",
+        "request_example": {},
+        "response_example": body,
+        "response_preview": json.dumps(body, ensure_ascii=False, separators=(",", ":")),
+        "status": int(entry["status"]),
+        "pattern": re.compile("^" + pattern + "/?$"),
+        "operation": {},
+        "query_params": normalized_query,
+        "response_headers": response_headers,
+        "body_type": entry["body_type"],
+        "har_imported": True,
+    }
+
+
+def build_response_variant(entry: dict[str, Any]) -> dict[str, Any]:
+    """将可导入条目转换为现有响应变体 API 可保存的数据。"""
+    if not isinstance(entry, dict) or not entry.get("selectable"):
+        raise ValueError("HAR 条目缺少可回放的响应正文")
+    return {
+        "id": "har-import",
+        "name": "HAR 导入响应",
+        "description": "从浏览器 HAR 导入",
+        "status": int(entry["status"]),
+        "headers": {"Content-Type": str(entry["content_type"])},
+        "body": entry["response_body"],
+        "latency_ms": 0,
+        "enabled": True,
+        "body_type": entry["body_type"],
+    }
+
+
+__all__ = ["build_response_variant", "build_route", "parse_har"]

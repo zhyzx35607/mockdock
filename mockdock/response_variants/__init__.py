@@ -10,12 +10,24 @@ import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from mockdock.scenarios import Scenario, list_scenarios
 
 
 def route_id(route: Mapping[str, Any]) -> str:
-    return f"{route['method']} {route['path']}"
+    identifier = f"{route['method']} {route['path']}"
+    if not route.get("har_imported"):
+        return identifier
+
+    query = route.get("query_params", {})
+    pairs: list[tuple[str, str]] = []
+    if isinstance(query, Mapping):
+        for name, values in sorted(query.items(), key=lambda item: str(item[0])):
+            if not isinstance(values, (list, tuple)):
+                values = [values]
+            pairs.extend((str(name), str(value)) for value in values)
+    return identifier + "?" + urlencode(pairs)
 
 
 class VariantConflictError(ValueError):
@@ -65,7 +77,7 @@ class ResponseVariantStore:
         operation = route["operation"]
         default_response = {
             "status": route["status"],
-            "headers": {},
+            "headers": route.get("response_headers", {}),
             "body": route["response_example"],
         }
         extension = operation.get("x-mockdock-scenarios")
@@ -79,7 +91,7 @@ class ResponseVariantStore:
                     "default",
                     "默认响应",
                     route["status"],
-                    {},
+                    default_response["headers"],
                     route["response_example"],
                 )
             ]
@@ -94,7 +106,7 @@ class ResponseVariantStore:
                 "body": item.body,
                 "latency_ms": 0,
                 "enabled": True,
-                "body_type": "json",
+                "body_type": route.get("body_type", "json"),
             }
             for item in scenarios
         ]

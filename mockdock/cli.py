@@ -24,11 +24,12 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="mockdock",
-        description="导入 OpenAPI JSON/YAML 文档并启动本地模拟服务，也可在网页中试请求或导出 Postman 集合。",
+        description="导入 OpenAPI JSON/YAML 文档并启动本地模拟服务。打开服务管理页可导入浏览器 HAR、编辑路由、试请求或导出 Postman 集合。",
         epilog=(
             "启动导入接口：\n"
             "  mockdock --导入-openapi examples/openapi.yaml\n"
             "  python -m mockdock --文档 examples/openapi.yaml --端口 8000\n"
+            "从浏览器 HAR 导入：启动服务后打开管理页，选择“导入 HAR”，上传 HAR 并勾选接口。\n"
             "导出示例：\n"
             "  mockdock --文档 openapi.yaml --导出-postman mock.postman_collection.json "
             "--集合名称 本地接口 --环境地址 http://127.0.0.1:8000\n"

@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from mockdock.response_variants import route_id
+
 
 _BODY_PATH = re.compile(r"\{\{request\.body((?:\.[a-zA-Z0-9_-]+)*)\}\}")
 
@@ -118,7 +120,7 @@ class StatefulScenarioStore:
         self.config_path = config_path
         self.state_path = state_path
         self._lock = threading.RLock()
-        self._routes = {f"{route['method']} {route['path']}": route for route in routes}
+        self._routes = {route_id(route): route for route in routes}
         self._configs: dict[str, dict[str, list[dict[str, Any]]]] = {}
         self._values: dict[str, Any] = {}
         if config_path is not None and config_path.is_file():
@@ -142,12 +144,12 @@ class StatefulScenarioStore:
 
     def register_route(self, route: dict[str, Any]) -> None:
         with self._lock:
-            identifier = f"{route['method']} {route['path']}"
+            identifier = route_id(route)
             self._routes[identifier] = route
 
     def unregister_route(self, route: dict[str, Any]) -> None:
         with self._lock:
-            identifier = f"{route['method']} {route['path']}"
+            identifier = route_id(route)
             self._routes.pop(identifier, None)
             self._configs.pop(identifier, None)
             self._save_configs()

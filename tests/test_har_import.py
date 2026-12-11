@@ -27,6 +27,28 @@ def har_entry(method, url, status, content_type, text=None, headers=None):
 
 
 class HarParserTest(unittest.TestCase):
+    def test_empty_response_text_is_marked_as_missing_body(self):
+        har = {
+            "log": {
+                "version": "1.2",
+                "entries": [
+                    har_entry(
+                        "GET",
+                        "http://127.0.0.1:9000/api/no-body",
+                        204,
+                        "application/json",
+                        "",
+                    )
+                ],
+            }
+        }
+
+        entry = parse_har(har)[0]
+
+        self.assertFalse(entry["has_response_body"])
+        self.assertFalse(entry["selectable"])
+        self.assertIn("响应体", entry["reason"])
+
     def test_parses_json_queries_and_marks_missing_response_body(self):
         har = {
             "log": {
@@ -52,6 +74,9 @@ class HarParserTest(unittest.TestCase):
                 ],
             }
         }
+        har["log"]["entries"][0]["response"]["headers"][0]["value"] = (
+            "application/vnd.example+json; charset=utf-8"
+        )
 
         entries = parse_har(har)
 
@@ -59,6 +84,10 @@ class HarParserTest(unittest.TestCase):
         self.assertEqual(entries[0]["path"], "/api/search")
         self.assertEqual(entries[0]["query"], {"term": ["coffee"], "tag": ["light", "whole"]})
         self.assertEqual(entries[0]["status"], 206)
+        self.assertEqual(
+            entries[0]["content_type"],
+            "application/vnd.example+json; charset=utf-8",
+        )
         self.assertEqual(entries[0]["response_body"], {"items": [{"id": 1}], "term": "coffee"})
         self.assertTrue(entries[0]["selectable"])
         self.assertFalse(entries[1]["has_response_body"])

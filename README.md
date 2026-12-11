@@ -7,9 +7,9 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 上传 OpenAPI 3.x JSON 或 YAML 文档，预览并编辑生成的路由、参数和响应示例；保存后可立即试请求或启动真实 Mock 接口。
 - 读取 OpenAPI 3.x JSON 或 YAML 文档并提供真实 HTTP 接口。
 - 使用 `x-mockdock-scenarios` 为每个 OpenAPI 操作配置场景名称、说明、状态码、响应头和响应体。
-- 从 HAR 中选择带完整 JSON 响应体的记录，保存为本地模拟路由并立即生效。
+- 从 HAR 中选择带完整 JSON 或 UTF-8 文本响应体的记录，保存为本地模拟路由并立即生效，保留响应状态码、内容类型和正文。
 - 粘贴 `curl` 请求，预览并提取 HTTP 方法、路径、查询参数、请求头和请求体，生成可继续编辑的 Mock 路由。
-- 在管理页预览 HAR 接口、选择导入记录，并查看缺失响应体或不支持的记录原因。
+- 在管理页预览 HAR 接口、选择导入记录，并查看缺失响应体或不支持的记录原因；导入时不保留原始 HAR 副本。
 - 按 HTTP 方法、路径和 HAR 记录中的查询参数匹配导入路由。
 - 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
 - 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
@@ -186,8 +186,8 @@ curl -s -X DELETE http://127.0.0.1:8000/_mockdock/request-log
 
 1. 在浏览器开发者工具的「网络」面板中访问要模拟的页面，并触发所需接口。确认目标请求有响应内容。
 2. 在网络请求列表中导出 HAR，并选择包含响应内容的导出选项。Chrome 和 Edge 可在列表上打开菜单并选择「将所有内容另存为 HAR（已清理）」；其他浏览器也可使用对应的 HAR 导出功能。
-3. 打开 Mockdock 管理页中的「导入 HAR」，拖入文件或选择 HAR 文件。页面会展示方法、路径、状态码和 JSON 响应预览。没有完整响应体或响应不是 JSON 的记录会标明原因，且不能勾选导入。
-4. 勾选需要回放的接口并生成路由。导入路由会保存到当前 OpenAPI 文件旁的 Mockdock HAR 状态文件，并在当前服务中立即生效。
+3. 打开 Mockdock 管理页中的「导入 HAR」，拖入文件或选择 HAR 文件。页面会展示方法、路径、状态码、内容类型和响应正文预览。缺少响应正文、正文不是有效 UTF-8 文本或 HTTP 方法不受支持的记录会列明原因，且不能勾选导入。
+4. 勾选需要回放的接口并生成路由。导入会保留响应状态码、内容类型和正文，生成的路由可继续使用现有编辑功能。路由保存到当前 OpenAPI 文件旁的 Mockdock HAR 状态文件，并在当前服务中立即生效。
 5. 将客户端请求的主机和端口改为 Mockdock 地址，然后使用相同的方法、路径和查询参数请求。管理页也会显示导入路由的匹配方式。
 
 例如，若 HAR 中有 `GET /api/catalog?category=books&limit=2`，可向本地 Mockdock 服务请求：
@@ -196,7 +196,7 @@ curl -s -X DELETE http://127.0.0.1:8000/_mockdock/request-log
 curl 'http://127.0.0.1:8000/api/catalog?category=books&limit=2'
 ```
 
-项目提供一份不含个人数据的原创示例 [examples/browser-export.har](examples/browser-export.har)，可用它预览导入界面。真实浏览器导出的 HAR 仍应按上述步骤从开发者工具导出。
+默认不会导入 `Cookie`、`Authorization`、`Set-Cookie` 等凭据头，也不会另存上传的原始 HAR 文件。项目提供一份不含个人数据的原创示例 [examples/browser-export.har](examples/browser-export.har)，可用它预览导入界面。真实浏览器导出的 HAR 仍应按上述步骤从开发者工具导出。
 
 ## 从 curl 创建 Mock 路由
 
