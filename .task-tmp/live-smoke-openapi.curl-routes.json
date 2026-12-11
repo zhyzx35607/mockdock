@@ -1,8 +1,0 @@
-{
-  "routes": [
-    {
-      "method": "POST",
-      "path": "/users/{name}"
-    }
-  ]
-}

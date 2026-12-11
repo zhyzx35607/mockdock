@@ -6,6 +6,10 @@ __pycache__/
 *.mockdock-har.json
 *.webhook-capture.json
 .__browser_har_smoke__/chromium-profile/
+.tasktmp/
+.task-tmp/
+.playwright-browsers/
+.__browser_har_smoke__/
 build/
 dist/
 .venv/
