@@ -20,6 +20,7 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 在路由上配置项目级键值状态的读取和更新，让创建、登录等请求影响后续查询；可在网页查看、手工修改或重置当前状态。
 - 为一组路由创建临时 JSON 数据集合，使用示例记录初始化数据，并通过真实 HTTP 请求完成列表、单条读取、新增、修改和删除；可在网页查看记录并重置到初始数据。
 - 在网页中编排多步接口流程，引用前一步响应字段并逐步查看请求与响应。
+- 创建专属临时 Webhook 地址接收第三方 GET、POST 等真实回调；实时查看请求详情，并复制请求或生成 Mock 路由草稿。
 - 在 Webhook 调试工作台编辑事件名、请求头和 JSON 载荷，向本地接收端发送、保存常用载荷并重发。
 - 查看 Webhook 回调事件、请求和响应，并重放失败事件。
 - 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
@@ -393,9 +394,9 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 
 ## 创建临时 Webhook 接收地址
 
-需要调试第三方平台的真实回调时，可在 Mockdock 首页打开“临时 Webhook”，点击“创建临时地址”生成专属接收 URL，并复制到第三方平台的 Webhook 配置中。服务通过 `/__mockdock/webhook/{令牌}` 接收 GET、POST 等 HTTP 请求，并返回 `202`。捕获页会自动刷新，展示每条请求的时间、方法、路径、请求头、查询参数和正文。
+临时 Webhook 用来接收第三方平台发出的真实回调。按“安装与启动”运行 Mockdock 后，在首页打开“临时 Webhook”，点击“创建临时地址”，再将页面显示的 URL 配置到第三方平台。Mockdock 会通过真实 HTTP 服务接收 GET、POST 等请求，并返回 `202`；页面每隔约 1.5 秒刷新，显示收到请求的时间、方法、请求头、查询参数和正文。
 
-先按“安装与启动”启动 Mockdock。也可以通过管理 API 创建地址，响应中的 `endpoint.url` 是接收地址：
+也可通过管理 API 创建地址，响应中的 `endpoint.url` 是接收地址：
 
 ```sh
 curl -sS -X POST http://127.0.0.1:8000/_mockdock/webhook/capture/endpoints \
@@ -403,7 +404,7 @@ curl -sS -X POST http://127.0.0.1:8000/_mockdock/webhook/capture/endpoints \
   -d '{"name":"支付平台回调"}'
 ```
 
-响应中的 `endpoint.url` 是接收地址。也可用 `GET /_mockdock/webhook/capture/endpoints` 查看已创建地址，或用 `GET /_mockdock/webhook/capture/endpoints/{id}/requests` 查看某个地址收到的请求。对接收 URL 发送真实请求，例如：
+创建后，页面会自动选中该地址并显示用于测试的 `curl` 命令。也可用 `GET /_mockdock/webhook/capture/endpoints` 查看已创建地址，再对返回的接收 URL 发送请求。例如：
 
 ```sh
 curl -i -X POST 'http://127.0.0.1:8000/__mockdock/webhook/替换为返回的令牌?source=demo&attempt=1' \
@@ -412,7 +413,7 @@ curl -i -X POST 'http://127.0.0.1:8000/__mockdock/webhook/替换为返回的令�
   -d '{"event":"order.created","order_id":"order-1001"}'
 ```
 
-返回“临时 Webhook”页即可查看这条请求。选择记录后可点击“复制请求内容”，或点击“生成路由草稿”生成包含方法、路径、查询参数、请求头和请求体的 JSON 草稿，再复制到后续的 Mock 路由配置中。捕获详情也可通过 `GET /_mockdock/webhook/capture/endpoints/{id}/requests/{请求编号}` 读取；在对应请求上调用 `POST /_mockdock/webhook/capture/endpoints/{id}/requests/{请求编号}/draft` 会返回同一份路由草稿。
+回到“临时 Webhook”页即可查看这条请求。选择记录后可点击“复制请求内容”，或点击“生成路由草稿”生成包含方法、路径、查询参数、请求头和请求体的 JSON 草稿，再点击“复制草稿”并粘贴到正式 Mock 路由配置中。管理 API 也支持通过 `GET /_mockdock/webhook/capture/endpoints/{id}/requests` 列出请求、通过 `GET /_mockdock/webhook/capture/endpoints/{id}/requests/{请求编号}` 读取详情，以及通过 `POST /_mockdock/webhook/capture/endpoints/{id}/requests/{请求编号}/draft` 生成路由草稿。
 
 ## 使用 Webhook 调试工作台
 
