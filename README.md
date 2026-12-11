@@ -47,7 +47,9 @@ python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 
 ## 导入 OpenAPI 文件生成路由
 
-网页导入适合需要先检查并修改路由的场景。启动 Mockdock 后，在页面顶部选择“导入 OpenAPI”，上传 OpenAPI 3 JSON、YAML 或 YML 文件，再点击“读取并预览”。预览会列出接口方法、路径、参数、请求示例和响应示例；可以编辑生成的接口配置。若方法和路径与已有接口冲突，页面会提示并默认排除冲突项，也可以修改方法或路径后再保存。点击“生成并保存路由”后，新接口立即进入现有路由列表，可在“接口试跑”中发送请求；保存结果会在服务重启后继续加载。
+网页导入适合需要先检查并修改路由的场景。启动 Mockdock 后，在页面顶部选择“导入 OpenAPI”，上传 OpenAPI 3 JSON、YAML 或 YML 文件，再点击“解析并预览”。预览会列出接口方法、路径、参数、请求示例和响应示例；可以直接编辑这些配置。若方法和路径与已有接口冲突，页面会提示并默认排除冲突项，也可以修改方法或路径后再保存。点击“保存选中接口”后，新接口立即进入现有路由列表，可在“接口试跑”中发送请求；保存结果会在服务重启后继续加载。遇到无法读取的文件或无效文档时，页面会显示中文错误提示。
+
+可先用仓库中的 [OpenAPI 导入示例](examples/openapi-import.yaml) 演练网页流程：它包含带查询参数的图书列表 `GET /api/books` 和带 JSON 请求体的新增图书 `POST /api/books`，并提供请求及响应示例。
 
 也可以从命令行直接用 OpenAPI 文件启动 Mock 服务：
 
@@ -57,7 +59,7 @@ python3 -m mockdock --导入-openapi examples/openapi.yaml --主机 127.0.0.1 --
 
 `--导入-openapi` 接受 OpenAPI JSON/YAML 文件路径，与 `--文档` / `--spec` 用法相同。命令启动后，文件中定义的路由即可通过真实 HTTP 请求调用；若要在网页中调整生成的接口并保存，请使用网页导入流程。
 
-仓库中的 [OpenAPI 示例](examples/openapi.yaml) 包含图书列表 GET、创建图书 POST 和图书详情 GET，可用以下请求验证生成的路由：
+仓库中的 [OpenAPI 启动示例](examples/openapi.yaml) 可直接启动服务；也可以使用更精简的 [导入示例](examples/openapi-import.yaml)。启动后，可用以下真实 HTTP 请求验证 GET 和 POST 路由：
 
 ```sh
 curl -i 'http://127.0.0.1:8000/api/books?q=百年孤独&page=1'

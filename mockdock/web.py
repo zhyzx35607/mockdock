@@ -2139,6 +2139,7 @@ def index_html():
           button.type = 'button';
           button.append(el('span', route.method.toUpperCase(), 'method'), el('span', route.path, 'route-path'));
           if (route.isHar) button.title = 'HAR 导入 · ' + route.matching;
+          if (route.isOpenApiImport) button.title = 'OpenAPI 导入 · ' + (route.summary || route.path);
           button.addEventListener('click', () => showRoute(index));
           routeList.append(button);
         });
@@ -2169,9 +2170,23 @@ def index_html():
         };
       }
 
+      function openApiImportedRoute(route) {
+        const summary = route.summary || route.path;
+        return {
+          method: route.method.toLowerCase(),
+          path: route.path,
+          summary,
+          operation: { summary, requestBody: {} },
+          request_examples: route.request_examples || { parameters: [] },
+          document: {},
+          isOpenApiImport: true
+        };
+      }
+
       function refreshServiceRoutes(serviceRoutes) {
         routes = documentRoutes.slice();
         const imported = serviceRoutes || [];
+        routes.push(...imported.filter(route => route.is_openapi_import).map(openApiImportedRoute));
         routes.push(...imported.filter(route => route.is_har).map(importedRoute));
         imported.filter(route => route.is_curl).map(route => curlRoute(route, activeDocument)).forEach(route => {
           const existing = routes.findIndex(item => !item.isHar &&
@@ -4352,7 +4367,10 @@ def index_html():
             sequenceDraft[0].method = documentRoutes[0].method.toUpperCase();
             renderSequenceSteps();
           }
-          if (routes.length) showRoute(0);
+          if (routes.length) {
+            const firstImported = routes.findIndex(route => route.isOpenApiImport);
+            showRoute(firstImported >= 0 ? firstImported : 0);
+          }
         } catch (error) {
           routeList.replaceChildren(el('div', 'OpenAPI 文档读取失败：' + error.message, 'empty error'));
           detail.replaceChildren(el('div', '请确认模拟服务已启动并提供 /__mockdock/openapi。', 'empty'));

@@ -1,0 +1,85 @@
+openapi: 3.0.3
+info:
+  title: Mockdock OpenAPI 导入示例
+  version: 1.0.0
+  description: 用于在网页中预览、编辑并保存 GET 和 POST Mock 路由。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/books:
+    get:
+      summary: 搜索图书
+      parameters:
+        - name: q
+          in: query
+          description: 图书名称或作者
+          schema:
+            type: string
+          example: 百年孤独
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          example: 1
+      responses:
+        '200':
+          description: 图书列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Book'
+              example:
+                - id: book-001
+                  title: 百年孤独
+                  author: 加西亚·马尔克斯
+    post:
+      summary: 新增图书
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBook'
+            example:
+              title: 星际旅行
+              author: 林晓
+      responses:
+        '201':
+          description: 已创建的图书
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+              example:
+                id: book-002
+                title: 星际旅行
+                author: 林晓
+components:
+  schemas:
+    Book:
+      type: object
+      required: [id, title, author]
+      properties:
+        id:
+          type: string
+          example: book-001
+        title:
+          type: string
+          example: 百年孤独
+        author:
+          type: string
+          example: 加西亚·马尔克斯
+    NewBook:
+      type: object
+      required: [title, author]
+      properties:
+        title:
+          type: string
+          example: 星际旅行
+        author:
+          type: string
+          example: 林晓

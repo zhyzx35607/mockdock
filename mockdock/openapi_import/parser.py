@@ -101,7 +101,7 @@ def _example(value: Any, document: Mapping[str, Any], depth: int = 0) -> Any:
     value = _resolve(value, document)
     if not isinstance(value, Mapping):
         return {}
-    for key in ("example", "default"):
+    for key in ("example", "default", "const"):
         if key in value:
             return value[key]
     examples = value.get("examples")
@@ -109,7 +109,9 @@ def _example(value: Any, document: Mapping[str, Any], depth: int = 0) -> Any:
         first = _resolve(next(iter(examples.values())), document)
         if isinstance(first, Mapping) and "value" in first:
             return first["value"]
-    schema = _resolve(value.get("schema", {}), document)
+    # Media Objects wrap their schema, while recursive property schemas are
+    # already Schema Objects. Handle both forms so nested examples are useful.
+    schema = _resolve(value.get("schema", value), document)
     if not isinstance(schema, Mapping):
         return {}
     for key in ("example", "default", "const"):
@@ -118,6 +120,19 @@ def _example(value: Any, document: Mapping[str, Any], depth: int = 0) -> Any:
     enum = schema.get("enum")
     if isinstance(enum, list) and enum:
         return enum[0]
+    all_of = schema.get("allOf")
+    if isinstance(all_of, list):
+        combined: dict[str, Any] = {}
+        for part in all_of:
+            sample = _example(part, document, depth + 1)
+            if isinstance(sample, Mapping):
+                combined.update(sample)
+        if combined:
+            return combined
+    for keyword in ("oneOf", "anyOf"):
+        choices = schema.get(keyword)
+        if isinstance(choices, list) and choices:
+            return _example(choices[0], document, depth + 1)
     kind = schema.get("type")
     if kind == "object" or isinstance(schema.get("properties"), Mapping):
         return {key: _example(child, document, depth + 1) for key, child in schema.get("properties", {}).items()}

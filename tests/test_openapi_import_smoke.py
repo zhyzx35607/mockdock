@@ -1,5 +1,6 @@
 """OpenAPI 导入生成路由的精简冒烟检查。"""
 
+import json
 from pathlib import Path
 import unittest
 
@@ -31,6 +32,47 @@ class OpenAPIImportSmokeTests(unittest.TestCase):
         self.assertEqual(detail["response_example"], {"ok": True})
         self.assertEqual(detail["request_examples"]["parameters"][0]["value"], 1)
         self.assertTrue(detail["pattern"].match("/items/42"))
+
+    def test_schema_without_examples_generates_nested_response_sample(self):
+        spec = {
+            "openapi": "3.0.3",
+            "paths": {
+                "/profiles": {
+                    "get": {
+                        "responses": {
+                            "200": {
+                                "description": "ok",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {"type": "integer"},
+                                                "profile": {
+                                                    "type": "object",
+                                                    "properties": {"name": {"type": "string"}},
+                                                },
+                                                "tags": {
+                                                    "type": "array",
+                                                    "items": {"type": "string"},
+                                                },
+                                            },
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            },
+        }
+
+        route = import_openapi(json.dumps(spec))["routes"][0]
+
+        self.assertEqual(
+            route["response_example"],
+            {"id": 1, "profile": {"name": "示例值"}, "tags": ["示例值"]},
+        )
 
 
 if __name__ == "__main__":
