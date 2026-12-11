@@ -1928,6 +1928,72 @@ def _handler(
                     return
                 self._run_sequence(request)
                 return
+            if path == "/_mockdock/api-console":
+                if method != "GET":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                variants_by_route = {
+                    item["id"]: item
+                    for item in variant_store.list_routes(openapi_routes)
+                }
+                catalog = []
+                for route in routes:
+                    identifier = route_id(route)
+                    configured = variants_by_route.get(identifier)
+                    available_responses = [
+                        {
+                            key: variant.get(key)
+                            for key in (
+                                "id", "name", "description", "status", "headers",
+                                "body", "body_type",
+                            )
+                        }
+                        for variant in (configured["variants"] if configured else [])
+                        if variant.get("enabled")
+                    ]
+                    selected_response = (
+                        configured["selected"] if configured else "default"
+                    )
+                    if not available_responses:
+                        available_responses = [
+                            {
+                                "id": "default",
+                                "name": "默认响应",
+                                "description": "",
+                                "status": route["status"],
+                                "headers": {},
+                                "body": route["response_example"],
+                                "body_type": "json",
+                            }
+                        ]
+                    catalog.append(
+                        {
+                            key: route.get(key)
+                            for key in (
+                                "method", "path", "summary", "request_example",
+                                "request_examples", "response_example",
+                            )
+                        }
+                        | {
+                            "id": identifier,
+                            "status": route["status"],
+                            "match_method": route["method"],
+                            "match_path": route["path"],
+                            "match_query": route.get("query_params"),
+                            "query_matching": (
+                                "精确匹配查询参数"
+                                if route.get("har_imported")
+                                else "忽略查询参数"
+                            ),
+                            "is_har": bool(route.get("har_imported")),
+                            "is_curl": bool(route.get("curl_imported")),
+                            "is_openapi_import": bool(route.get("openapi_imported")),
+                            "available_responses": available_responses,
+                            "selected_response": selected_response,
+                        }
+                    )
+                self._send_json({"routes": catalog})
+                return
             if path == "/_mockdock/routes":
                 if method == "GET":
                     visible = [

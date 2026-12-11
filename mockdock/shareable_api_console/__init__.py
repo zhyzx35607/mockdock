@@ -133,22 +133,21 @@ _PAGE = r'''<!doctype html>
       return control;
     }
 
-    function appendResponseOptions(parent, route, variants) {
+    function appendResponseOptions(parent, route) {
       appendText(parent, 'h3', '', '可用响应');
       const listNode = document.createElement('ul');
       listNode.className = 'response-list';
-      const configured = variants && Array.isArray(variants.variants)
-        ? variants.variants.filter(item => item.enabled)
-        : [];
-      const options = configured.length ? configured : [{
-        id: 'default', name: '当前默认响应', status: route.status,
-        description: '', body: route.response_example
-      }];
+      const options = Array.isArray(route.available_responses)
+        ? route.available_responses
+        : [{
+            id: 'default', name: '当前默认响应', status: route.status,
+            description: '', body: route.response_example
+          }];
       for (const option of options) {
         const item = document.createElement('li');
         const title = document.createElement('strong');
         title.textContent = option.status + ' · ' + (option.name || option.id || '响应');
-        if (variants && variants.selected === option.id) title.textContent += '（当前）';
+        if (route.selected_response === option.id) title.textContent += '（当前）';
         item.append(title);
         if (option.description) appendText(item, 'p', '', option.description);
         appendText(item, 'p', '', pretty(option.body));
@@ -207,7 +206,7 @@ _PAGE = r'''<!doctype html>
       }
     }
 
-    function makeCard(route, index, variantMap) {
+    function makeCard(route, index) {
       const card = document.createElement('article');
       card.className = 'route-card';
       card.dataset.routeId = route.id;
@@ -247,7 +246,7 @@ _PAGE = r'''<!doctype html>
         'api-console-body-' + index, 'body-input'
       );
       const responsePanel = document.createElement('section');
-      appendResponseOptions(responsePanel, route, variantMap.get(route.id));
+      appendResponseOptions(responsePanel, route);
       grid.append(requestPanel, responsePanel);
       card.append(grid);
 
@@ -356,19 +355,15 @@ _PAGE = r'''<!doctype html>
     }
 
     async function loadCatalog() {
-      const [routeResponse, variantResponse] = await Promise.all([
-        fetch('/_mockdock/routes'), fetch('/_mockdock/response-variants')
-      ]);
-      if (!routeResponse.ok) throw new Error('读取路由失败（HTTP ' + routeResponse.status + '）');
-      if (!variantResponse.ok) throw new Error('读取响应说明失败（HTTP ' + variantResponse.status + '）');
-      const [routeData, variantData] = await Promise.all([routeResponse.json(), variantResponse.json()]);
-      const variants = new Map((variantData.routes || []).map(item => [item.id, item]));
-      const routes = Array.isArray(routeData.routes) ? routeData.routes : [];
+      const response = await fetch('/_mockdock/api-console');
+      if (!response.ok) throw new Error('读取接口目录失败（HTTP ' + response.status + '）');
+      const catalog = await response.json();
+      const routes = Array.isArray(catalog.routes) ? catalog.routes : [];
       list.replaceChildren();
       if (!routes.length) {
         appendText(list, 'p', 'empty', '当前 Mock 服务还没有可用接口。');
       } else {
-        routes.forEach((route, index) => list.append(makeCard(route, index, variants)));
+        routes.forEach((route, index) => list.append(makeCard(route, index)));
       }
       setCatalogStatus('共 ' + routes.length + ' 个接口', 'success');
     }
