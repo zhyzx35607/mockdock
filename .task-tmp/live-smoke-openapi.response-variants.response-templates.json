@@ -1,0 +1,44 @@
+{
+  "routes": {
+    "GET /api/books": {
+      "configured": false,
+      "template": null,
+      "body_type": "json"
+    },
+    "GET /api/books/{bookId}": {
+      "configured": false,
+      "template": null,
+      "body_type": "json"
+    },
+    "GET /api/profile": {
+      "configured": false,
+      "template": null,
+      "body_type": "json"
+    },
+    "GET /api/scenario-default": {
+      "configured": false,
+      "template": null,
+      "body_type": "json"
+    },
+    "GET /users": {
+      "configured": false,
+      "template": null,
+      "body_type": "json"
+    },
+    "POST /api/books": {
+      "configured": false,
+      "template": null,
+      "body_type": "json"
+    },
+    "POST /users/{name}": {
+      "configured": true,
+      "template": {
+        "user": "{{path.name}}",
+        "locale": "{{query.locale}}",
+        "first_name": "{{json.profile.first_name}}",
+        "count": "{{json.count}}"
+      },
+      "body_type": "json"
+    }
+  }
+}

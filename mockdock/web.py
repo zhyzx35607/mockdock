@@ -57,6 +57,15 @@ def index_html():
     .variant-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .variant-actions .error, .variant-status.error { color: #ae3434; }
     .variant-status { color: #71808c; font-size: 12px; }
+    .template-variables { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 9px 0 13px; }
+    .template-variables strong { margin-right: 3px; color: #445563; font-size: 12px; }
+    .template-variables button { padding: 5px 8px; border: 1px solid #d4dde2; border-radius: 5px; color: #28516a; background: #fff; font: 11px "IBM Plex Mono", monospace; cursor: pointer; }
+    .template-variables button:hover { background: #eff5f7; }
+    .template-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .template-panel { margin: 20px 0; padding: 16px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .template-panel .section-title { margin-top: 0; }
+    .template-panel textarea { min-height: 150px; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+    .template-preview { max-height: 300px; overflow: auto; padding: 12px; border: 1px solid #e1e7ea; border-radius: 6px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
     .playback-toolbar, .playback-actions, .playback-step-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .playback-toolbar { margin: 12px 0; }
     .playback-toolbar label { min-width: 90px; }
@@ -637,6 +646,7 @@ def index_html():
       let sequenceDraft = [];
       let savedSequences = [];
       let responseVariants = new Map();
+      let responseTemplates = new Map();
       let orderedPlaybackRoutes = new Map();
       const orderedPlaybackDrafts = new Map();
       let requestRules = new Map();
@@ -645,6 +655,7 @@ def index_html():
       let statefulScenarioLoadError = '';
       const creatingVariantFor = new Set();
       let responseVariantLoadError = '';
+      let responseTemplateLoadError = '';
       let orderedPlaybackLoadError = '';
       let requestRuleLoadError = '';
       const routesPage = document.querySelector('#routes-page');
@@ -1716,6 +1727,7 @@ def index_html():
           const routeResult = await routeResponse.json();
           if (!routeResponse.ok) throw new Error(routeResult.error || 'HTTP ' + routeResponse.status);
           refreshServiceRoutes(routeResult.routes || []);
+          await refreshResponseTemplates();
           const first = savedRoutes[0] || importedRoutes[0];
           const index = routes.findIndex(route => route.method.toUpperCase() === String(first.method).toUpperCase() && route.path === first.path);
           const savedTo = result.saved_to ? ' 配置已保存到 ' + result.saved_to + '。' : '';
@@ -2274,6 +2286,7 @@ def index_html():
           });
           const routesResponse = await responseVariantApi('/_mockdock/routes');
           refreshServiceRoutes(routesResponse.routes || []);
+          await refreshResponseTemplates();
           try {
             const variantResult = await responseVariantApi('/_mockdock/response-variants');
             responseVariants = new Map((variantResult.routes || []).map(route => [route.id, route]));
@@ -2315,6 +2328,7 @@ def index_html():
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const result = await response.json();
         refreshServiceRoutes(result.routes || []);
+        await refreshResponseTemplates();
         active = -1;
         renderRoutes();
         const lastImported = routes.map((route, index) => route.isHar ? index : -1).filter(index => index >= 0).pop();
@@ -2330,6 +2344,239 @@ def index_html():
         try { result = await response.json(); } catch (_) {}
         if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
         return result;
+      }
+
+      async function responseTemplateApi(options) {
+        const response = await fetch('/_mockdock/response-templates', options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      async function refreshResponseTemplates() {
+        try {
+          const result = await responseTemplateApi();
+          responseTemplates = new Map((result.routes || []).map(item => [item.id, item]));
+          responseTemplateLoadError = '';
+        } catch (error) {
+          responseTemplateLoadError = error.message;
+        }
+      }
+
+      function renderResponseTemplatePanel(route, requestExample, requestBodyMediaType, currentRequest, scenarioSelect) {
+        const routeId = route.method.toUpperCase() + ' ' + route.path;
+        const saved = responseTemplates.get(routeId) || { configured: false, template: null, body_type: 'json' };
+        const panel = el('section', undefined, 'template-panel');
+        const heading = el('h2', '动态响应模板', 'section-title');
+        const help = el('p', '在响应中使用 {{path.id}}、{{query.name}} 或 {{json.profile.name}} 引用当前请求值。', 'scenario-description');
+        panel.append(heading, help);
+        if (responseTemplateLoadError) {
+          panel.append(el('p', '读取响应模板配置失败：' + responseTemplateLoadError, 'notice error'));
+        }
+        const bodyType = el('select');
+        bodyType.setAttribute('aria-label', '模板响应类型');
+        [['json', 'JSON'], ['text', '文本']].forEach(([value, label]) => {
+          const option = el('option', label);
+          option.value = value;
+          bodyType.append(option);
+        });
+        bodyType.value = saved.body_type || 'json';
+        panel.append(field('响应格式', bodyType, ''));
+
+        const templateInput = el('textarea');
+        templateInput.spellcheck = false;
+        templateInput.value = saved.configured
+          ? (saved.body_type === 'text' ? String(saved.template ?? '') : JSON.stringify(saved.template, null, 2))
+          : '';
+        templateInput.placeholder = bodyType.value === 'text'
+          ? '你好，{{json.name}}（编号 {{path.id}}）'
+          : '{\n  "name": "{{json.name}}",\n  "id": "{{path.id}}"\n}';
+        panel.append(field('响应模板', templateInput, 'JSON 模板中的完整变量会保留原值类型'));
+
+        const variables = el('div', undefined, 'template-variables');
+        variables.append(el('strong', '点击插入变量'));
+        const variableGroups = [
+          ['路径', Array.from(route.path.matchAll(/\{([^{}]+)\}/g), match => ['path', match[1]])],
+          ['查询', (requestExample.parameters || []).filter(parameter => parameter.in === 'query').map(parameter => ['query', parameter.name])],
+          ['JSON', []]
+        ];
+        let bodyExample = requestExample.body;
+        if (typeof requestExample.body_text === 'string') {
+          try { bodyExample = JSON.parse(requestExample.body_text); } catch (_) {}
+        }
+        const jsonNames = [];
+        const collectJsonNames = (value, prefix = '') => {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+          Object.entries(value).forEach(([name, item]) => {
+            const path = prefix ? prefix + '.' + name : name;
+            if (item && typeof item === 'object' && !Array.isArray(item)) collectJsonNames(item, path);
+            else jsonNames.push(path);
+          });
+        };
+        if (requestBodyMediaType.includes('json')) collectJsonNames(bodyExample);
+        variableGroups[2][1] = jsonNames.map(name => ['json', name]);
+        variableGroups.forEach(([label, entries]) => {
+          if (!entries.length) return;
+          variables.append(el('strong', label));
+          Array.from(new Set(entries.map(([source, name]) => source + '.' + name))).forEach(name => {
+            const button = el('button', '{{' + name + '}}');
+            button.type = 'button';
+            button.title = '插入 {{' + name + '}}';
+            button.addEventListener('click', () => {
+              const token = '{{' + name + '}}';
+              const start = templateInput.selectionStart;
+              const end = templateInput.selectionEnd;
+              templateInput.setRangeText(token, start, end, 'end');
+              templateInput.focus();
+              templateInput.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            variables.append(button);
+          });
+        });
+        if (!variables.querySelector('button')) variables.append(el('span', '当前接口没有可插入的路径、查询或 JSON 请求变量。', 'hint'));
+        panel.append(variables);
+
+        const actions = el('div', undefined, 'template-actions');
+        const saveButton = el('button', '保存模板');
+        saveButton.type = 'button';
+        const clearButton = el('button', '清除模板');
+        clearButton.type = 'button';
+        clearButton.disabled = !saved.configured;
+        const previewButton = el('button', '试请求预览');
+        previewButton.type = 'button';
+        const status = el('span', saved.configured ? '已启用模板' : '尚未配置模板', 'variant-status');
+        status.setAttribute('aria-live', 'polite');
+        actions.append(saveButton, clearButton, previewButton, status);
+        panel.append(actions);
+
+        const preview = el('section', undefined, 'response');
+        const previewHead = el('div', undefined, 'response-head');
+        const previewStatus = el('span', '试请求预览结果');
+        const previewDuration = el('span', '', 'hint');
+        previewHead.append(previewStatus, previewDuration);
+        const previewBody = el('pre', '点击“试请求预览”查看模板渲染结果。', 'template-preview');
+        preview.append(previewHead, previewBody);
+        panel.append(preview);
+
+        templateInput.addEventListener('input', () => {
+          status.textContent = '模板有修改，保存后生效';
+          status.className = 'variant-status';
+        });
+        bodyType.addEventListener('change', () => {
+          templateInput.placeholder = bodyType.value === 'text'
+            ? '你好，{{json.name}}（编号 {{path.id}}）'
+            : '{\n  "name": "{{json.name}}",\n  "id": "{{path.id}}"\n}';
+          status.textContent = '模板格式有修改，保存后生效';
+        });
+
+        async function saveTemplate() {
+          let template;
+          if (bodyType.value === 'json') {
+            try { template = JSON.parse(templateInput.value); }
+            catch (error) { throw new Error('JSON 模板格式无效：' + error.message); }
+          } else {
+            template = templateInput.value;
+          }
+          const result = await responseTemplateApi({
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ route_id: routeId, template, body_type: bodyType.value })
+          });
+          responseTemplates.set(routeId, { id: routeId, ...result });
+          clearButton.disabled = false;
+          status.textContent = '模板已保存';
+          status.className = 'variant-status';
+        }
+
+        saveButton.addEventListener('click', async () => {
+          saveButton.disabled = true;
+          status.textContent = '正在保存模板…';
+          try { await saveTemplate(); }
+          catch (error) {
+            status.textContent = '保存失败：' + error.message;
+            status.className = 'variant-status error';
+          } finally {
+            saveButton.disabled = false;
+          }
+        });
+
+        clearButton.addEventListener('click', async () => {
+          clearButton.disabled = true;
+          try {
+            const result = await responseTemplateApi({
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId })
+            });
+            responseTemplates.set(routeId, { id: routeId, ...result });
+            templateInput.value = '';
+            bodyType.value = 'json';
+            status.textContent = '已清除响应模板';
+            status.className = 'variant-status';
+          } catch (error) {
+            status.textContent = '清除失败：' + error.message;
+            status.className = 'variant-status error';
+            clearButton.disabled = false;
+          }
+        });
+
+        previewButton.addEventListener('click', async () => {
+          previewButton.disabled = true;
+          previewStatus.textContent = '正在试请求…';
+          previewStatus.className = '';
+          const started = performance.now();
+          try {
+            await saveTemplate();
+            const request = currentRequest();
+            const target = new URL(request.url, window.location.origin);
+            const query = {};
+            target.searchParams.forEach((value, name) => {
+              if (name === '__scenario') return;
+              if (Object.prototype.hasOwnProperty.call(query, name)) {
+                query[name] = Array.isArray(query[name]) ? [...query[name], value] : [query[name], value];
+              } else {
+                query[name] = value;
+              }
+            });
+            let requestBody;
+            if (request.options.body !== undefined && request.options.body !== '') {
+              requestBody = request.options.body;
+              if (requestBodyMediaType.includes('json')) {
+                try { requestBody = JSON.parse(request.options.body); }
+                catch (_) { throw new Error('请求体不是有效 JSON'); }
+              }
+            }
+            const result = await responseVariantApi('/_mockdock/try', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                method: request.options.method,
+                path: target.pathname,
+                query,
+                body: requestBody,
+                scenario: scenarioSelect.value || null
+              })
+            });
+            previewStatus.textContent = 'HTTP ' + result.status;
+            previewStatus.className = result.status >= 400 ? 'error' : '';
+            previewDuration.textContent = Math.round(performance.now() - started) + ' 毫秒';
+            previewBody.textContent = result.body_type === 'text'
+              ? String(result.body ?? '')
+              : JSON.stringify(result.body, null, 2);
+            status.textContent = '模板已保存，预览完成';
+            status.className = 'variant-status';
+          } catch (error) {
+            previewStatus.textContent = '预览失败';
+            previewStatus.className = 'error';
+            previewBody.textContent = error.message;
+            status.textContent = '预览失败：' + error.message;
+            status.className = 'variant-status error';
+          } finally {
+            previewButton.disabled = false;
+          }
+        });
+        return panel;
       }
 
       function renderResponseVariantPanel(route, notice = '', failed = false) {
@@ -4043,6 +4290,14 @@ def index_html():
         response.append(responseHead, ruleOutcome, responseBody);
         detail.append(response);
 
+        detail.append(renderResponseTemplatePanel(
+          route,
+          requestExample,
+          bodyMediaType,
+          currentRequest,
+          scenarioSelect
+        ));
+
         async function sendRequest() {
           const request = currentRequest();
           sendButton.disabled = true;
@@ -4351,6 +4606,7 @@ def index_html():
           } catch (error) {
             statefulScenarioLoadError = error.message;
           }
+          await refreshResponseTemplates();
           const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
           activeDocument = document;
           documentRoutes = [];

@@ -22,6 +22,8 @@ from mockdock.openapi_contract_diff import compare_openapi_documents
 
 from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
+from mockdock.response_templates import render_template
+from mockdock.response_templates.store import ResponseTemplateStore
 from mockdock.request_response_rules import RequestResponseRuleStore
 from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
@@ -130,6 +132,16 @@ def _route_pattern(path: str) -> re.Pattern[str]:
     parts = re.split(r"(\{[^/{}]+\})", path)
     pattern = "".join(r"[^/]+" if part.startswith("{") and part.endswith("}") else re.escape(part) for part in parts)
     return re.compile("^" + pattern + "/?$")
+
+
+def _route_path_params(route: dict[str, Any], path: str) -> dict[str, str]:
+    route_parts = route["path"].strip("/").split("/") if route["path"].strip("/") else []
+    path_parts = path.strip("/").split("/") if path.strip("/") else []
+    return {
+        part[1:-1]: unquote(value)
+        for part, value in zip(route_parts, path_parts)
+        if part.startswith("{") and part.endswith("}")
+    }
 
 
 def _build_routes(document: dict[str, Any]) -> list[dict[str, Any]]:
@@ -548,6 +560,12 @@ def _handler(
         else None
     )
     rule_store = RequestResponseRuleStore(openapi_routes, rules_path)
+    template_store = ResponseTemplateStore(
+        openapi_routes,
+        response_variants_path.with_suffix(".response-templates.json")
+        if response_variants_path is not None
+        else None,
+    )
     stateful_store = StatefulScenarioStore(
         openapi_routes,
         response_variants_path.with_suffix(".stateful-scenarios.json")
@@ -1036,6 +1054,28 @@ def _handler(
                 global_scenario,
             )
 
+        def _apply_response_template(
+            self,
+            route: dict[str, Any],
+            response: dict[str, Any],
+            request_path: str,
+            request_query: dict[str, list[str]],
+            request_body: Any,
+        ) -> dict[str, Any]:
+            if route.get("har_imported"):
+                return response
+            template = template_store.get(route_id(route))
+            if template["configured"]:
+                response["body"] = render_template(
+                    template["template"],
+                    _route_path_params(route, request_path),
+                    request_query,
+                    request_body,
+                    preserve_types=template["body_type"] == "json",
+                )
+                response["body_type"] = template["body_type"]
+            return response
+
         def _ordered_response_playback_api(self, path: str, method: str) -> bool:
             base_path = "/_mockdock/ordered-response-playback"
             reset_path = base_path + "/reset"
@@ -1112,6 +1152,52 @@ def _handler(
                 self._send_json({"error": f"无法保存顺序播放配置：{error}"}, 500)
                 return True
             self._send_json(state)
+            return True
+
+        def _response_templates_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/response-templates"
+            if path != base_path:
+                return False
+            if method == "GET":
+                self._send_json({"routes": template_store.list_routes(openapi_routes)})
+                return True
+            if method not in {"PUT", "DELETE"}:
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            identifier = payload.get("route_id")
+            if not isinstance(identifier, str) or not identifier.strip():
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            identifier = identifier.strip()
+            if method == "PUT" and "template" not in payload:
+                self._send_json({"error": "template 字段不能为空"}, 400)
+                return True
+            try:
+                config = (
+                    template_store.replace(
+                        identifier, payload["template"], payload.get("body_type", "json")
+                    )
+                    if method == "PUT"
+                    else template_store.clear(identifier)
+                )
+            except KeyError:
+                self._send_json({"error": f"未找到路由：{identifier}"}, 404)
+                return True
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return True
+            except OSError as error:
+                self._send_json({"error": f"无法保存响应模板：{error}"}, 500)
+                return True
+            self._send_json({"route_id": identifier, **config})
             return True
 
         def _request_response_rules_api(self, path: str, method: str) -> bool:
@@ -1792,11 +1878,14 @@ def _handler(
                     registered_rules: list[dict[str, Any]] = []
                     registered_playback: list[dict[str, Any]] = []
                     registered_stateful: list[dict[str, Any]] = []
+                    registered_templates: list[dict[str, Any]] = []
                     added_to_routes = False
                     try:
                         for route in new_routes:
                             variant_store.register_route(route)
                             registered_variants.append(route)
+                            template_store.register_route(route)
+                            registered_templates.append(route)
                             rule_store.register_route(route)
                             registered_rules.append(route)
                             playback_store.register_route(route)
@@ -1818,6 +1907,8 @@ def _handler(
                             playback_store.unregister_route(route)
                         for route in reversed(registered_rules):
                             rule_store.unregister_route(route)
+                        for route in reversed(registered_templates):
+                            template_store.unregister_route(route)
                         for route in reversed(registered_variants):
                             variant_store.unregister_route(route)
                         routes[:] = openapi_routes + har_routes
@@ -1870,6 +1961,8 @@ def _handler(
                     self._send_json({"error": str(error)}, 400)
                     return
                 self._send_json({"request": request})
+                return
+            if self._response_templates_api(path, method):
                 return
             if self._request_response_rules_api(path, method):
                 return
@@ -2059,9 +2152,12 @@ def _handler(
                     registered_rules = False
                     registered_playback = False
                     registered_stateful = False
+                    registered_template = False
                     try:
                         variant_store.register_route(route)
                         registered_variant = True
+                        template_store.register_route(route)
+                        registered_template = True
                         rule_store.register_route(route)
                         registered_rules = True
                         playback_store.register_route(route)
@@ -2078,6 +2174,8 @@ def _handler(
                             openapi_routes.remove(route)
                         if registered_rules:
                             rule_store.unregister_route(route)
+                        if registered_template:
+                            template_store.unregister_route(route)
                         if registered_playback:
                             playback_store.unregister_route(route)
                         if registered_stateful:
@@ -2156,15 +2254,35 @@ def _handler(
                 if not isinstance(request, dict):
                     self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
                     return
+                request_target = urlsplit(str(request.get("path", "/")))
+                request_path = request_target.path or "/"
+                request_query = parse_qs(request_target.query, keep_blank_values=True)
+                supplied_query = request.get("query")
+                if isinstance(supplied_query, dict):
+                    request_query.update(
+                        {
+                            str(name): [str(item) for item in value]
+                            if isinstance(value, list)
+                            else [str(value)]
+                            for name, value in supplied_query.items()
+                        }
+                    )
+                request_body = request.get("body")
                 route = self._matching_route(
                     str(request.get("method", "GET")).upper(),
-                    str(request.get("path", "/")),
+                    request_path,
+                    request_query,
                 )
                 if route:
                     response = self._response(
                         route,
                         request.get("scenario"),
                         request.get("variant") or request.get("variant_id"),
+                        request_query=request_query,
+                        request_body=request_body,
+                    )
+                    response = self._apply_response_template(
+                        route, response, request_path, request_query, request_body
                     )
                     latency_ms = response.get("latency_ms", 0)
                     if latency_ms:
@@ -2337,6 +2455,9 @@ def _handler(
                     )
                 response["body"] = stateful_store.apply(
                     route_id(route), request_body, response["body"]
+                )
+                response = self._apply_response_template(
+                    route, response, path, query, request_body
                 )
                 response_headers = dict(response.get("headers", {}))
                 response_name = str(response.get("name", response.get("id", "响应")))
