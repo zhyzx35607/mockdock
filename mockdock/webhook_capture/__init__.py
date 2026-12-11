@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from mockdock.redaction import redact_raw_body, redact_request_body, redact_sensitive_fields
+
 
 EVENT_LIMIT = 200
 
@@ -43,13 +45,26 @@ class WebhookCaptureStore:
                 saved = json.load(handle)
             if not isinstance(saved, dict) or not isinstance(saved.get("endpoints", []), list):
                 raise ValueError(f"Webhook 捕获文件格式错误：{self._path}")
+            migrated = False
             for endpoint in saved.get("endpoints", []):
                 if not isinstance(endpoint, dict) or not isinstance(endpoint.get("id"), str):
                     continue
                 endpoint_id = endpoint["id"]
                 self._endpoints[endpoint_id] = endpoint
                 events = saved.get("requests", {}).get(endpoint_id, [])
-                self._events[endpoint_id] = events[-EVENT_LIMIT:] if isinstance(events, list) else []
+                loaded_events = events[-EVENT_LIMIT:] if isinstance(events, list) else []
+                safe_events = []
+                for event in loaded_events:
+                    if not isinstance(event, dict):
+                        migrated = True
+                        continue
+                    safe_event = self._sanitize_event(endpoint, event)
+                    if safe_event != event:
+                        migrated = True
+                    safe_events.append(safe_event)
+                self._events[endpoint_id] = safe_events
+            if migrated:
+                self._persist()
 
     def _persist(self) -> None:
         if self._path is None:
@@ -138,23 +153,47 @@ class WebhookCaptureStore:
         with self._lock:
             if endpoint_id not in self._endpoints:
                 return None
+            endpoint = self._endpoints[endpoint_id]
             event: dict[str, Any] = {
                 "id": uuid.uuid4().hex,
                 "timestamp": _now(),
                 "method": method.upper(),
                 "path": path,
-                "url": self._endpoints[endpoint_id]["url"],
-                "headers": copy.deepcopy(headers),
-                "query": _query_mapping(query or {}),
-                "body": copy.deepcopy(body),
+                "url": endpoint["url"],
+                "headers": headers,
+                "query": query or {},
+                "body": body,
                 "raw_body": raw_body,
                 "content_type": content_type,
             }
+            event = self._sanitize_event(endpoint, event)
             events = self._events.setdefault(endpoint_id, [])
             events.append(event)
             del events[:-EVENT_LIMIT]
             self._persist()
             return copy.deepcopy(event)
+
+    @staticmethod
+    def _sanitize_event(endpoint: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
+        safe_event = copy.deepcopy(event)
+        endpoint_path = endpoint.get("path", "")
+        if isinstance(endpoint_path, str) and endpoint_path:
+            for field in ("path", "url"):
+                value = safe_event.get(field)
+                if isinstance(value, str):
+                    safe_event[field] = value.replace(endpoint_path, "/__mockdock/webhook", 1)
+        if isinstance(safe_event.get("headers"), dict):
+            safe_event["headers"] = redact_sensitive_fields(safe_event["headers"])
+        if isinstance(safe_event.get("query"), dict):
+            safe_event["query"] = _query_mapping(
+                redact_sensitive_fields(safe_event["query"])
+            )
+        if "body" in safe_event:
+            safe_event["body"] = redact_request_body(safe_event["body"])
+        raw_body = safe_event.get("raw_body")
+        if isinstance(raw_body, str):
+            safe_event["raw_body"] = redact_raw_body(raw_body)
+        return safe_event
 
     def list_requests(self, endpoint_id: str) -> list[dict[str, Any]] | None:
         with self._lock:

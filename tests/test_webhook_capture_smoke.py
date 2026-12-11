@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from mockdock.webhook_capture import WebhookCaptureStore
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -61,12 +63,15 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
     def test_capture_curl_requests_and_create_route_draft(self):
         port = reserve_port()
         base_url = f"http://127.0.0.1:{port}"
+        endpoint_token = None
+        service_output = ""
         with tempfile.TemporaryDirectory(prefix=".tmp-webhook-capture-", dir=ROOT) as temp_dir:
             spec_path = Path(temp_dir) / "openapi.yaml"
             shutil.copyfile(ROOT / "examples" / "openapi.yaml", spec_path)
             service = subprocess.Popen(
                 [
                     sys.executable,
+                    "-u",
                     "-m",
                     "mockdock",
                     "--文档",
@@ -77,7 +82,7 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
                     str(port),
                 ],
                 cwd=ROOT,
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
             )
@@ -94,9 +99,15 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
                 endpoint = created["endpoint"]
                 self.assertTrue(endpoint["id"])
                 self.assertTrue(endpoint["token"])
+                endpoint_token = endpoint["token"]
                 callback_url = endpoint["url"]
 
-                payload = {"order_id": "订单-42", "amount": 18.5, "paid": True}
+                payload = {
+                    "order_id": "订单-42",
+                    "amount": 18.5,
+                    "paid": True,
+                    "api_token": "body-secret-sentinel",
+                }
                 sent = subprocess.run(
                     [
                         "curl",
@@ -105,11 +116,13 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
                         "--fail-with-body",
                         "-X",
                         "POST",
-                        callback_url + "?source=shop&attempt=2",
+                        callback_url + "?source=shop&attempt=2&access_token=query-secret-sentinel",
                         "-H",
                         "Content-Type: application/json",
                         "-H",
-                        "X-Shop-Signature: smoke-test",
+                        "X-Shop-Signature: signature-secret-sentinel",
+                        "-H",
+                        "Authorization: Bearer header-secret-sentinel",
                         "--data-binary",
                         json.dumps(payload, ensure_ascii=False),
                         "-w",
@@ -141,17 +154,31 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
                 event = listed["requests"][1]
                 self.assertEqual(event["method"], "POST")
                 self.assertTrue(event["timestamp"])
-                self.assertEqual(event["query"], {"source": ["shop"], "attempt": ["2"]})
-                self.assertEqual(event["body"], payload)
+                self.assertEqual(
+                    event["query"],
+                    {
+                        "source": ["shop"],
+                        "attempt": ["2"],
+                        "access_token": ["[已脱敏]"],
+                    },
+                )
+                safe_payload = {**payload, "api_token": "[已脱敏]"}
+                self.assertEqual(event["body"], safe_payload)
+                self.assertEqual(event["path"], "/__mockdock/webhook")
+                self.assertNotIn(endpoint["token"], event["url"])
                 self.assertEqual(event["headers"]["Content-Type"], "application/json")
-                self.assertEqual(event["headers"]["X-Shop-Signature"], "smoke-test")
+                self.assertEqual(event["headers"]["X-Shop-Signature"], "[已脱敏]")
+                self.assertEqual(event["headers"]["Authorization"], "[已脱敏]")
 
                 status, detail = request_json(
                     base_url
                     + f"/_mockdock/webhook/capture/endpoints/{endpoint['id']}/requests/{event['id']}"
                 )
                 self.assertEqual(status, 200)
-                self.assertEqual(detail["request"]["raw_body"], json.dumps(payload, ensure_ascii=False))
+                self.assertEqual(
+                    detail["request"]["raw_body"],
+                    json.dumps(safe_payload, ensure_ascii=False),
+                )
 
                 status, drafted = request_json(
                     base_url
@@ -164,7 +191,19 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
                 self.assertEqual(draft["method"], "POST")
                 self.assertEqual(draft["path"], "/webhook")
                 self.assertEqual(draft["query"], event["query"])
-                self.assertEqual(draft["request_body"], payload)
+                self.assertEqual(draft["request_body"], safe_payload)
+                self.assertEqual(draft["body_text"], json.dumps(safe_payload, ensure_ascii=False))
+
+                exposed_data = json.dumps(
+                    {"listed": listed, "detail": detail, "draft": drafted},
+                    ensure_ascii=False,
+                )
+                self.assertNotIn("secret-sentinel", exposed_data)
+                saved_capture = json.loads(
+                    spec_path.with_suffix(".webhook-capture.json").read_text(encoding="utf-8")
+                )
+                persisted_requests = saved_capture["requests"][endpoint["id"]]
+                self.assertNotIn("secret-sentinel", json.dumps(persisted_requests))
             finally:
                 if service.poll() is None:
                     service.terminate()
@@ -175,6 +214,66 @@ class WebhookCaptureSmokeTest(unittest.TestCase):
                         service.wait(timeout=3)
                 if service.stderr:
                     service.stderr.close()
+                if service.stdout:
+                    service_output = service.stdout.read()
+                    service.stdout.close()
+
+        self.assertNotIn("secret-sentinel", service_output)
+        self.assertIn("access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D", service_output)
+        if endpoint_token is not None:
+            self.assertNotIn(endpoint_token, service_output)
+
+    def test_existing_capture_store_is_redacted_when_loaded(self):
+        endpoint = {
+            "id": "endpoint-id",
+            "token": "callback-token",
+            "path": "/__mockdock/webhook/callback-token",
+            "url": "http://localhost/__mockdock/webhook/callback-token",
+            "name": "legacy endpoint",
+            "created_at": "2026-01-01T00:00:00Z",
+        }
+        raw_payload = '{"api_token": "body-secret-sentinel"}'
+        legacy_event = {
+            "id": "event-id",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "method": "POST",
+            "path": endpoint["path"],
+            "url": endpoint["url"],
+            "headers": {"Authorization": "header-secret-sentinel"},
+            "query": {"access_token": ["query-secret-sentinel"]},
+            "body": None,
+            "raw_body": raw_payload,
+            "content_type": "application/json",
+        }
+        with tempfile.TemporaryDirectory(prefix=".tmp-webhook-migration-", dir=ROOT) as temp_dir:
+            store_path = Path(temp_dir) / "capture.json"
+            store_path.write_text(
+                json.dumps(
+                    {
+                        "endpoints": [endpoint],
+                        "requests": {
+                            endpoint["id"]: [legacy_event, "malformed-legacy-secret-sentinel"]
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            store = WebhookCaptureStore(store_path)
+            event = store.get_request(endpoint["id"], legacy_event["id"])
+            listed = store.list_requests(endpoint["id"])
+            draft = store.create_route_draft(endpoint["id"], legacy_event["id"])
+            self.assertEqual(event["path"], "/__mockdock/webhook")
+            self.assertNotIn(endpoint["token"], event["url"])
+            self.assertEqual(event["headers"]["Authorization"], "[已脱敏]")
+            self.assertEqual(event["query"]["access_token"], ["[已脱敏]"])
+            self.assertEqual(event["raw_body"], '{"api_token": "[已脱敏]"}')
+            self.assertEqual(listed, [event])
+            self.assertEqual(draft["request_body"], event["raw_body"])
+            saved_capture = json.loads(store_path.read_text(encoding="utf-8"))
+            persisted_requests = saved_capture["requests"][endpoint["id"]]
+            self.assertEqual(len(persisted_requests), 1)
+            self.assertNotIn("secret-sentinel", json.dumps(persisted_requests))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import yaml
@@ -26,6 +26,12 @@ from mockdock.request_response_rules import RequestResponseRuleStore
 from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
 from mockdock.curl_import import parse_curl
+from mockdock.redaction import (
+    REDACTED_VALUE,
+    is_sensitive_name as _is_sensitive_example_name,
+    redact_request_body as _redact_request_log_body,
+    redact_sensitive_fields as _redact_curl_example,
+)
 from mockdock.webhook import playground
 from mockdock.webhook_capture import WebhookCaptureStore
 
@@ -205,37 +211,6 @@ def _load_har_routes(store_path: Path | None) -> list[dict[str, Any]]:
     if not isinstance(entries, list):
         raise ValueError(f"HAR 路由保存文件格式错误：{store_path}")
     return [_har_route(entry) for entry in entries]
-
-
-_SENSITIVE_EXAMPLE_NAME = re.compile(
-    r"(?:^|[^a-z0-9])(?:auth|authorization|authentication|token|secret|password|passwd|credential|api[-_]?key|access[-_]?key|cookie|session|signature|private[-_]?key)(?:$|[^a-z0-9])",
-    re.IGNORECASE,
-)
-
-
-def _is_sensitive_example_name(value: Any) -> bool:
-    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(value))
-    return bool(_SENSITIVE_EXAMPLE_NAME.search(name))
-
-
-def _redact_curl_example(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: "[已脱敏]" if _is_sensitive_example_name(key) else _redact_curl_example(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact_curl_example(item) for item in value]
-    return value
-
-
-def _redact_request_log_body(value: Any) -> Any:
-    if isinstance(value, (dict, list)):
-        return _redact_curl_example(value)
-    if isinstance(value, str) and value:
-        # Free-form text may contain credentials without any key name to match.
-        return "[非 JSON 请求体已隐藏]"
-    return value
 
 
 def _curl_request_examples(request: dict[str, Any]) -> dict[str, Any]:
@@ -530,7 +505,32 @@ def _handler(
         server_version = "Mockdock/0.1.0"
 
         def log_message(self, format: str, *args: Any) -> None:
-            print("[mockdock] " + format % args)
+            safe_args = list(args)
+            if safe_args and isinstance(safe_args[0], str):
+                request_line = safe_args[0].split(" ", 2)
+                if len(request_line) == 3:
+                    parsed_target = urlsplit(request_line[1])
+                    path = parsed_target.path
+                    if path.startswith("/__mockdock/webhook/"):
+                        path = "/__mockdock/webhook"
+                    query_pairs = parse_qsl(parsed_target.query, keep_blank_values=True)
+                    if any(_is_sensitive_example_name(name) for name, _ in query_pairs):
+                        query = urlencode(
+                            [
+                                (
+                                    name,
+                                    REDACTED_VALUE
+                                    if _is_sensitive_example_name(name)
+                                    else value,
+                                )
+                                for name, value in query_pairs
+                            ]
+                        )
+                    else:
+                        query = parsed_target.query
+                    target = path + ("?" + query if query else "")
+                    safe_args[0] = " ".join((request_line[0], target, request_line[2]))
+            print("[mockdock] " + format % tuple(safe_args))
 
         def _send_json(
             self,
