@@ -150,6 +150,10 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 Mockdock 会记录发往模拟接口的近期真实请求，最多保留最近 200 条。启动服务后，在网页顶部打开“请求日志”，左侧可按路由查看记录。选择一条记录可展开详情，核对请求方法、路径、查询参数、请求头和请求体。点击“复制请求信息”可复制该请求，点击“清空记录”可清除当前日志。
 
+请求日志也提供管理接口，便于脚本或自动化检查：`GET /_mockdock/request-log` 返回 `{ "requests": [...] }`，`DELETE /_mockdock/request-log` 清空内存中的全部记录。每条记录包含 `id`、时间戳、方法、实际路径、匹配路由、查询参数、请求头、请求体以及命中的响应信息；网页会按“方法 + 路由”分组并自动刷新。只有成功匹配到 Mock 路由的真实业务请求会进入日志，管理页自身的请求不会占用记录。
+
+日志只保存在当前进程内，重启服务后会清空。请求中的 `Authorization`、`Cookie`、`token`、`secret`、`password` 等敏感字段会显示为“[已脱敏]”；无法解析为 JSON 的请求体会隐藏，适合在调试时核对请求结构而不把凭据写入页面。
+
 例如，可在一个终端启动服务，再从另一个终端发送 GET 和 POST 请求：
 
 ```sh
@@ -163,6 +167,13 @@ curl 'http://127.0.0.1:8000/api/books' \
 返回 Mock 响应后，切回“请求日志”页并选择对应的 `GET /api/books` 或 `POST /api/books` 路由，即可展开查看这两次调用实际发送的参数、请求头和正文。记录保存在服务内存中，重启 Mockdock 后会清空。
 
 已通过 `node tests/browser/request-log-e2e-smoke.cjs` 完成端到端冒烟：真实启动 Mock 服务，以 curl 发送带查询参数/请求头的 GET 和带 JSON 请求体的 POST，并在页面核对两条记录的详情、剪贴板复制和清空后的空态。安装 `tests/browser` 中的 Playwright 依赖后可重复运行。
+
+只检查接口数据时可直接调用管理 API：
+
+```sh
+curl -s http://127.0.0.1:8000/_mockdock/request-log
+curl -s -X DELETE http://127.0.0.1:8000/_mockdock/request-log
+```
 
 ## 对比两个 OpenAPI 版本
 
