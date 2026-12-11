@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: 订单状态轮询示例
   version: 1.0.0
-  description: 使用同一路由依次返回处理中和处理成功的订单响应。
+  description: 使用同一路由依次返回排队、处理中和处理完成的订单响应。
 servers:
   - url: http://127.0.0.1:8000
 paths:
@@ -37,8 +37,15 @@ paths:
                 message: 订单已完成
                 receiptId: receipt-9001
       x-mockdock-scenarios:
-        default: processing
+        default: queued
         scenarios:
+          queued:
+            description: 订单已排队等待处理
+            status: 202
+            body:
+              orderId: order-1001
+              status: queued
+              message: 订单已排队
           processing:
             description: 订单仍在处理中
             status: 202

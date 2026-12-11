@@ -2425,15 +2425,16 @@ def _handler(
                     iter(query.get("__scenario", [])), None
                 )
                 ordered_variant = None
+                ordered_playback_state = None
                 if (
-                    not explicit_variant
+                    not route.get("har_imported")
+                    and not explicit_variant
                     and not explicit_scenario
-                    and not route.get("har_imported")
-                    and not rule_store.has_rules(route_id(route))
                 ):
                     with playback_lock:
                         ordered_variant = playback_store.next_variant_id(route_id(route))
                         if ordered_variant is not None:
+                            ordered_playback_state = playback_store.get(route_id(route))
                             response = variant_store.response(route_id(route), ordered_variant)
                             if response["id"] != ordered_variant:
                                 self._send_json(
@@ -2490,6 +2491,24 @@ def _handler(
                             if matched_rule is not None
                             else None
                         )
+                        if ordered_playback_state is not None:
+                            logged_request.update(
+                                {
+                                    "response_variant_id": response_id,
+                                    "ordered_playback_step": ordered_playback_state[
+                                        "current_step"
+                                    ],
+                                    "ordered_playback_step_total": len(
+                                        ordered_playback_state["steps"]
+                                    ),
+                                    "ordered_playback_request_in_step": ordered_playback_state[
+                                        "requests_in_step"
+                                    ],
+                                    "ordered_playback_mode": ordered_playback_state[
+                                        "mode"
+                                    ],
+                                }
+                            )
                 response["headers"] = response_headers
                 latency_ms = response.get("latency_ms", 0)
                 if latency_ms:

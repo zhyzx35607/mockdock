@@ -52,7 +52,10 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         self.tempdir = tempfile.TemporaryDirectory(dir=ROOT)
         self.spec_path = Path(self.tempdir.name) / "openapi.yaml"
         self.spec_path.write_text(SPEC, encoding="utf-8")
-        self.server = create_server(self.spec_path, port=0)
+        self.har_store_path = Path(self.tempdir.name) / "har-routes.json"
+        self.server = create_server(
+            self.spec_path, port=0, har_store_path=self.har_store_path
+        )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -110,9 +113,15 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         return next(item for item in result["routes"] if item["id"] == self.route_id)
 
     def _request_and_assert_progress(
-        self, expected_status, expected_body, step, requests_in_step, total_requests
+        self,
+        expected_status,
+        expected_body,
+        step,
+        requests_in_step,
+        total_requests,
+        order_id="order-001",
     ):
-        code, body = request_json(self.base_url + "/orders/order-001")
+        code, body = request_json(self.base_url + f"/orders/{order_id}")
         self.assertEqual((code, body), (expected_status, expected_body))
         state = self._state()
         self.assertEqual(state["current_step"], step)
@@ -126,8 +135,9 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         processing = {"status": "processing"}
         success = {"status": "success"}
 
-        self._request_and_assert_progress(202, processing, 1, 1, 1)
-        self._request_and_assert_progress(202, processing, 1, 2, 2)
+        self._request_and_assert_progress(202, processing, 1, 1, 1, "order-001")
+        # 路径参数不同，但仍属于同一个 OpenAPI 路由播放序列。
+        self._request_and_assert_progress(202, processing, 1, 2, 2, "order-002")
         self._request_and_assert_progress(200, success, 2, 1, 3)
         held = self._request_and_assert_progress(200, success, 2, None, 4)
         self.assertTrue(held["held"])
@@ -156,6 +166,120 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
 
         reset_state = self._request_and_assert_progress(202, processing, 1, 1, 1)
         self.assertFalse(reset_state["held"])
+
+    def test_har_route_keeps_its_saved_response_when_playback_is_configured(self):
+        self._configure("hold")
+        har = {
+            "log": {
+                "version": "1.2",
+                "entries": [
+                    {
+                        "request": {
+                            "method": "GET",
+                            "url": "http://example.test/har-jobs/7?state=recent",
+                            "headers": [],
+                        },
+                        "response": {
+                            "status": 206,
+                            "headers": [
+                                {
+                                    "name": "Content-Type",
+                                    "value": "application/json",
+                                }
+                            ],
+                            "content": {
+                                "mimeType": "application/json",
+                                "text": '{"status":"archived"}',
+                            },
+                        },
+                    }
+                ],
+            }
+        }
+        code, imported = request_json(
+            self.base_url + "/_mockdock/har/import",
+            "POST",
+            {"har": har, "selected": [0]},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(imported["routes"][0]["status"], 206)
+
+        code, body = request_json(
+            self.base_url + "/har-jobs/7?state=recent"
+        )
+        self.assertEqual((code, body), (206, {"status": "archived"}))
+        self.assertEqual(self._state()["total_requests"], 0)
+
+        # HAR 路由不注册到变体或播放存储；OpenAPI 路由仍正常推进。
+        state = self._request_and_assert_progress(202, {"status": "processing"}, 1, 1, 1)
+        self.assertEqual(state["total_requests"], 1)
+
+    def test_playback_precedes_rules_and_explicit_choices_do_not_advance(self):
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+        code, _ = request_json(
+            rules_endpoint,
+            "PUT",
+            {
+                "route_id": self.route_id,
+                "rules": [
+                    {
+                        "id": "always-processing",
+                        "name": "始终处理中",
+                        "enabled": True,
+                        "response_variant_id": self.processing_id,
+                        "conditions": [],
+                    }
+                ],
+                "default_response_id": self.processing_id,
+            },
+        )
+        self.assertEqual(code, 200)
+        code, _ = request_json(
+            self.base_url + "/_mockdock/ordered-response-playback",
+            "PUT",
+            {
+                "route_id": self.route_id,
+                "steps": [
+                    {"variant_id": self.success_id, "repeat": 1},
+                    {"variant_id": self.processing_id, "repeat": 1},
+                ],
+                "mode": "hold",
+            },
+        )
+        self.assertEqual(code, 200)
+
+        # 配置的路由序列优先于命中的规则。
+        code, body = request_json(self.base_url + "/orders/order-002")
+        self.assertEqual((code, body), (200, {"status": "success"}))
+        state = self._state()
+        self.assertEqual(state["total_requests"], 1)
+        self.assertEqual(state["current_step"], 1)
+
+        # 单次显式选择变体或场景不消耗播放步骤。
+        for selector in ("__mockdock_variant", "__scenario"):
+            code, body = request_json(
+                self.base_url + f"/orders/order-002?{selector}=processing"
+            )
+            self.assertEqual((code, body), (202, {"status": "processing"}))
+            self.assertEqual(self._state()["total_requests"], 1)
+
+        code, body = request_json(self.base_url + "/orders/order-002")
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        state = self._state()
+        self.assertEqual(state["total_requests"], 2)
+        self.assertTrue(state["completed"])
+
+        code, log = request_json(self.base_url + "/_mockdock/request-log")
+        self.assertEqual(code, 200)
+        playback_entry = max(
+            (entry for entry in log["requests"] if entry.get("path") == "/orders/order-002"),
+            key=lambda entry: entry["id"],
+        )
+        self.assertEqual(playback_entry["response_variant_id"], self.processing_id)
+        self.assertEqual(playback_entry["ordered_playback_step"], 2)
+        self.assertEqual(playback_entry["ordered_playback_step_total"], 2)
+        self.assertEqual(playback_entry["ordered_playback_request_in_step"], 1)
+        self.assertEqual(playback_entry["ordered_playback_mode"], "hold")
 
 
 if __name__ == "__main__":

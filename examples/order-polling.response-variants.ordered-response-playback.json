@@ -3,8 +3,12 @@
     "GET /api/orders/{orderId}": {
       "steps": [
         {
+          "variant_id": "queued",
+          "repeat": 1
+        },
+        {
           "variant_id": "processing",
-          "repeat": 2
+          "repeat": 1
         },
         {
           "variant_id": "succeeded",

@@ -79,6 +79,28 @@ async function assertMockResponse(baseUrl, pathAndQuery, expected) {
   assert.equal(response.headers.get('x-mockdock-scenario-id'), expected.id);
 }
 
+async function assertPlaybackLog(baseUrl, routePath, mode, expected) {
+  const { requests } = await apiRequest(baseUrl, '/_mockdock/request-log');
+  const routeRequests = requests.filter(request => request.route === routePath);
+  assert(routeRequests.length >= expected.length, `expected ${expected.length} logged requests for ${routePath}`);
+  expected.forEach(([variantId, step], index) => {
+    const request = routeRequests[index];
+    assert.deepEqual({
+      response_variant_id: request.response_variant_id,
+      ordered_playback_step: request.ordered_playback_step,
+      ordered_playback_step_total: request.ordered_playback_step_total,
+      ordered_playback_request_in_step: request.ordered_playback_request_in_step,
+      ordered_playback_mode: request.ordered_playback_mode
+    }, {
+      response_variant_id: variantId,
+      ordered_playback_step: step,
+      ordered_playback_step_total: 3,
+      ordered_playback_request_in_step: 1,
+      ordered_playback_mode: mode
+    });
+  });
+}
+
 async function waitForProgress(page, parts) {
   await page.waitForFunction(expected => {
     const text = document.querySelector('#ordered-playback-progress')?.textContent || '';
@@ -98,6 +120,12 @@ async function waitForProgress(page, parts) {
     '  /api/orders/{orderId}:',
     '    get:',
     '      summary: 查询订单状态',
+    '      parameters:',
+    '        - name: orderId',
+    '          in: path',
+    '          required: true',
+    '          schema:',
+    '            type: string',
     '      responses:',
     "        '200':",
     '          description: 默认响应',
@@ -114,6 +142,14 @@ async function waitForProgress(page, parts) {
     const baseUrl = await ready;
     await waitForServer(baseUrl);
     const routeId = 'GET /api/orders/{orderId}';
+    const queued = {
+      id: 'polling-queued',
+      name: '订单排队中',
+      status: 202,
+      headers: {},
+      body: { orderId: 'order-1001', status: 'queued' },
+      body_type: 'json'
+    };
     const processing = {
       id: 'polling-processing',
       name: '订单处理中',
@@ -132,6 +168,10 @@ async function waitForProgress(page, parts) {
     };
     await apiRequest(baseUrl, '/_mockdock/response-variants', 'POST', {
       route_id: routeId,
+      variant: queued
+    });
+    await apiRequest(baseUrl, '/_mockdock/response-variants', 'POST', {
+      route_id: routeId,
       variant: processing
     });
     await apiRequest(baseUrl, '/_mockdock/response-variants', 'POST', {
@@ -147,44 +187,79 @@ async function waitForProgress(page, parts) {
     await page.locator('#routes button.route').filter({ hasText: '/api/orders/{orderId}' }).click();
     await page.locator('#ordered-response-playback').waitFor();
     await page.locator('#ordered-playback-add-step').click();
-    await page.locator('#ordered-playback-variant-0').selectOption(processing.id);
-    await page.locator('#ordered-playback-repeat-0').fill('2');
+    await page.locator('#ordered-playback-variant-0').selectOption(queued.id);
+    await page.locator('#ordered-playback-repeat-0').fill('1');
     await page.locator('#ordered-playback-add-step').click();
-    await page.locator('#ordered-playback-variant-1').selectOption(success.id);
+    await page.locator('#ordered-playback-variant-1').selectOption(processing.id);
     await page.locator('#ordered-playback-repeat-1').fill('1');
+    await page.locator('#ordered-playback-add-step').click();
+    await page.locator('#ordered-playback-variant-2').selectOption(success.id);
+    await page.locator('#ordered-playback-repeat-2').fill('1');
     assert.match(await page.locator('#ordered-response-playback').innerText(), /按请求参数匹配规则/);
     await page.locator('#ordered-playback-save').click();
     await page.locator('#ordered-playback-status').getByText('顺序播放已保存').waitFor();
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次']);
+    await waitForProgress(page, ['当前第 1 步 / 3', '本步已返回 0/1 次']);
 
     const orderUrl = '/api/orders/order-1001';
-    await assertMockResponse(baseUrl, orderUrl + '?poll=1', { status: 202, body: processing.body, id: processing.id });
+    await assertMockResponse(baseUrl, orderUrl + '?poll=1', { status: 202, body: queued.body, id: queued.id });
     await assertMockResponse(baseUrl, orderUrl + '?poll=2', { status: 202, body: processing.body, id: processing.id });
     await assertMockResponse(baseUrl, orderUrl + '?poll=3', { status: 200, body: success.body, id: success.id });
     await assertMockResponse(baseUrl, orderUrl + '?poll=4', { status: 200, body: success.body, id: success.id });
     await waitForProgress(page, [
-      '当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 4 次请求'
+      '当前第 3 步 / 3', '本步已返回 1/1 次', '已保持最后一步', '累计 4 次请求'
+    ]);
+    await assertPlaybackLog(baseUrl, '/api/orders/{orderId}', 'hold', [
+      [success.id, 3], [success.id, 3], [processing.id, 2], [queued.id, 1]
     ]);
 
     await page.locator('#ordered-playback-mode').selectOption('loop');
     await page.locator('#ordered-playback-save').click();
     await page.locator('#ordered-playback-status').getByText('顺序播放已保存').waitFor();
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '循环播放']);
-    await assertMockResponse(baseUrl, orderUrl, { status: 202, body: processing.body, id: processing.id });
+    await waitForProgress(page, ['当前第 1 步 / 3', '本步已返回 0/1 次', '循环播放']);
+    await assertMockResponse(baseUrl, orderUrl, { status: 202, body: queued.body, id: queued.id });
     await assertMockResponse(baseUrl, orderUrl, { status: 202, body: processing.body, id: processing.id });
     await assertMockResponse(baseUrl, orderUrl, { status: 200, body: success.body, id: success.id });
-    await assertMockResponse(baseUrl, orderUrl, { status: 202, body: processing.body, id: processing.id });
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '循环播放', '累计 4 次请求']);
+    await assertMockResponse(baseUrl, orderUrl, { status: 202, body: queued.body, id: queued.id });
+    await waitForProgress(page, [
+      '当前第 1 步 / 3', '本步已返回 1/1 次', '循环播放', '累计 4 次请求'
+    ]);
+    await assertPlaybackLog(baseUrl, '/api/orders/{orderId}', 'loop', [
+      [queued.id, 1], [success.id, 3], [processing.id, 2], [queued.id, 1]
+    ]);
 
-    await assertMockResponse(baseUrl, orderUrl, { status: 202, body: processing.body, id: processing.id });
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 2/2 次', '累计 5 次请求']);
     await page.locator('#ordered-playback-reset').click();
     await page.locator('#ordered-playback-status').getByText('播放进度已重置').waitFor();
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '累计 0 次请求']);
-    await assertMockResponse(baseUrl, orderUrl, { status: 202, body: processing.body, id: processing.id });
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
+    await waitForProgress(page, ['当前第 1 步 / 3', '本步已返回 0/1 次', '累计 0 次请求']);
+    await page.locator('input[data-name="orderId"]').fill('order-1001');
+    assert.equal(await page.locator('#scenario-select').inputValue(), '');
+    assert.equal(await page.locator('#scenario-select').locator('option:checked').innerText(), '按顺序播放');
+    const sendViaPage = async (expectedStatus, expectedBody) => {
+      await page.locator('#detail .actions button.send').click();
+      await page.waitForFunction(body => {
+        const output = document.querySelector('#detail > section.response > pre')?.textContent || '';
+        return output.includes(`"status": "${body.status}"`);
+      }, expectedBody);
+      assert.match(await page.locator('#response-status').innerText(), new RegExp('^' + expectedStatus + ' '));
+      assert.deepEqual(JSON.parse(await page.locator('#detail > section.response > pre').innerText()), expectedBody);
+    };
+    await sendViaPage(202, queued.body);
+    await waitForProgress(page, ['当前第 1 步 / 3', '本步已返回 1/1 次', '累计 1 次请求']);
+    await sendViaPage(202, processing.body);
+    await waitForProgress(page, ['当前第 2 步 / 3', '本步已返回 1/1 次', '累计 2 次请求']);
+    await sendViaPage(200, success.body);
+    await waitForProgress(page, ['当前第 3 步 / 3', '本步已返回 1/1 次', '累计 3 次请求']);
+    await page.locator('#request-log-tab').click();
+    await page.waitForFunction(() => {
+      const latest = document.querySelector('#request-log-list .request-record');
+      return latest?.textContent.includes('polling-success') && latest.textContent.includes('第 3 步 / 3');
+    });
+    const latestRequest = page.locator('#request-log-list .request-record').first();
+    await latestRequest.locator('summary').click();
+    assert.match(await latestRequest.innerText(), /命中响应[\s\S]*polling-success/);
+    assert.match(await latestRequest.innerText(), /顺序播放进度[\s\S]*第 3 步 \/ 3[\s\S]*循环播放/);
+
     assert.deepEqual(pageErrors, []);
-    console.log('顺序播放浏览器烟测通过：网页配置后，真实 HTTP 请求验证保持末步、循环与网页重置进度。');
+    console.log('顺序播放浏览器烟测通过：网页配置后，真实 HTTP 请求验证保持末步、循环及网页试请求重置。');
   } finally {
     if (browser) await browser.close();
     await stopMockServer(child);
