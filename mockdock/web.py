@@ -2780,6 +2780,7 @@ def index_html():
                 const ruleDraft = requestRuleDrafts.get(routeId);
                 if (ruleDraft && ruleDraft.default_response_id === source.id) ruleDraft.default_response_id = responseVariants.get(routeId).selected;
                 creatingVariantFor.delete(routeId);
+                if (activeScenarioSelectionSync) activeScenarioSelectionSync();
                 renderResponseVariantPanel(route, '响应场景已删除');
                 refreshRequestRulePanel(route, '响应场景已删除');
                 refreshOrderedPlaybackPanel(route, '响应场景已删除，请检查播放步骤中的场景选择。');
@@ -2838,6 +2839,7 @@ def index_html():
                 });
                 responseVariants.set(routeId, { ...saved, variants: variants.concat(result.variant) });
                 creatingVariantFor.delete(routeId);
+                if (activeScenarioSelectionSync) activeScenarioSelectionSync();
                 renderResponseVariantPanel(route, '场景已创建，可从上方设为默认场景');
                 refreshRequestRulePanel(route, '响应场景已创建');
                 refreshOrderedPlaybackPanel(route, '响应场景已创建');
@@ -2861,6 +2863,7 @@ def index_html():
                   const ruleDraft = requestRuleDrafts.get(routeId);
                   if (ruleDraft) ruleDraft.default_response_id = nextSelected;
                 }
+                if (activeScenarioSelectionSync) activeScenarioSelectionSync();
                 renderResponseVariantPanel(route, '响应场景已保存');
                 refreshRequestRulePanel(route, '响应场景已保存');
                 refreshOrderedPlaybackPanel(route, '响应场景已保存');
@@ -2909,6 +2912,7 @@ def index_html():
             if (ruleState) requestRules.set(routeId, { ...ruleState, selected: selection.value });
             const ruleDraft = requestRuleDrafts.get(routeId);
             if (ruleDraft) ruleDraft.default_response_id = selection.value;
+            if (routes[active] === route && activeScenarioSelectionSync) activeScenarioSelectionSync(false, true);
             creatingVariantFor.delete(routeId);
             renderResponseVariantPanel(route, '当前响应已保存并生效');
             refreshRequestRulePanel(route, '当前响应已保存并生效');
@@ -4074,8 +4078,8 @@ def index_html():
           if (typeof status === 'string' && /^\d+$/.test(status)) status = Number(status);
           return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
         };
-        const savedVariants = responseVariants.get(routeId);
-        const scenarios = new Map();
+        let savedVariants = responseVariants.get(routeId);
+        let scenarios = new Map();
         if (savedVariants && Array.isArray(savedVariants.variants) && savedVariants.variants.length) {
           savedVariants.variants.forEach(variant => {
             const status = scenarioStatus(variant);
@@ -4087,12 +4091,12 @@ def index_html():
             if (status !== null) scenarios.set(name, { ...rawScenarios[name], id: name, name, enabled: true, latency_ms: 0, status });
           });
         }
-        const allScenarioNames = Array.from(scenarios.keys());
-        const scenarioNames = allScenarioNames.filter(name => scenarios.get(name).enabled !== false);
+        let allScenarioNames = Array.from(scenarios.keys());
+        let scenarioNames = allScenarioNames.filter(name => scenarios.get(name).enabled !== false);
         const configuredDefaultName = savedVariants && savedVariants.selected != null
           ? String(savedVariants.selected)
           : (extension.default == null ? null : String(extension.default));
-        const configuredDefault = configuredDefaultName !== null && scenarios.has(configuredDefaultName)
+        let configuredDefault = configuredDefaultName !== null && scenarios.has(configuredDefaultName)
           ? configuredDefaultName
           : null;
         let openAPIDefaultName = 'default';
@@ -4103,14 +4107,14 @@ def index_html():
             openAPIDefaultName = 'openapi-default-' + suffix++;
           }
         }
-        const hasOpenAPIDefault = !savedVariants && scenarioNames.length > 0 && !configuredDefault;
+        let hasOpenAPIDefault = !savedVariants && scenarioNames.length > 0 && !configuredDefault;
         const globalValue = route.document['x-mockdock-global-scenario'];
         const globalScenario = globalValue == null ? null : String(globalValue);
-        const initialScenario = [configuredDefault, globalScenario].find(name => name && scenarioNames.includes(name));
+        let initialScenario = [configuredDefault, globalScenario].find(name => name && scenarioNames.includes(name));
         const scenarioSelect = el('select');
         scenarioSelect.id = 'scenario-select';
         scenarioSelect.setAttribute('aria-label', '响应场景');
-        const baseScenarioValue = initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]);
+        let baseScenarioValue = initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]);
         if (scenarioNames.length) {
           if (wasPlaybackConfigured || hasConfiguredRules()) {
             const automaticOption = el('option', wasPlaybackConfigured ? '按顺序播放' : '按请求规则和默认场景自动选择');
@@ -4144,7 +4148,9 @@ def index_html():
         });
         detailScenarioSelect.value = scenarioSelect.value;
         detailScenarioSelect.disabled = scenarioSelect.disabled;
-        detail.append(field('响应场景', scenarioSelect, scenarioNames.length ? '' : '（此接口未配置具名场景）'));
+        const scenarioField = field('响应场景', scenarioSelect, scenarioNames.length ? '' : '（此接口未配置具名场景）');
+        const scenarioFieldLabel = scenarioField.querySelector('label');
+        detail.append(scenarioField);
         const scenarioHint = el('p', '', 'scenario-hint');
         scenarioHint.setAttribute('aria-live', 'polite');
         const updateScenarioHint = () => {
@@ -4177,25 +4183,76 @@ def index_html():
           scenarioHint.textContent = '本次试请求将返回 HTTP ' + status + latency + description;
           detailScenarioHint.textContent = 'HTTP ' + status + latency + description + (configuredDefault === scenarioSelect.value ? ' · 接口默认场景' : '');
         };
-        activeScenarioSelectionSync = (forcePlaybackSelection = false) => {
+        activeScenarioSelectionSync = (forcePlaybackSelection = false, selectDefaultScenario = false) => {
           if (routes[active] !== route) return;
           const selectionBeforeSync = scenarioSelect.value;
+          savedVariants = responseVariants.get(routeId);
+          scenarios = new Map();
+          if (savedVariants && Array.isArray(savedVariants.variants) && savedVariants.variants.length) {
+            savedVariants.variants.forEach(variant => {
+              const status = scenarioStatus(variant);
+              if (status !== null) scenarios.set(String(variant.id), { ...variant, status });
+            });
+          } else {
+            Object.keys(rawScenarios).forEach(name => {
+              const status = scenarioStatus(rawScenarios[name]);
+              if (status !== null) scenarios.set(name, { ...rawScenarios[name], id: name, name, enabled: true, latency_ms: 0, status });
+            });
+          }
+          allScenarioNames = Array.from(scenarios.keys());
+          scenarioNames = allScenarioNames.filter(name => scenarios.get(name).enabled !== false);
+          const latestDefaultName = savedVariants && savedVariants.selected != null
+            ? String(savedVariants.selected)
+            : (extension.default == null ? null : String(extension.default));
+          configuredDefault = latestDefaultName !== null && scenarios.has(latestDefaultName)
+            ? latestDefaultName
+            : null;
+          openAPIDefaultName = 'default';
+          if (scenarios.has(openAPIDefaultName)) {
+            openAPIDefaultName = 'openapi-default';
+            let suffix = 2;
+            while (scenarios.has(openAPIDefaultName)) openAPIDefaultName = 'openapi-default-' + suffix++;
+          }
+          hasOpenAPIDefault = !savedVariants && scenarioNames.length > 0 && !configuredDefault;
+          initialScenario = [configuredDefault, globalScenario].find(name => name && scenarioNames.includes(name));
+          baseScenarioValue = initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]);
           const playbackConfigured = playbackIsConfigured(orderedPlaybackRoutes.get(routeId));
           const rulesConfigured = hasConfiguredRules();
           const rulesJustConfigured = rulesConfigured && !wasConfiguredRules;
           const rulesJustCleared = !rulesConfigured && wasConfiguredRules;
-          const shouldHaveAutomaticOption = scenarioNames.length && (playbackConfigured || rulesConfigured);
-          let automaticOption = Array.from(scenarioSelect.options).find(option => option.value === '');
-          if (shouldHaveAutomaticOption && !automaticOption) {
-            automaticOption = el('option', '');
-            automaticOption.value = '';
-            scenarioSelect.insertBefore(automaticOption, scenarioSelect.firstChild);
-          } else if (!shouldHaveAutomaticOption && automaticOption) {
-            automaticOption.remove();
+          scenarioSelect.replaceChildren();
+          if (scenarioNames.length) {
+            if (playbackConfigured || rulesConfigured) {
+              const automaticOption = el('option', playbackConfigured ? '按顺序播放' : '按请求规则和默认场景自动选择');
+              automaticOption.value = '';
+              scenarioSelect.append(automaticOption);
+            }
+            if (hasOpenAPIDefault) {
+              const option = el('option', 'OpenAPI 默认响应');
+              option.value = openAPIDefaultName;
+              scenarioSelect.append(option);
+            }
+            allScenarioNames.forEach(name => {
+              const scenario = scenarios.get(name);
+              const disabledLabel = scenario.enabled === false ? ' · 已停用' : '';
+              const option = el('option', (scenario.name || name) + ' · HTTP ' + scenario.status +
+                (scenario.latency_ms ? ' · 延迟 ' + scenario.latency_ms + ' 毫秒' : '') +
+                (scenario.description ? ' · ' + scenario.description : '') + disabledLabel);
+              option.value = name;
+              option.disabled = scenario.enabled === false;
+              scenarioSelect.append(option);
+            });
+          } else {
+            scenarioSelect.append(el('option', '默认响应'));
           }
-          if (automaticOption) {
-            automaticOption.textContent = playbackConfigured ? '按顺序播放' : '按请求规则和默认场景自动选择';
-          }
+          scenarioSelect.disabled = !scenarioNames.length;
+          const requestedSelection = selectDefaultScenario
+            ? ((playbackConfigured || rulesConfigured) ? '' : baseScenarioValue)
+            : selectionBeforeSync;
+          const requestedOption = Array.from(scenarioSelect.options).find(option => option.value === requestedSelection && !option.disabled);
+          scenarioSelect.value = requestedOption ? requestedSelection : baseScenarioValue;
+          if (!scenarioNames.length) scenarioSelect.value = '';
+          scenarioFieldLabel.textContent = '响应场景' + (scenarioNames.length ? '' : ' （此接口未配置具名场景）');
 
           const playbackJustConfigured = playbackConfigured && !wasPlaybackConfigured;
           const playbackJustCleared = !playbackConfigured && wasPlaybackConfigured;
