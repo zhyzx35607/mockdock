@@ -223,6 +223,24 @@ def index_html():
     .state-mapping-label { margin: 12px 0 6px; color: #445563; font-size: 12px; font-weight: 650; }
     .state-scenario-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .state-scenario-actions button { min-height: 34px; padding: 0 10px; }
+    .collection-view { display: block; max-width: 1440px; margin: 0 auto; padding: 22px; }
+    .collection-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .collection-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+    .collection-toolbar h1 { margin: 0 auto 0 0; }
+    .collection-layout { display: grid; grid-template-columns: minmax(260px, .75fr) minmax(0, 1.25fr); gap: 18px; }
+    .collection-create, .collection-detail { min-width: 0; padding: 16px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .collection-create h2, .collection-detail h2 { margin: 0 0 8px; font-size: 15px; }
+    .collection-create textarea { min-height: 130px; }
+    .collection-list { display: grid; gap: 6px; max-height: 350px; overflow: auto; margin-top: 12px; }
+    .collection-option { display: grid; gap: 3px; width: 100%; padding: 10px; border: 1px solid #e1e7eb; border-radius: 6px; text-align: left; color: #263642; background: #fff; cursor: pointer; }
+    .collection-option.active, .collection-option:hover { border-color: #8ab6a7; background: #eff7f3; }
+    .collection-option span { color: #71808c; font: 11px/1.5 "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+    .collection-detail-meta { margin: 0 0 12px; color: #71808c; font: 12px/1.6 "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+    .collection-records { min-height: 280px; font: 12px/1.6 "IBM Plex Mono", monospace; }
+    .collection-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .collection-status { min-height: 20px; margin: 10px 0 0; color: #71808c; font-size: 13px; }
+    .collection-status.error { color: #ae3434; }
+    @media (max-width: 760px) { .collection-view { padding: 12px; } .collection-panel { padding: 18px; } .collection-toolbar h1 { width: 100%; } .collection-layout { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .state-view { padding: 12px; } .state-panel { padding: 18px; } .state-toolbar h1 { width: 100%; } .state-mapping { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
@@ -320,6 +338,7 @@ def index_html():
     <button id="request-log-tab" type="button">请求日志</button>
     <button id="webhook-capture-tab" type="button">临时 Webhook</button>
     <button id="state-tab" type="button">项目状态</button>
+    <button id="collections-tab" type="button">数据集合</button>
   </nav>
   <main id="request-log-page" class="request-log-page" hidden>
     <aside>
@@ -372,6 +391,28 @@ def index_html():
       <textarea id="project-state-json" class="state-json" spellcheck="false" aria-label="项目状态 JSON"></textarea>
       <div class="state-actions"><button id="save-project-state" class="primary" type="button">保存状态</button></div>
       <p id="project-state-status" class="state-status" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <main id="collections-page" class="collection-view" hidden>
+    <section class="collection-panel" aria-labelledby="collections-title">
+      <div class="collection-toolbar">
+        <h1 id="collections-title">临时数据集合</h1>
+        <button id="reload-collections" class="secondary" type="button">重新读取</button>
+      </div>
+      <p class="subtitle">为 Mock 路由配置集合路径和初始 JSON 记录。请求产生的数据保存在当前服务进程中，可随时重置。</p>
+      <div class="collection-layout">
+        <section class="collection-create" aria-labelledby="collection-create-title">
+          <h2 id="collection-create-title">新建集合</h2>
+          <label class="field" for="collection-name">集合名称<input id="collection-name" type="text" maxlength="100" placeholder="例如：用户列表"></label>
+          <label class="field" for="collection-base-path">路由路径<input id="collection-base-path" type="text" placeholder="例如：/api/users"></label>
+          <label class="field" for="collection-id-field">记录 ID 字段<input id="collection-id-field" type="text" value="id"></label>
+          <label class="field" for="collection-initial-records">初始记录 JSON 数组<textarea id="collection-initial-records" spellcheck="false">[]</textarea></label>
+          <div class="collection-actions"><button id="create-collection" class="send" type="button">创建集合</button></div>
+          <p id="collection-create-status" class="collection-status" role="status" aria-live="polite"></p>
+          <div id="collection-list" class="collection-list" aria-label="已创建的数据集合"><div class="empty">正在读取数据集合…</div></div>
+        </section>
+        <section id="collection-detail" class="collection-detail" aria-live="polite"><div class="empty">选择一个集合查看和编辑当前记录。</div></section>
+      </div>
     </section>
   </main>
   <main id="routes-page">
@@ -609,6 +650,13 @@ def index_html():
       const routesPage = document.querySelector('#routes-page');
       const statePage = document.querySelector('#state-page');
       const stateTab = document.querySelector('#state-tab');
+      const collectionsPage = document.querySelector('#collections-page');
+      const collectionsTab = document.querySelector('#collections-tab');
+      const collectionList = document.querySelector('#collection-list');
+      const collectionCreateStatus = document.querySelector('#collection-create-status');
+      let statefulCollections = [];
+      let selectedCollectionId = '';
+      let collectionLoadSequence = 0;
       const projectStateJson = document.querySelector('#project-state-json');
       const projectStateStatus = document.querySelector('#project-state-status');
       const sequencesTab = document.querySelector('#sequences-tab');
@@ -1061,6 +1109,7 @@ def index_html():
       function showPage(page) {
         routesPage.hidden = page !== 'routes';
         statePage.hidden = page !== 'state';
+        collectionsPage.hidden = page !== 'collections';
         sequenceView.hidden = page !== 'sequences';
         comparisonPage.hidden = page !== 'comparison';
         openapiImportPage.hidden = page !== 'openapi-import';
@@ -1070,6 +1119,7 @@ def index_html():
         requestLogPage.hidden = page !== 'request-log';
         webhookCapturePage.hidden = page !== 'webhook-capture';
         stateTab.classList.toggle('active', page === 'state');
+        collectionsTab.classList.toggle('active', page === 'collections');
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
@@ -1082,6 +1132,11 @@ def index_html():
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
+      collectionsTab.addEventListener('click', async () => {
+        showPage('collections');
+        await loadStatefulCollections();
+      });
+      document.querySelector('#reload-collections').addEventListener('click', loadStatefulCollections);
       stateTab.addEventListener('click', async () => {
         showPage('state');
         await loadProjectState();
@@ -2921,6 +2976,189 @@ def index_html():
           setProjectStateStatus('项目状态已清空，接口将恢复初始响应。');
         } catch (error) {
           setProjectStateStatus('重置失败：' + error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      async function statefulCollectionApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function setCollectionCreateStatus(message, failed = false) {
+        collectionCreateStatus.textContent = message;
+        collectionCreateStatus.className = 'collection-status' + (failed ? ' error' : '');
+      }
+
+      function setCollectionDetailStatus(status, message, failed = false) {
+        status.textContent = message;
+        status.className = 'collection-status' + (failed ? ' error' : '');
+      }
+
+      function renderStatefulCollectionList() {
+        collectionList.replaceChildren();
+        if (!statefulCollections.length) {
+          collectionList.append(el('div', '还没有数据集合。', 'empty'));
+          return;
+        }
+        for (const collection of statefulCollections) {
+          const option = el('button', undefined, 'collection-option' + (collection.id === selectedCollectionId ? ' active' : ''));
+          option.type = 'button';
+          option.append(el('strong', collection.name));
+          const count = Array.isArray(collection.records) ? collection.records.length : 0;
+          option.append(el('span', collection.base_path + ' · ' + collection.id_field + ' · ' + count + ' 条记录'));
+          option.addEventListener('click', () => loadStatefulCollection(collection.id));
+          collectionList.append(option);
+        }
+      }
+
+      function showCollectionPlaceholder(message) {
+        const detail = document.querySelector('#collection-detail');
+        detail.replaceChildren(el('div', message, 'empty'));
+      }
+
+      function renderStatefulCollectionDetail(collection) {
+        const detail = document.querySelector('#collection-detail');
+        detail.replaceChildren();
+        const title = el('h2', collection.name);
+        const meta = el('p', collection.base_path + ' · ID 字段：' + collection.id_field + ' · ' + collection.records.length + ' 条记录', 'collection-detail-meta');
+        const label = el('label', '当前记录 JSON', 'field');
+        const records = document.createElement('textarea');
+        records.spellcheck = false;
+        records.className = 'collection-records';
+        records.value = JSON.stringify(collection.records, null, 2);
+        label.append(records);
+        const actions = el('div', undefined, 'collection-actions');
+        const saveButton = el('button', '保存记录', 'send');
+        saveButton.type = 'button';
+        const resetButton = el('button', '一键重置', 'secondary');
+        resetButton.type = 'button';
+        const deleteButton = el('button', '删除集合', 'secondary');
+        deleteButton.type = 'button';
+        actions.append(saveButton, resetButton, deleteButton);
+        const status = el('p', '', 'collection-status');
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        detail.append(title, meta, label, actions, status);
+
+        saveButton.addEventListener('click', async () => {
+          saveButton.disabled = true;
+          try {
+            const updatedRecords = JSON.parse(records.value || '[]');
+            if (!Array.isArray(updatedRecords)) throw new Error('记录必须是 JSON 数组');
+            const result = await statefulCollectionApi('/_mockdock/stateful-collections/' + encodeURIComponent(collection.id), {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ records: updatedRecords })
+            });
+            const updated = result.collection || result;
+            statefulCollections = statefulCollections.map(item => item.id === updated.id ? updated : item);
+            renderStatefulCollectionList();
+            renderStatefulCollectionDetail(updated);
+            setCollectionDetailStatus(document.querySelector('#collection-detail .collection-status'), '记录已保存，也已设为重置时使用的初始数据。');
+          } catch (error) {
+            setCollectionDetailStatus(status, '保存失败：' + error.message, true);
+          } finally {
+            saveButton.disabled = false;
+          }
+        });
+
+        resetButton.addEventListener('click', async () => {
+          resetButton.disabled = true;
+          try {
+            const result = await statefulCollectionApi('/_mockdock/stateful-collections/' + encodeURIComponent(collection.id) + '/reset', { method: 'POST' });
+            const resetCollection = result.collection || result;
+            statefulCollections = statefulCollections.map(item => item.id === resetCollection.id ? resetCollection : item);
+            renderStatefulCollectionList();
+            renderStatefulCollectionDetail(resetCollection);
+            setCollectionDetailStatus(document.querySelector('#collection-detail .collection-status'), '已恢复为初始记录。');
+          } catch (error) {
+            setCollectionDetailStatus(status, '重置失败：' + error.message, true);
+          } finally {
+            resetButton.disabled = false;
+          }
+        });
+
+        deleteButton.addEventListener('click', async () => {
+          deleteButton.disabled = true;
+          try {
+            await statefulCollectionApi('/_mockdock/stateful-collections/' + encodeURIComponent(collection.id), { method: 'DELETE' });
+            selectedCollectionId = '';
+            statefulCollections = statefulCollections.filter(item => item.id !== collection.id);
+            renderStatefulCollectionList();
+            showCollectionPlaceholder('集合已删除。');
+          } catch (error) {
+            setCollectionDetailStatus(status, '删除失败：' + error.message, true);
+          } finally {
+            deleteButton.disabled = false;
+          }
+        });
+      }
+
+      async function loadStatefulCollection(collectionId) {
+        selectedCollectionId = collectionId;
+        const loadSequence = ++collectionLoadSequence;
+        renderStatefulCollectionList();
+        showCollectionPlaceholder('正在读取集合记录…');
+        try {
+          const result = await statefulCollectionApi('/_mockdock/stateful-collections/' + encodeURIComponent(collectionId));
+          if (loadSequence !== collectionLoadSequence || selectedCollectionId !== collectionId) return;
+          const collection = result.collection || result;
+          renderStatefulCollectionDetail(collection);
+        } catch (error) {
+          if (loadSequence !== collectionLoadSequence || selectedCollectionId !== collectionId) return;
+          showCollectionPlaceholder('读取失败：' + error.message);
+        }
+      }
+
+      async function loadStatefulCollections(preferredId = selectedCollectionId) {
+        collectionList.replaceChildren(el('div', '正在读取数据集合…', 'empty'));
+        try {
+          const result = await statefulCollectionApi('/_mockdock/stateful-collections');
+          statefulCollections = result.collections || [];
+          const selected = statefulCollections.find(collection => collection.id === preferredId);
+          selectedCollectionId = selected ? selected.id : '';
+          renderStatefulCollectionList();
+          if (selected) {
+            await loadStatefulCollection(selected.id);
+          } else {
+            showCollectionPlaceholder(statefulCollections.length ? '选择一个集合查看和编辑当前记录。' : '创建集合后，这里会显示当前记录。');
+          }
+        } catch (error) {
+          collectionList.replaceChildren(el('div', '读取失败：' + error.message, 'empty error'));
+          showCollectionPlaceholder('无法读取数据集合。');
+        }
+      }
+
+      document.querySelector('#create-collection').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        setCollectionCreateStatus('正在创建集合…');
+        try {
+          const records = JSON.parse(document.querySelector('#collection-initial-records').value || '[]');
+          if (!Array.isArray(records)) throw new Error('初始记录必须是 JSON 数组');
+          const result = await statefulCollectionApi('/_mockdock/stateful-collections', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: document.querySelector('#collection-name').value,
+              base_path: document.querySelector('#collection-base-path').value,
+              id_field: document.querySelector('#collection-id-field').value,
+              records
+            })
+          });
+          const created = result.collection || result;
+          document.querySelector('#collection-name').value = '';
+          document.querySelector('#collection-base-path').value = '';
+          document.querySelector('#collection-initial-records').value = '[]';
+          setCollectionCreateStatus('集合已创建，可通过 ' + created.base_path + ' 开始请求。');
+          await loadStatefulCollections(created.id);
+        } catch (error) {
+          setCollectionCreateStatus('创建失败：' + error.message, true);
         } finally {
           button.disabled = false;
         }

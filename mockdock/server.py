@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import yaml
@@ -25,6 +25,7 @@ from mockdock.response_variants import ResponseVariantStore, VariantConflictErro
 from mockdock.request_response_rules import RequestResponseRuleStore
 from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
+from mockdock.stateful_collections import StatefulCollectionStore
 from mockdock.curl_import import parse_curl
 from mockdock.redaction import (
     REDACTED_VALUE,
@@ -526,6 +527,7 @@ def _handler(
     sequence_store_path: Path | None = None,
     curl_store_path: Path | None = None,
     webhook_capture_path: Path | None = None,
+    openapi_import_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences = _load_sequences(sequence_store_path)
     sequence_lock = threading.Lock()
@@ -554,6 +556,11 @@ def _handler(
         response_variants_path.with_suffix(".project-state.json")
         if response_variants_path is not None
         else None,
+    )
+    collection_store = StatefulCollectionStore(
+        response_variants_path.with_suffix(".stateful-collections.json")
+        if response_variants_path is not None
+        else None
     )
     playback_path = (
         response_variants_path.with_suffix(".ordered-response-playback.json")
@@ -722,6 +729,162 @@ def _handler(
             size = int(self.headers.get("Content-Length", "0") or 0)
             body = self.rfile.read(size) if size else b"{}"
             return json.loads(body)
+
+        def _stateful_collections_api(
+            self, path: str, method: str, query: dict[str, list[str]]
+        ) -> bool:
+            api_path = "/_mockdock/stateful-collections"
+            normalized_path = path.rstrip("/") or "/"
+            if normalized_path != api_path and not normalized_path.startswith(api_path + "/"):
+                return False
+
+            suffix = normalized_path[len(api_path):].strip("/")
+            if not suffix:
+                if method == "GET":
+                    self._send_json({"collections": collection_store.list_collections()})
+                    return True
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return True
+                try:
+                    payload = self._read_json()
+                    if not isinstance(payload, dict):
+                        raise ValueError("请求内容必须是 JSON 对象")
+                    collection = collection_store.create(
+                        payload.get("name"),
+                        payload.get("base_path"),
+                        payload.get("id_field", "id"),
+                        payload.get("records", []),
+                    )
+                except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+                    self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+                    return True
+                except OSError as error:
+                    self._send_json({"error": f"无法保存集合：{error}"}, 500)
+                    return True
+                self._send_json(collection, 201)
+                return True
+
+            parts = suffix.split("/")
+            collection_id = unquote(parts[0])
+            try:
+                if len(parts) == 2 and parts[1] == "records" and method == "GET":
+                    filters = {
+                        name: values
+                        for name, values in query.items()
+                        if not name.startswith("__")
+                    }
+                    records = collection_store.list_records(collection_id, filters)
+                    self._send_json({"records": records})
+                    return True
+                if len(parts) == 2 and parts[1] == "reset" and method == "POST":
+                    self._send_json(collection_store.reset(collection_id))
+                    return True
+                if len(parts) != 1:
+                    self._send_json({"error": "未找到临时数据集合接口"}, 404)
+                    return True
+
+                if method == "GET":
+                    self._send_json(collection_store.get(collection_id))
+                    return True
+                if method == "PUT":
+                    payload = self._read_json()
+                    if not isinstance(payload, dict):
+                        raise ValueError("请求内容必须是 JSON 对象")
+                    if "records" in payload and not isinstance(payload["records"], list):
+                        raise ValueError("记录必须是 JSON 数组")
+                    collection = collection_store.update(
+                        collection_id,
+                        name=payload.get("name"),
+                        base_path=payload.get("base_path"),
+                        id_field=payload.get("id_field"),
+                        records=payload.get("records"),
+                    )
+                    self._send_json(collection)
+                    return True
+                if method == "DELETE":
+                    collection_store.delete(collection_id)
+                    self._send_json({"deleted": True})
+                    return True
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            except KeyError:
+                self._send_json({"error": "未找到临时数据集合"}, 404)
+            except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+                self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+            except OSError as error:
+                self._send_json({"error": f"无法保存集合：{error}"}, 500)
+            return True
+
+        def _stateful_collection_route(
+            self, method: str, path: str, query: dict[str, list[str]]
+        ) -> bool:
+            normalized_path = path.rstrip("/") or "/"
+            collections = sorted(
+                collection_store.list_collections(),
+                key=lambda item: len(item["base_path"]),
+                reverse=True,
+            )
+            for collection in collections:
+                base_path = collection["base_path"]
+                collection_id = collection["id"]
+                if normalized_path == base_path:
+                    if method == "GET":
+                        filters = {
+                            name: values
+                            for name, values in query.items()
+                            if not name.startswith("__")
+                        }
+                        self._send_json(collection_store.list_records(collection_id, filters))
+                        return True
+                    if method == "POST":
+                        try:
+                            record = self._read_json()
+                            if not isinstance(record, dict):
+                                raise ValueError("请求内容必须是 JSON 对象")
+                            created = collection_store.create_record(collection_id, record)
+                        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+                            self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+                            return True
+                        self._send_json(created, 201)
+                        return True
+                    self._send_json({"error": "请求方法不受支持", "allowed": ["GET", "POST"]}, 405)
+                    return True
+
+                record_prefix = base_path + "/"
+                if not normalized_path.startswith(record_prefix):
+                    continue
+                encoded_id = normalized_path[len(record_prefix):]
+                if not encoded_id or "/" in encoded_id:
+                    continue
+                record_id = unquote(encoded_id)
+                try:
+                    if method == "GET":
+                        self._send_json(collection_store.get_record(collection_id, record_id))
+                    elif method in {"PUT", "PATCH"}:
+                        payload = self._read_json()
+                        if not isinstance(payload, dict):
+                            raise ValueError("请求内容必须是 JSON 对象")
+                        updated = collection_store.update_record(
+                            collection_id, record_id, payload, replace=method == "PUT"
+                        )
+                        self._send_json(updated)
+                    elif method == "DELETE":
+                        deleted = collection_store.delete_record(collection_id, record_id)
+                        self._send_json(deleted)
+                    else:
+                        self._send_json(
+                            {"error": "请求方法不受支持", "allowed": ["GET", "PUT", "PATCH", "DELETE"]},
+                            405,
+                        )
+                    return True
+                except KeyError:
+                    self._send_json({"error": "未找到集合记录"}, 404)
+                    return True
+                except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+                    self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+                    return True
+            return False
 
         def _sequence_base_url(self) -> str:
             address, port = self.server.server_address[:2]
@@ -1559,6 +1722,7 @@ def _handler(
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
+            query = parse_qs(parsed.query, keep_blank_values=True)
             nonlocal request_log_next_id
             if path in {"/_mockdock/openapi/preview", "/_mockdock/openapi/import"}:
                 if method != "POST":
@@ -1723,8 +1887,10 @@ def _handler(
                 return
             if self._postman_export_api(path, method):
                 return
+            if self._stateful_collections_api(path, method, query):
+                return
             if path.startswith("/__mockdock/webhook/") and self._capture_webhook_request(
-                path, method, parse_qs(parsed.query, keep_blank_values=True)
+                path, method, query
             ):
                 return
             if path == "/_mockdock/sequences" and method == "GET":
@@ -2039,7 +2205,8 @@ def _handler(
                 self._send_json({"routes": imported, "saved_to": saved_to})
                 return
 
-            query = parse_qs(parsed.query, keep_blank_values=True)
+            if self._stateful_collection_route(method, path, query):
+                return
             route = self._matching_route(method, path, query)
             if route:
                 request_body = self._request_body()
@@ -2199,6 +2366,7 @@ def create_server(
             else expanded_spec_path.with_suffix(".scenario-sequences.json"),
             expanded_spec_path.with_suffix(".curl-routes.json"),
             expanded_spec_path.with_suffix(".webhook-capture.json"),
+            expanded_spec_path.with_suffix(".openapi-import.json"),
         ),
     )
 
@@ -2232,6 +2400,9 @@ def make_server(
             if spec_path is not None
             else None,
             Path(spec_path).expanduser().with_suffix(".webhook-capture.json")
+            if spec_path is not None
+            else None,
+            Path(spec_path).expanduser().with_suffix(".openapi-import.json")
             if spec_path is not None
             else None,
         ),
