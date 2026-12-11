@@ -205,6 +205,14 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual((status, body), (200, {"state": "complete"}))
         self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
         self.assertEqual(headers.get("X-Mockdock-Response-Name"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
+        status, _, request_log = request_json(self.base_url + "/_mockdock/request-log")
+        self.assertEqual(status, 200)
+        latest = request_log["requests"][0]
+        self.assertEqual(latest["response"], {"id": "complete", "name": "完整账户"})
+        self.assertEqual(latest["matched_rule"]["id"], "complete-account")
+        self.assertEqual(
+            latest["matched_rule"]["conditions"], rules[0]["conditions"]
+        )
 
         # An explicit one-request variant selector overrides a matching rule.
         status, headers, body = request_json(
@@ -241,6 +249,11 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         )
         self.assertEqual((status, body), (200, {"state": "default"}))
         self.assertIsNone(headers.get("X-Mockdock-Matched-Rule"))
+        status, _, request_log = request_json(self.base_url + "/_mockdock/request-log")
+        latest = request_log["requests"][0]
+        self.assertEqual(status, 200)
+        self.assertEqual(latest["response"], {"id": "default", "name": "default"})
+        self.assertIsNone(latest["matched_rule"])
 
         # An explicitly selected scenario overrides automatic request rules.
         status, headers, body = request_json(

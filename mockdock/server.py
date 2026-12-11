@@ -2211,9 +2211,10 @@ def _handler(
             if route:
                 request_body = self._request_body()
                 with request_log_lock:
+                    logged_request_id = request_log_next_id
                     request_log.append(
                         {
-                            "id": request_log_next_id,
+                            "id": logged_request_id,
                             "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                             "method": method,
                             "path": path,
@@ -2278,6 +2279,25 @@ def _handler(
                         str(matched_rule.get("name", matched_rule.get("id", "规则"))),
                         safe="",
                     )
+                with request_log_lock:
+                    logged_request = next(
+                        (entry for entry in request_log if entry["id"] == logged_request_id),
+                        None,
+                    )
+                    if logged_request is not None:
+                        logged_request["response"] = {
+                            "id": response_id,
+                            "name": response_name,
+                        }
+                        logged_request["matched_rule"] = (
+                            {
+                                "id": matched_rule["id"],
+                                "name": matched_rule["name"],
+                                "conditions": matched_rule["conditions"],
+                            }
+                            if matched_rule is not None
+                            else None
+                        )
                 response["headers"] = response_headers
                 latency_ms = response.get("latency_ms", 0)
                 if latency_ms:
