@@ -329,6 +329,29 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 
 本地接收端会在终端显示收到的事件并返回 `202`。若接收端暂时不可用，失败记录会保留在网页中，启动接收端后即可重放。
 
+## 创建临时 Webhook 接收地址
+
+需要调试第三方平台的真实回调时，可在 Mockdock 首页打开“临时 Webhook”，点击“创建临时地址”生成专属接收 URL，并复制到第三方平台的 Webhook 配置中。服务通过 `/__mockdock/webhook/{令牌}` 接收 GET、POST 等 HTTP 请求，并返回 `202`。捕获页会自动刷新，展示每条请求的时间、方法、路径、请求头、查询参数和正文。
+
+先按“安装与启动”启动 Mockdock。也可以通过管理 API 创建地址，响应中的 `endpoint.url` 是接收地址：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8000/_mockdock/webhook/capture/endpoints \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"支付平台回调"}'
+```
+
+响应中的 `endpoint.url` 是接收地址。也可用 `GET /_mockdock/webhook/capture/endpoints` 查看已创建地址，或用 `GET /_mockdock/webhook/capture/endpoints/{id}/requests` 查看某个地址收到的请求。对接收 URL 发送真实请求，例如：
+
+```sh
+curl -i -X POST 'http://127.0.0.1:8000/__mockdock/webhook/替换为返回的令牌?source=demo&attempt=1' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Provider: example' \
+  -d '{"event":"order.created","order_id":"order-1001"}'
+```
+
+返回“临时 Webhook”页即可查看这条请求。选择记录后可点击“复制请求内容”，或点击“生成路由草稿”生成包含方法、路径、查询参数、请求头和请求体的 JSON 草稿，再复制到后续的 Mock 路由配置中。捕获详情也可通过 `GET /_mockdock/webhook/capture/endpoints/{id}/requests/{请求编号}` 读取；在对应请求上调用 `POST /_mockdock/webhook/capture/endpoints/{id}/requests/{请求编号}/draft` 会返回同一份路由草稿。
+
 ## 使用 Webhook 调试工作台
 
 Webhook 调试工作台用于主动构造事件并检查接收端的真实响应。先按“安装与启动”启动 Mockdock，再在另一个终端运行仓库提供的本地接收示例：

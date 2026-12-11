@@ -27,6 +27,7 @@ from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
 from mockdock.curl_import import parse_curl
 from mockdock.webhook import playground
+from mockdock.webhook_capture import WebhookCaptureStore
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 REQUEST_LOG_LIMIT = 200
@@ -452,6 +453,7 @@ def _handler(
     response_variants_path: Path | None = None,
     sequence_store_path: Path | None = None,
     curl_store_path: Path | None = None,
+    webhook_capture_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences = _load_sequences(sequence_store_path)
     sequence_lock = threading.Lock()
@@ -486,6 +488,7 @@ def _handler(
         else None
     )
     playback_store = OrderedResponsePlaybackStore(openapi_routes, playback_path)
+    webhook_capture = WebhookCaptureStore(webhook_capture_path)
     playback_lock = threading.RLock()
     enabled_variants_by_route = {
         item["id"]: {variant["id"] for variant in item["variants"] if variant["enabled"]}
@@ -1344,6 +1347,116 @@ def _handler(
             self._send_json(collection)
             return True
 
+        def _webhook_capture_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/webhook/capture/endpoints"
+            if path != base_path and not path.startswith(base_path + "/"):
+                return False
+            parts = path[len(base_path):].strip("/").split("/") if path != base_path else []
+            try:
+                if not parts:
+                    if method == "GET":
+                        endpoints = webhook_capture.list_endpoints()
+                        for endpoint in endpoints:
+                            endpoint["request_count"] = endpoint.pop("requests_count", 0)
+                        self._send_json({"endpoints": endpoints})
+                    elif method == "POST":
+                        try:
+                            payload = self._read_json()
+                        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                            self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                            return True
+                        if not isinstance(payload, dict):
+                            self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                            return True
+                        name = payload.get("name")
+                        if name is not None and not isinstance(name, str):
+                            self._send_json({"error": "name 必须是字符串"}, 400)
+                            return True
+                        endpoint = webhook_capture.create_endpoint(self._sequence_base_url(), name)
+                        endpoint["request_count"] = 0
+                        self._send_json({"endpoint": endpoint}, 201)
+                    else:
+                        self._send_json({"error": "请求方法不受支持"}, 405)
+                    return True
+
+                endpoint_id = parts[0]
+                if len(parts) == 2 and parts[1] == "requests":
+                    if method != "GET":
+                        self._send_json({"error": "请求方法不受支持"}, 405)
+                        return True
+                    requests = webhook_capture.list_requests(endpoint_id)
+                    if requests is None:
+                        self._send_json({"error": "未找到临时 Webhook 地址"}, 404)
+                    else:
+                        self._send_json({"requests": requests})
+                    return True
+
+                if len(parts) in {3, 4} and parts[1] == "requests":
+                    event_id = parts[2]
+                    if len(parts) == 3:
+                        if method != "GET":
+                            self._send_json({"error": "请求方法不受支持"}, 405)
+                            return True
+                        request = webhook_capture.get_request(endpoint_id, event_id)
+                        if request is None:
+                            self._send_json({"error": "未找到捕获请求"}, 404)
+                        else:
+                            self._send_json({"request": request})
+                        return True
+                    if parts[3] == "draft":
+                        if method != "POST":
+                            self._send_json({"error": "请求方法不受支持"}, 405)
+                            return True
+                        draft = webhook_capture.create_route_draft(endpoint_id, event_id)
+                        if draft is None:
+                            self._send_json({"error": "未找到捕获请求"}, 404)
+                        else:
+                            request = webhook_capture.get_request(endpoint_id, event_id)
+                            if request is not None:
+                                draft["body_text"] = request.get("raw_body", "")
+                            self._send_json({"draft": draft})
+                        return True
+                self._send_json({"error": "未找到临时 Webhook 捕获接口"}, 404)
+            except OSError as error:
+                self._send_json({"error": f"无法保存 Webhook 捕获数据：{error}"}, 500)
+            return True
+
+        def _capture_webhook_request(self, path: str, method: str, query: dict[str, list[str]]) -> bool:
+            prefix = "/__mockdock/webhook/"
+            if not path.startswith(prefix):
+                return False
+            token = path[len(prefix):]
+            if not token or "/" in token:
+                self._send_json({"error": "未找到临时 Webhook 地址"}, 404)
+                return True
+            endpoint = webhook_capture.get_by_token(token)
+            if endpoint is None:
+                self._send_json({"error": "未找到临时 Webhook 地址"}, 404)
+                return True
+            size = int(self.headers.get("Content-Length", "0") or 0)
+            raw_bytes = self.rfile.read(size) if size else b""
+            raw_body = raw_bytes.decode("utf-8", errors="replace")
+            try:
+                body = json.loads(raw_bytes) if raw_bytes else None
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                body = raw_body if raw_body else None
+            headers = dict(self.headers.items())
+            event = webhook_capture.capture_request(
+                endpoint["id"],
+                method,
+                path,
+                headers,
+                query,
+                body,
+                raw_body,
+                self.headers.get("Content-Type", ""),
+            )
+            if event is None:
+                self._send_json({"error": "未找到临时 Webhook 地址"}, 404)
+            else:
+                self._send_json({"received": True, "request_id": event["id"]}, 202)
+            return True
+
         def _dispatch(self, method: str) -> None:
             parsed = urlsplit(self.path)
             path = parsed.path
@@ -1387,11 +1500,17 @@ def _handler(
                 return
             if self._response_variants_api(path, method):
                 return
+            if self._webhook_capture_api(path, method):
+                return
             if self._webhook_api(path, method):
                 return
             if self._openapi_diff_api(path, method):
                 return
             if self._postman_export_api(path, method):
+                return
+            if path.startswith("/__mockdock/webhook/") and self._capture_webhook_request(
+                path, method, parse_qs(parsed.query, keep_blank_values=True)
+            ):
                 return
             if path == "/_mockdock/sequences" and method == "GET":
                 with sequence_lock:
@@ -1863,6 +1982,7 @@ def create_server(
             if sequence_store_path is not None
             else expanded_spec_path.with_suffix(".scenario-sequences.json"),
             expanded_spec_path.with_suffix(".curl-routes.json"),
+            expanded_spec_path.with_suffix(".webhook-capture.json"),
         ),
     )
 
@@ -1893,6 +2013,9 @@ def make_server(
             else None,
             sequence_path,
             Path(spec_path).expanduser().with_suffix(".curl-routes.json")
+            if spec_path is not None
+            else None,
+            Path(spec_path).expanduser().with_suffix(".webhook-capture.json")
             if spec_path is not None
             else None,
         ),

@@ -258,6 +258,39 @@ def index_html():
     .notice.error { color: #ae3434; background: #fff2f1; }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .playback-step { grid-template-columns: 1fr; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
     @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } }
+    .capture-page { display: block !important; }
+    .capture-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    .capture-toolbar h1 { margin-right: auto; }
+    .capture-panel { margin-bottom: 16px; padding: 15px; border: 1px solid #e1e7eb; border-radius: 8px; background: #fbfcfc; }
+    .capture-panel h2 { margin: 0 0 8px; font-size: 14px; }
+    .capture-address-row { display: flex; align-items: center; gap: 9px; }
+    .capture-address { min-width: 0; flex: 1; overflow-wrap: anywhere; color: #263642; font: 12px/1.6 "IBM Plex Mono", monospace; }
+    .capture-help { margin: 9px 0 0; color: #70808e; font-size: 12px; line-height: 1.6; }
+    .capture-command { max-height: 110px; min-height: 0; margin-top: 8px; border-radius: 5px; }
+    .capture-events-grid { display: grid; grid-template-columns: minmax(190px, .7fr) minmax(0, 1.3fr); gap: 14px; }
+    .capture-events { max-height: 330px; overflow: auto; border: 1px solid #e1e7eb; border-radius: 7px; }
+    .capture-request { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 2px 8px; width: 100%; padding: 10px 11px; border: 0; border-bottom: 1px solid #edf0f2; text-align: left; color: inherit; background: #fff; cursor: pointer; }
+    .capture-request:last-child { border-bottom: 0; }
+    .capture-request:hover, .capture-request.active { background: #f0f5f7; }
+    .capture-request strong { color: #14765b; font: 700 11px/1.6 "IBM Plex Mono", monospace; }
+    .capture-request span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/1.6 "IBM Plex Mono", monospace; }
+    .capture-request time { grid-column: 2; color: #778692; font-size: 10px; }
+    .capture-detail { min-width: 0; border: 1px solid #e1e7eb; border-radius: 7px; overflow: hidden; }
+    .capture-detail-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; background: #f7f9fa; }
+    .capture-detail-head strong { margin-right: auto; font: 700 12px "IBM Plex Mono", monospace; }
+    .capture-detail-head button { min-height: 33px; padding: 0 9px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font-size: 12px; cursor: pointer; }
+    .capture-detail-section { padding: 10px 12px; border-top: 1px solid #e1e7eb; }
+    .capture-detail-section h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
+    .capture-detail-section pre, .capture-draft pre { min-height: 0; max-height: 220px; border-radius: 5px; }
+    .capture-draft { padding: 12px; border-top: 1px solid #e1e7eb; }
+    .capture-draft h3 { margin: 0 0 8px; font-size: 13px; }
+    .capture-endpoint-list { max-height: 220px; overflow: auto; padding: 8px; }
+    .capture-endpoint { display: block; width: 100%; padding: 10px; border: 0; border-radius: 6px; text-align: left; color: inherit; background: transparent; cursor: pointer; }
+    .capture-endpoint:hover, .capture-endpoint.active { background: #f0f5f7; }
+    .capture-endpoint strong, .capture-endpoint span { display: block; overflow-wrap: anywhere; }
+    .capture-endpoint strong { margin-bottom: 3px; font-size: 12px; }
+    .capture-endpoint span { color: #778692; font: 10px/1.5 "IBM Plex Mono", monospace; }
+    @media (max-width: 760px) { .capture-events-grid { grid-template-columns: 1fr; } .capture-events { max-height: 190px; } .capture-address-row { align-items: flex-start; flex-direction: column; } }
 
   </style>
 </head>
@@ -271,6 +304,7 @@ def index_html():
     <button id="import-tab" type="button">导入 HAR</button>
     <button id="playground-tab" type="button">Webhook 调试</button>
     <button id="request-log-tab" type="button">请求日志</button>
+    <button id="webhook-capture-tab" type="button">临时 Webhook</button>
     <button id="state-tab" type="button">项目状态</button>
   </nav>
   <main id="request-log-page" class="request-log-page" hidden>
@@ -285,6 +319,31 @@ def index_html():
         <button id="clear-request-log" class="secondary" type="button">清空记录</button>
       </div>
       <div id="request-log-list" class="request-log-list"><div class="empty">正在读取请求记录…</div></div>
+    </article>
+  </main>
+  <main id="webhook-capture-page" class="capture-page" hidden>
+    <article>
+      <div class="capture-toolbar">
+        <h1>临时 Webhook</h1>
+        <span id="webhook-capture-status" class="request-log-status" role="status">自动更新中</span>
+        <button id="create-webhook-capture" class="send" type="button">创建临时地址</button>
+      </div>
+      <div class="capture-events-grid">
+        <aside>
+          <div class="side-title">接收地址</div>
+          <nav id="webhook-capture-endpoints" class="capture-endpoint-list"><div class="empty">正在读取临时地址…</div></nav>
+        </aside>
+        <section>
+          <div id="webhook-capture-address-panel" class="capture-panel"><div class="empty">创建一个临时地址后即可接收回调。</div></div>
+          <div class="capture-panel">
+            <h2>收到的请求</h2>
+            <div class="capture-events-grid">
+              <nav id="webhook-capture-requests" class="capture-events"><div class="empty">选择临时地址后，收到的请求会显示在这里。</div></nav>
+              <div id="webhook-capture-detail" class="capture-detail"><div class="empty">选择一条请求查看详情。</div></div>
+            </div>
+          </div>
+        </section>
+      </div>
     </article>
   </main>
   <main id="state-page" class="state-view" hidden>
@@ -522,8 +581,21 @@ def index_html():
       const requestLogRoutes = document.querySelector('#request-log-routes');
       const requestLogList = document.querySelector('#request-log-list');
       const requestLogStatus = document.querySelector('#request-log-status');
+      const webhookCaptureTab = document.querySelector('#webhook-capture-tab');
+      const webhookCapturePage = document.querySelector('#webhook-capture-page');
+      const webhookCaptureStatus = document.querySelector('#webhook-capture-status');
+      const webhookCaptureEndpointsList = document.querySelector('#webhook-capture-endpoints');
+      const webhookCaptureAddressPanel = document.querySelector('#webhook-capture-address-panel');
+      const webhookCaptureRequestsList = document.querySelector('#webhook-capture-requests');
+      const webhookCaptureDetail = document.querySelector('#webhook-capture-detail');
       let requestLogRows = [];
       let selectedRequestRoute = '';
+      let webhookCaptureEndpoints = [];
+      let selectedWebhookCaptureId = '';
+      let selectedWebhookCaptureRequestId = '';
+      let webhookCaptureRequest = null;
+      let webhookCaptureDraft = null;
+      let webhookCaptureLoadInProgress = false;
       const harFile = document.querySelector('#har-file');
       const harDropzone = document.querySelector('#har-dropzone');
       const harFileName = document.querySelector('#har-file-name');
@@ -662,6 +734,263 @@ def index_html():
         }
       }
 
+      function webhookCaptureEndpointUrl(endpoint) {
+        if (endpoint.url) return endpoint.url;
+        return endpoint.path ? window.location.origin + endpoint.path : '';
+      }
+
+      function renderWebhookCaptureEndpoints() {
+        webhookCaptureEndpointsList.replaceChildren();
+        if (!webhookCaptureEndpoints.length) {
+          webhookCaptureEndpointsList.append(el('div', '还没有临时地址，点击“创建临时地址”开始接收回调。', 'empty'));
+          return;
+        }
+        webhookCaptureEndpoints.forEach(endpoint => {
+          const button = el('button', undefined, 'capture-endpoint' + (String(endpoint.id) === selectedWebhookCaptureId ? ' active' : ''));
+          button.type = 'button';
+          button.append(
+            el('strong', endpoint.name || '临时地址 ' + String(endpoint.id).slice(0, 8)),
+            el('span', '已收到 ' + (endpoint.request_count || 0) + ' 条请求')
+          );
+          button.addEventListener('click', async () => {
+            selectedWebhookCaptureId = String(endpoint.id);
+            selectedWebhookCaptureRequestId = '';
+            webhookCaptureRequest = null;
+            webhookCaptureDraft = null;
+            renderWebhookCaptureEndpoints();
+            await loadWebhookCaptureRequests();
+          });
+          webhookCaptureEndpointsList.append(button);
+        });
+      }
+
+      function renderWebhookCaptureAddress() {
+        const endpoint = webhookCaptureEndpoints.find(item => String(item.id) === selectedWebhookCaptureId);
+        webhookCaptureAddressPanel.replaceChildren();
+        if (!endpoint) {
+          webhookCaptureAddressPanel.append(el('div', '创建一个临时地址后即可接收回调。', 'empty'));
+          return;
+        }
+        const heading = el('h2', '回调接收地址');
+        const row = el('div', undefined, 'capture-address-row');
+        const url = webhookCaptureEndpointUrl(endpoint);
+        const address = el('code', url, 'capture-address');
+        const copyButton = el('button', '复制地址', 'secondary');
+        copyButton.type = 'button';
+        copyButton.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            copyButton.textContent = '已复制';
+            setTimeout(() => { copyButton.textContent = '复制地址'; }, 1200);
+          } catch (_) {
+            webhookCaptureStatus.textContent = '复制失败，请手动选择地址复制';
+          }
+        });
+        row.append(address, copyButton);
+        const helper = el('p', '将此地址配置为第三方平台的回调 URL。也可以用下面的命令发送测试请求；请求会自动显示在此页面。', 'capture-help');
+        const command = el('pre', "curl -X POST -H 'Content-Type: application/json' -d '{\"event\":\"test\"}' " + url, 'capture-command');
+        webhookCaptureAddressPanel.append(heading, row, helper, command);
+      }
+
+      function renderWebhookCaptureRequests(requests) {
+        webhookCaptureRequestsList.replaceChildren();
+        if (!requests.length) {
+          webhookCaptureRequestsList.append(el('div', '尚未收到请求，发送回调后会自动显示。', 'empty'));
+          webhookCaptureDetail.replaceChildren(el('div', '选择一条请求查看详情。', 'empty'));
+          return;
+        }
+        if (!requests.some(request => String(request.id) === selectedWebhookCaptureRequestId)) {
+          selectedWebhookCaptureRequestId = '';
+          webhookCaptureRequest = null;
+          webhookCaptureDraft = null;
+        }
+        requests.forEach(request => {
+          const button = el('button', undefined, 'capture-request' + (String(request.id) === selectedWebhookCaptureRequestId ? ' active' : ''));
+          button.type = 'button';
+          button.append(
+            el('strong', request.method || 'GET'),
+            el('span', request.path || request.url || '/'),
+            el('time', formatTime(request.timestamp || request.received_at || request.created_at))
+          );
+          button.addEventListener('click', async () => {
+            selectedWebhookCaptureRequestId = String(request.id);
+            webhookCaptureRequest = null;
+            webhookCaptureDraft = null;
+            renderWebhookCaptureRequests(requests);
+            await loadWebhookCaptureRequest(request.id);
+          });
+          webhookCaptureRequestsList.append(button);
+        });
+        if (webhookCaptureRequest && String(webhookCaptureRequest.id) === selectedWebhookCaptureRequestId) {
+          renderWebhookCaptureDetail();
+        } else if (!selectedWebhookCaptureRequestId) {
+          webhookCaptureDetail.replaceChildren(el('div', '选择一条请求查看详情。', 'empty'));
+        }
+      }
+
+      function captureRequestContent(request) {
+        return {
+          method: request.method,
+          path: request.path,
+          url: request.url,
+          headers: request.headers || {},
+          query: request.query || {},
+          body: request.body === undefined ? (request.raw_body === undefined ? null : request.raw_body) : request.body,
+          raw_body: request.raw_body
+        };
+      }
+
+      function renderWebhookCaptureDetail() {
+        const request = webhookCaptureRequest;
+        webhookCaptureDetail.replaceChildren();
+        if (!request) {
+          webhookCaptureDetail.append(el('div', '正在读取请求详情…', 'empty'));
+          return;
+        }
+        const head = el('div', undefined, 'capture-detail-head');
+        head.append(el('strong', (request.method || 'GET') + ' ' + (request.path || request.url || '/')));
+        const copyRequest = el('button', '复制请求内容');
+        copyRequest.type = 'button';
+        copyRequest.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(JSON.stringify(captureRequestContent(request), null, 2));
+            copyRequest.textContent = '已复制';
+            setTimeout(() => { copyRequest.textContent = '复制请求内容'; }, 1200);
+          } catch (_) {
+            webhookCaptureStatus.textContent = '复制失败，请检查浏览器剪贴板权限';
+          }
+        });
+        const draftButton = el('button', webhookCaptureDraft ? '重新生成草稿' : '生成路由草稿');
+        draftButton.type = 'button';
+        draftButton.addEventListener('click', async () => {
+          draftButton.disabled = true;
+          try {
+            const result = await webhookApi('/_mockdock/webhook/capture/endpoints/' + encodeURIComponent(selectedWebhookCaptureId) + '/requests/' + encodeURIComponent(selectedWebhookCaptureRequestId) + '/draft', { method: 'POST' });
+            webhookCaptureDraft = result.draft || result.route || result;
+            renderWebhookCaptureDetail();
+            webhookCaptureStatus.textContent = '已生成路由草稿，可复制后加入正式路由配置';
+          } catch (error) {
+            webhookCaptureStatus.textContent = '生成路由草稿失败：' + error.message;
+            draftButton.disabled = false;
+          }
+        });
+        head.append(copyRequest, draftButton);
+        webhookCaptureDetail.append(head);
+        const addSection = (title, value) => {
+          const section = el('section', undefined, 'capture-detail-section');
+          section.append(el('h3', title), el('pre', pretty(value)));
+          webhookCaptureDetail.append(section);
+        };
+        addSection('时间', formatTime(request.timestamp || request.received_at || request.created_at));
+        addSection('请求头', request.headers);
+        addSection('查询参数', request.query);
+        addSection('正文', request.body === undefined ? request.raw_body : request.body);
+        if (webhookCaptureDraft) {
+          const draft = el('section', undefined, 'capture-draft');
+          const draftHead = el('div', undefined, 'capture-detail-head');
+          draftHead.append(el('h3', '路由草稿'));
+          const copyDraft = el('button', '复制草稿');
+          copyDraft.type = 'button';
+          copyDraft.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(JSON.stringify(webhookCaptureDraft, null, 2));
+              copyDraft.textContent = '已复制';
+              setTimeout(() => { copyDraft.textContent = '复制草稿'; }, 1200);
+            } catch (_) {
+              webhookCaptureStatus.textContent = '复制失败，请检查浏览器剪贴板权限';
+            }
+          });
+          draftHead.append(copyDraft);
+          draft.append(draftHead, el('pre', pretty(webhookCaptureDraft)));
+          webhookCaptureDetail.append(draft);
+        }
+      }
+
+      async function loadWebhookCaptureRequest(requestId) {
+        const endpointId = selectedWebhookCaptureId;
+        renderWebhookCaptureDetail();
+        try {
+          const result = await webhookApi('/_mockdock/webhook/capture/endpoints/' + encodeURIComponent(endpointId) + '/requests/' + encodeURIComponent(requestId));
+          if (endpointId !== selectedWebhookCaptureId || String(requestId) !== selectedWebhookCaptureRequestId) return;
+          webhookCaptureRequest = result.request || result;
+          renderWebhookCaptureDetail();
+        } catch (error) {
+          webhookCaptureDetail.replaceChildren(el('div', '读取请求详情失败：' + error.message, 'empty error'));
+        }
+      }
+
+      async function loadWebhookCaptureRequests() {
+        if (!selectedWebhookCaptureId) {
+          renderWebhookCaptureAddress();
+          renderWebhookCaptureRequests([]);
+          return;
+        }
+        const endpointId = selectedWebhookCaptureId;
+        renderWebhookCaptureAddress();
+        try {
+          const result = await webhookApi('/_mockdock/webhook/capture/endpoints/' + encodeURIComponent(endpointId) + '/requests');
+          if (endpointId !== selectedWebhookCaptureId) return;
+          const requests = result.requests || [];
+          renderWebhookCaptureRequests(requests);
+          if (selectedWebhookCaptureRequestId && !webhookCaptureRequest) {
+            await loadWebhookCaptureRequest(selectedWebhookCaptureRequestId);
+          }
+          const endpoint = webhookCaptureEndpoints.find(item => String(item.id) === selectedWebhookCaptureId);
+          if (endpoint) endpoint.request_count = requests.length;
+          renderWebhookCaptureEndpoints();
+          webhookCaptureStatus.textContent = '已收到 ' + requests.length + ' 条请求 · 自动更新中';
+        } catch (error) {
+          webhookCaptureStatus.textContent = '读取请求失败：' + error.message;
+        }
+      }
+
+      async function loadWebhookCaptures() {
+        if (webhookCaptureLoadInProgress) return;
+        webhookCaptureLoadInProgress = true;
+        try {
+          const result = await webhookApi('/_mockdock/webhook/capture/endpoints');
+          webhookCaptureEndpoints = result.endpoints || [];
+          if (!webhookCaptureEndpoints.some(endpoint => String(endpoint.id) === selectedWebhookCaptureId)) {
+            selectedWebhookCaptureId = webhookCaptureEndpoints.length ? String(webhookCaptureEndpoints[0].id) : '';
+            selectedWebhookCaptureRequestId = '';
+            webhookCaptureRequest = null;
+            webhookCaptureDraft = null;
+          }
+          renderWebhookCaptureEndpoints();
+          await loadWebhookCaptureRequests();
+        } catch (error) {
+          webhookCaptureStatus.textContent = '读取临时地址失败：' + error.message;
+          webhookCaptureEndpointsList.replaceChildren(el('div', '读取失败：' + error.message, 'empty error'));
+        } finally {
+          webhookCaptureLoadInProgress = false;
+        }
+      }
+
+      document.querySelector('#create-webhook-capture').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const result = await webhookApi('/_mockdock/webhook/capture/endpoints', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+          });
+          const endpoint = result.endpoint || result;
+          webhookCaptureEndpoints = [endpoint, ...webhookCaptureEndpoints.filter(item => String(item.id) !== String(endpoint.id))];
+          selectedWebhookCaptureId = String(endpoint.id);
+          selectedWebhookCaptureRequestId = '';
+          webhookCaptureRequest = null;
+          webhookCaptureDraft = null;
+          renderWebhookCaptureEndpoints();
+          await loadWebhookCaptureRequests();
+          webhookCaptureStatus.textContent = '临时地址已创建，请复制地址并配置到回调平台';
+        } catch (error) {
+          webhookCaptureStatus.textContent = '创建失败：' + error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+
       document.querySelector('#clear-request-log').addEventListener('click', async event => {
         const button = event.currentTarget;
         button.disabled = true;
@@ -689,6 +1018,7 @@ def index_html():
         curlImportPage.hidden = page !== 'curl-import';
         playgroundPage.hidden = page !== 'playground';
         requestLogPage.hidden = page !== 'request-log';
+        webhookCapturePage.hidden = page !== 'webhook-capture';
         stateTab.classList.toggle('active', page === 'state');
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
@@ -697,6 +1027,7 @@ def index_html():
         curlImportTab.classList.toggle('active', page === 'curl-import');
         playgroundTab.classList.toggle('active', page === 'playground');
         requestLogTab.classList.toggle('active', page === 'request-log');
+        webhookCaptureTab.classList.toggle('active', page === 'webhook-capture');
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
@@ -708,8 +1039,15 @@ def index_html():
         showPage('request-log');
         await loadRequestLog();
       });
+      webhookCaptureTab.addEventListener('click', async () => {
+        showPage('webhook-capture');
+        await loadWebhookCaptures();
+      });
       setInterval(() => {
         if (!requestLogPage.hidden) loadRequestLog();
+      }, 1500);
+      setInterval(() => {
+        if (!webhookCapturePage.hidden) loadWebhookCaptures();
       }, 1500);
       comparisonTab.addEventListener('click', () => showPage('comparison'));
       sequencesTab.addEventListener('click', async () => {
