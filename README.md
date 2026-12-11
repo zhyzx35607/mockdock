@@ -317,6 +317,20 @@ curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
 
 响应延迟以毫秒为单位，范围为 0 到 120000；正文类型选 JSON 时填写合法 JSON，选文本时填写普通文本，文本响应的默认类型为 `text/plain; charset=utf-8`。已有的 `x-mockdock-scenarios` 会作为初始场景，因此无需迁移已有 OpenAPI 配置。没有具名场景的路由也可以直接在详情页新增场景。
 
+保存场景后，配置会立即作用于本地模拟服务。要用脚本创建或切换默认场景，也可调用管理接口；下面为 `GET /users` 新增一个 503 文本错误场景，并将其设为默认场景：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/_mockdock/response-variants \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /users","variant":{"id":"upstream-error","name":"上游故障","status":503,"latency_ms":0,"enabled":true,"headers":{"Retry-After":"2"},"body_type":"text","body":"暂时无法连接上游服务"}}'
+curl -i -X PUT http://127.0.0.1:8000/_mockdock/response-variants/selected \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /users","variant_id":"upstream-error"}'
+curl -i http://127.0.0.1:8000/users
+```
+
+第一个请求创建场景，第二个请求更改该路由的默认响应；最后一个业务请求会真实返回状态码 503、`Retry-After: 2` 和文本正文。管理接口配置与网页编辑结果使用同一份本地状态文件。
+
 例如，将默认场景设为“正常”后，普通请求使用该场景。也可以在单次请求中选“慢响应”或“业务错误”，并检查实际耗时、状态码和正文：
 
 ```sh
