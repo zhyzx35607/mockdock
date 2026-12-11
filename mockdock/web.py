@@ -2567,7 +2567,8 @@ def index_html():
           previewButton.disabled = true;
           previewStatus.textContent = '正在试请求…';
           previewStatus.className = '';
-          const started = performance.now();
+          previewDuration.textContent = '';
+          let requestStarted;
           try {
             await saveTemplate();
             const request = currentRequest();
@@ -2589,6 +2590,8 @@ def index_html():
                 catch (_) { throw new Error('请求体不是有效 JSON'); }
               }
             }
+            previewStatus.textContent = '等待模拟服务响应…';
+            requestStarted = performance.now();
             const result = await responseVariantApi('/_mockdock/try', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -2602,7 +2605,10 @@ def index_html():
             });
             previewStatus.textContent = 'HTTP ' + result.status;
             previewStatus.className = result.status >= 400 ? 'error' : '';
-            previewDuration.textContent = Math.round(performance.now() - started) + ' 毫秒';
+            const elapsedMs = Number.isFinite(result.elapsed_ms)
+              ? result.elapsed_ms
+              : performance.now() - requestStarted;
+            previewDuration.textContent = Math.round(elapsedMs) + ' 毫秒';
             previewBody.textContent = result.body_type === 'text'
               ? String(result.body ?? '')
               : JSON.stringify(result.body, null, 2);
@@ -2611,6 +2617,9 @@ def index_html():
           } catch (error) {
             previewStatus.textContent = '预览失败';
             previewStatus.className = 'error';
+            if (requestStarted !== undefined) {
+              previewDuration.textContent = Math.round(performance.now() - requestStarted) + ' 毫秒';
+            }
             previewBody.textContent = error.message;
             status.textContent = '预览失败：' + error.message;
             status.className = 'variant-status error';
@@ -2695,14 +2704,53 @@ def index_html():
           statusInput.value = creating ? '200' : String(source.status);
           fields.append(field('HTTP 状态码', statusInput));
 
+          const latencyModeInput = el('select');
+          latencyModeInput.id = 'response-variant-latency-mode';
+          [['fixed', '固定延迟'], ['random', '随机范围']].forEach(([value, label]) => {
+            const option = el('option', label);
+            option.value = value;
+            latencyModeInput.append(option);
+          });
+          latencyModeInput.value = creating ? 'fixed' : (source.latency_mode === 'random' ? 'random' : 'fixed');
+          fields.append(field('延迟模式', latencyModeInput));
+
           const latencyInput = el('input');
           latencyInput.id = 'response-variant-latency';
           latencyInput.type = 'number';
           latencyInput.min = '0';
           latencyInput.max = '120000';
           latencyInput.step = '1';
-          latencyInput.value = creating ? '0' : String(source.latency_ms || 0);
-          fields.append(field('响应延迟（毫秒）', latencyInput, '（0–120000）'));
+          latencyInput.value = creating ? '0' : String(source.latency_ms ?? 0);
+          const fixedLatencyField = field('响应延迟（毫秒）', latencyInput, '（0–120000）');
+          fields.append(fixedLatencyField);
+
+          const latencyMinInput = el('input');
+          latencyMinInput.id = 'response-variant-latency-min';
+          latencyMinInput.type = 'number';
+          latencyMinInput.min = '0';
+          latencyMinInput.max = '120000';
+          latencyMinInput.step = '1';
+          latencyMinInput.value = creating ? '0' : String(source.latency_min_ms ?? source.latency_ms ?? 0);
+          const latencyMinField = field('最小延迟（毫秒）', latencyMinInput, '（0–120000）');
+          fields.append(latencyMinField);
+
+          const latencyMaxInput = el('input');
+          latencyMaxInput.id = 'response-variant-latency-max';
+          latencyMaxInput.type = 'number';
+          latencyMaxInput.min = '0';
+          latencyMaxInput.max = '120000';
+          latencyMaxInput.step = '1';
+          latencyMaxInput.value = creating ? '0' : String(source.latency_max_ms ?? source.latency_ms ?? 0);
+          const latencyMaxField = field('最大延迟（毫秒）', latencyMaxInput, '（0–120000）');
+          fields.append(latencyMaxField);
+          const updateLatencyFields = () => {
+            const random = latencyModeInput.value === 'random';
+            fixedLatencyField.hidden = random;
+            latencyMinField.hidden = !random;
+            latencyMaxField.hidden = !random;
+          };
+          latencyModeInput.addEventListener('change', updateLatencyFields);
+          updateLatencyFields();
 
           const enabledInput = el('input');
           enabledInput.id = 'response-variant-enabled';
@@ -2811,8 +2859,18 @@ def index_html():
                 throw new Error('HTTP 状态码必须是 200 到 599 之间的整数');
               }
               const latency = Number(latencyInput.value);
-              if (!Number.isInteger(latency) || latency < 0 || latency > 120000) {
+              const latencyMin = Number(latencyMinInput.value);
+              const latencyMax = Number(latencyMaxInput.value);
+              if (latencyModeInput.value === 'fixed' && (!Number.isInteger(latency) || latency < 0 || latency > 120000)) {
                 throw new Error('响应延迟必须是 0 到 120000 之间的整数毫秒');
+              }
+              if (latencyModeInput.value === 'random' &&
+                (!Number.isInteger(latencyMin) || latencyMin < 0 || latencyMin > 120000 ||
+                 !Number.isInteger(latencyMax) || latencyMax < 0 || latencyMax > 120000)) {
+                throw new Error('随机延迟范围必须是 0 到 120000 之间的整数毫秒');
+              }
+              if (latencyModeInput.value === 'random' && latencyMin > latencyMax) {
+                throw new Error('随机延迟最小值不能大于最大值');
               }
               if (!enabledInput.checked && source.id === saved.selected && enabledVariants.length <= 1) {
                 throw new Error('至少需要保留一个启用的场景，请先启用或选择其他默认场景');
@@ -2827,6 +2885,9 @@ def index_html():
                 description: descriptionInput.value.trim(),
                 status: statusCode,
                 latency_ms: latency,
+                latency_mode: latencyModeInput.value,
+                latency_min_ms: latencyMin,
+                latency_max_ms: latencyMax,
                 enabled: enabledInput.checked,
                 headers,
                 body_type: bodyTypeInput.value,
@@ -4088,6 +4149,12 @@ def index_html():
           if (typeof status === 'string' && /^\d+$/.test(status)) status = Number(status);
           return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
         };
+        const scenarioLatencyLabel = scenario => {
+          if (scenario.latency_mode === 'random') {
+            return ' · 随机延迟 ' + (scenario.latency_min_ms ?? 0) + '–' + (scenario.latency_max_ms ?? 0) + ' 毫秒';
+          }
+          return scenario.latency_ms ? ' · 延迟 ' + scenario.latency_ms + ' 毫秒' : '';
+        };
         let savedVariants = responseVariants.get(routeId);
         let scenarios = new Map();
         if (savedVariants && Array.isArray(savedVariants.variants) && savedVariants.variants.length) {
@@ -4140,7 +4207,7 @@ def index_html():
             const scenario = scenarios.get(name);
             const disabledLabel = scenario.enabled === false ? ' · 已停用' : '';
             const option = el('option', (scenario.name || name) + ' · HTTP ' + scenario.status +
-              (scenario.latency_ms ? ' · 延迟 ' + scenario.latency_ms + ' 毫秒' : '') +
+              scenarioLatencyLabel(scenario) +
               (scenario.description ? ' · ' + scenario.description : '') + disabledLabel);
             option.value = name;
             option.disabled = scenario.enabled === false;
@@ -4188,7 +4255,7 @@ def index_html():
             return;
           }
           const status = selected.status || 200;
-          const latency = selected.latency_ms ? ' · 延迟 ' + selected.latency_ms + ' 毫秒' : '';
+          const latency = scenarioLatencyLabel(selected);
           const description = selected.description ? ' · ' + selected.description : '';
           scenarioHint.textContent = '本次试请求将返回 HTTP ' + status + latency + description;
           detailScenarioHint.textContent = 'HTTP ' + status + latency + description + (configuredDefault === scenarioSelect.value ? ' · 接口默认场景' : '');
@@ -4246,7 +4313,7 @@ def index_html():
               const scenario = scenarios.get(name);
               const disabledLabel = scenario.enabled === false ? ' · 已停用' : '';
               const option = el('option', (scenario.name || name) + ' · HTTP ' + scenario.status +
-                (scenario.latency_ms ? ' · 延迟 ' + scenario.latency_ms + ' 毫秒' : '') +
+                scenarioLatencyLabel(scenario) +
                 (scenario.description ? ' · ' + scenario.description : '') + disabledLabel);
               option.value = name;
               option.disabled = scenario.enabled === false;
@@ -4506,6 +4573,7 @@ def index_html():
         const responseStatus = el('span', '响应结果', '');
         responseStatus.id = 'response-status';
         const duration = el('span', '', 'hint');
+        duration.setAttribute('aria-label', '试请求实际耗时');
         responseHead.append(responseStatus, duration);
         const ruleOutcome = el('div', '等待请求结果', 'response-rule-info');
         const responseBody = el('pre', '等待请求');
@@ -4528,6 +4596,7 @@ def index_html():
           updateRequestStatus('正在发送…');
           status.className = '';
           responseStatus.textContent = '请求中';
+          duration.textContent = '等待响应…';
           responseBody.textContent = '';
           const started = performance.now();
           try {
@@ -4550,7 +4619,6 @@ def index_html():
               (responseName && responseName !== matchedScenario ? ' · 返回响应：' + responseName : '');
             responseStatus.textContent = result.status + ' ' + result.statusText;
             responseStatus.className = result.ok ? '' : 'error';
-            duration.textContent = Math.round(performance.now() - started) + ' 毫秒';
             responseBody.textContent = display || '(空响应)';
             updateRequestStatus('已完成');
           } catch (error) {
@@ -4560,6 +4628,7 @@ def index_html():
             updateRequestStatus('无法连接到本地模拟服务');
             status.className = 'error';
           } finally {
+            duration.textContent = '耗时 ' + Math.round(performance.now() - started) + ' 毫秒';
             sendButton.disabled = false;
             sendButton.textContent = '重新发送请求';
             scenarioSelect.disabled = !scenarioNames.length;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import tempfile
 import threading
@@ -105,6 +106,9 @@ class ResponseVariantStore:
                 "headers": item.headers,
                 "body": item.body,
                 "latency_ms": 0,
+                "latency_mode": "fixed",
+                "latency_min_ms": 0,
+                "latency_max_ms": 0,
                 "enabled": True,
                 "body_type": route.get("body_type", "json"),
             }
@@ -163,6 +167,9 @@ class ResponseVariantStore:
         status = merged.get("status", 200)
         headers = merged.get("headers", {})
         latency_ms = merged.get("latency_ms", 0)
+        latency_mode = merged.get("latency_mode", "fixed")
+        latency_min_ms = merged.get("latency_min_ms", 0)
+        latency_max_ms = merged.get("latency_max_ms", 0)
         enabled = merged.get("enabled", True)
         body_type = merged.get("body_type", "json")
         if not identifier or (len(identifier) > 100 and not is_existing_identifier):
@@ -173,6 +180,22 @@ class ResponseVariantStore:
             raise ValueError("HTTP 状态码必须是 200 到 599 之间的整数")
         if isinstance(latency_ms, bool) or not isinstance(latency_ms, int) or not 0 <= latency_ms <= 120000:
             raise ValueError("响应延迟必须是 0 到 120000 毫秒之间的整数")
+        if not isinstance(latency_mode, str) or latency_mode not in {"fixed", "random"}:
+            raise ValueError("响应延迟模式必须是 fixed 或 random")
+        if (
+            isinstance(latency_min_ms, bool)
+            or not isinstance(latency_min_ms, int)
+            or not 0 <= latency_min_ms <= 120000
+        ):
+            raise ValueError("随机延迟下限必须是 0 到 120000 毫秒之间的整数")
+        if (
+            isinstance(latency_max_ms, bool)
+            or not isinstance(latency_max_ms, int)
+            or not 0 <= latency_max_ms <= 120000
+        ):
+            raise ValueError("随机延迟上限必须是 0 到 120000 毫秒之间的整数")
+        if latency_min_ms > latency_max_ms:
+            raise ValueError("随机延迟下限不能大于上限")
         if not isinstance(enabled, bool):
             raise ValueError("场景启用状态必须是布尔值")
         if body_type not in {"json", "text"}:
@@ -202,6 +225,9 @@ class ResponseVariantStore:
             "headers": clean_headers,
             "body": merged.get("body"),
             "latency_ms": latency_ms,
+            "latency_mode": latency_mode,
+            "latency_min_ms": latency_min_ms,
+            "latency_max_ms": latency_max_ms,
             "enabled": enabled,
             "body_type": body_type,
         }
@@ -233,10 +259,22 @@ class ResponseVariantStore:
         with self._lock:
             variants = self._variants[identifier]
             by_id = {item["id"]: item for item in variants if item["enabled"]}
-            selected = next((str(choice) for choice in choices if choice is not None and str(choice) in by_id), None)
+            selected = next(
+                (
+                    str(choice)
+                    for choice in choices
+                    if choice is not None and str(choice) in by_id
+                ),
+                None,
+            )
             if selected is None:
                 selected = self._selected[identifier]
-            return dict(by_id[selected])
+            variant = dict(by_id[selected])
+            if variant["latency_mode"] == "random":
+                variant["latency_ms"] = random.randint(
+                    variant["latency_min_ms"], variant["latency_max_ms"]
+                )
+            return variant
 
     def create(self, identifier: str, value: Any) -> dict[str, Any]:
         with self._lock:

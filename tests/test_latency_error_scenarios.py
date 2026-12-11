@@ -74,6 +74,56 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"ok": True})
 
+    def test_random_delay_range_and_trial_elapsed_over_http(self):
+        random_variant = {
+            "id": "random-delay",
+            "name": "随机延迟",
+            "status": 200,
+            "headers": {},
+            "body": {"ok": True, "mode": "random"},
+            "latency_mode": "random",
+            "latency_min_ms": 180,
+            "latency_max_ms": 360,
+            "enabled": True,
+        }
+        status, _, body = self.manage(
+            "POST", {"route_id": "GET /health", "variant": random_variant}
+        )
+        self.assertEqual(status, 201, body)
+
+        for _ in range(2):
+            trial_started = time.monotonic()
+            status, _, trial_body = request(
+                self.base_url + "/_mockdock/try",
+                "POST",
+                {"method": "GET", "path": "/health", "scenario": "random-delay"},
+            )
+            trial_elapsed = (time.monotonic() - trial_started) * 1000
+            self.assertEqual(status, 200)
+            trial = json.loads(trial_body)
+            delay_ms = trial["latency_ms"]
+            self.assertGreaterEqual(delay_ms, random_variant["latency_min_ms"])
+            self.assertLessEqual(delay_ms, random_variant["latency_max_ms"])
+            self.assertGreaterEqual(trial["elapsed_ms"], delay_ms - 20)
+            self.assertLessEqual(trial["elapsed_ms"], delay_ms + 250)
+            self.assertGreaterEqual(trial_elapsed, delay_ms - 20)
+            self.assertLessEqual(trial_elapsed, delay_ms + 500)
+            self.assertEqual(trial["body"], random_variant["body"])
+
+        started = time.monotonic()
+        status, headers, body = request(
+            self.base_url + "/health?" + urlencode({"__scenario": "random-delay"})
+        )
+        elapsed = (time.monotonic() - started) * 1000
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), random_variant["body"])
+        self.assertGreaterEqual(elapsed, random_variant["latency_min_ms"] - 20)
+        self.assertLessEqual(elapsed, random_variant["latency_max_ms"] + 500)
+        server_elapsed = int(headers["X-Mockdock-Response-Time-Ms"])
+        self.assertGreaterEqual(server_elapsed, random_variant["latency_min_ms"] - 20)
+        self.assertLessEqual(server_elapsed, random_variant["latency_max_ms"] + 250)
+        self.assertLessEqual(server_elapsed, elapsed + 100)
+
         slow = {
             "id": "slow",
             "name": "慢响应",

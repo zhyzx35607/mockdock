@@ -1807,6 +1807,7 @@ def _handler(
             return True
 
         def _dispatch(self, method: str) -> None:
+            request_started = time.perf_counter()
             parsed = urlsplit(self.path)
             path = parsed.path
             query = parse_qs(parsed.query, keep_blank_values=True)
@@ -2264,6 +2265,7 @@ def _handler(
                 return
 
             if path == "/_mockdock/try" and method == "POST":
+                trial_started = time.perf_counter()
                 size = int(self.headers.get("Content-Length", "0") or 0)
                 body = self.rfile.read(size) if size else b""
                 try:
@@ -2307,12 +2309,14 @@ def _handler(
                     latency_ms = response.get("latency_ms", 0)
                     if latency_ms:
                         time.sleep(latency_ms / 1000)
+                    elapsed_ms = round((time.perf_counter() - trial_started) * 1000)
                     self._send_json(
                         {
                             "status": response["status"],
                             "body": response["body"],
                             "headers": response.get("headers", {}),
                             "latency_ms": latency_ms,
+                            "elapsed_ms": elapsed_ms,
                             "scenario_id": response.get("id"),
                             "scenario_name": response.get("name"),
                             "body_type": response.get("body_type", "json"),
@@ -2542,6 +2546,14 @@ def _handler(
                     },
                     response,
                 )
+                elapsed_ms = round((time.perf_counter() - request_started) * 1000)
+                response_headers = {
+                    name: value
+                    for name, value in response_headers.items()
+                    if name.lower() != "x-mockdock-response-time-ms"
+                }
+                response_headers["X-Mockdock-Response-Time-Ms"] = str(elapsed_ms)
+                response["headers"] = response_headers
                 self._send_mock_response(
                     response["body"],
                     response["status"],
