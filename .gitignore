@@ -9,6 +9,7 @@ __pycache__/
 .tasktmp/
 .task-tmp/
 .playwright-browsers/
+.e2e-smoke-tmp/
 .__browser_har_smoke__/
 build/
 dist/
