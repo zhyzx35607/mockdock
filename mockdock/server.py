@@ -2368,8 +2368,10 @@ def _handler(
                         }
                     )
                 request_body = request.get("body")
-                supplied_headers = request.get("headers")
-                request_headers = supplied_headers if isinstance(supplied_headers, dict) else {}
+                request_headers = request.get("headers", {})
+                if not isinstance(request_headers, dict):
+                    self._send_json({"error": "请求头必须是 JSON 对象"}, 400)
+                    return
                 route = self._matching_route(
                     str(request.get("method", "GET")).upper(),
                     request_path,

@@ -174,10 +174,14 @@ const variants = [
     await failedRule.getByLabel('条件比较值').fill('13');
     await failedRule.getByLabel('规则返回的响应变体').selectOption('orders-failed');
     await rulesPanel.getByLabel('默认响应').selectOption('orders-default');
-    await rulesPanel.getByRole('button', { name: '保存规则' }).click();
-    await rulesPanel.getByText('规则和默认响应已保存').waitFor();
+    const saveRules = async () => {
+      await rulesPanel.getByRole('button', { name: '保存规则' }).click();
+      await rulesPanel.getByText('规则和默认响应已保存').waitFor();
+    };
+    await saveRules();
 
     const sendViaPage = async ({ query = {}, headers = {}, body }, expected) => {
+      assert.equal(await page.locator('#scenario-select').inputValue(), '');
       await page.locator('[data-location=\"query\"][data-name=\"user_id\"]').fill(query.user_id || '');
       await page.locator('[data-location=\"header\"][data-name=\"X-Preview-Empty\"]').fill(headers['X-Preview-Empty'] || '');
       await page.locator('#request-body-input').fill(JSON.stringify(body));
@@ -205,8 +209,7 @@ const variants = [
 
     // 同时满足两条规则时，调整顺序必须改变实际返回的响应。
     await rulesPanel.locator('.rule-card').nth(1).getByRole('button', { name: '上移' }).click();
-    await rulesPanel.getByRole('button', { name: '保存规则' }).click();
-    await rulesPanel.getByText('规则和默认响应已保存').waitFor();
+    await saveRules();
     await sendViaPage(
       { query: { user_id: '42' }, headers: { 'X-Preview-Empty': 'yes' }, body: { user_id: 42 } },
       { status: 200, body: variants[2].body, rule: /命中规则：空数据演示/ }
@@ -226,6 +229,17 @@ const variants = [
       { query: { user_id: '404' }, body: { user_id: 7 } },
       { status: 200, body: variants[0].body, rule: /命中场景：默认订单/ }
     );
+
+    const removeRule = rulesPanel.getByRole('button', { name: '删除规则' });
+    while (await removeRule.count()) await removeRule.first().click();
+    await saveRules();
+    await sendViaPage(
+      { query: { user_id: '42' }, body: { user_id: 42 } },
+      { status: 200, body: variants[0].body, rule: /未命中规则，使用默认响应/ }
+    );
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#routes button.route').filter({ hasText: '/api/orders' }).click();
+    assert.equal(await page.locator('#scenario-select').inputValue(), '');
 
     const legacyResponse = await fetch(baseUrl + '/api/legacy');
     assert.equal(legacyResponse.status, 200);

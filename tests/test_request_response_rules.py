@@ -288,29 +288,31 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual((status, body), (200, {"state": "complete"}))
         self.assertEqual(headers.get("X-Mockdock-Matched-Rule"), "%E5%AE%8C%E6%95%B4%E8%B4%A6%E6%88%B7")
 
-    def test_empty_rules_keep_selected_default_across_restart(self):
+    def test_disabled_rules_and_saved_default_after_clearing(self):
         rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
-
-        scenario_url = self.base_url + "/accounts?__scenario=alternate"
-        status, _, body = request_json(scenario_url, "POST", {})
-        self.assertEqual((status, body), (200, {"state": "alternate"}))
-
-        status, _, result = request_json(
-            rules_endpoint,
-            "PUT",
-            {"route_id": "POST /accounts", "rules": [], "default_response_id": "default"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(result["rules"], [])
+        status, _, original = request_json(self.base_url + "/accounts", "POST", {})
+        self.assertEqual((status, original), (200, {"state": "default"}))
+        disabled = {
+            "id": "off", "name": "已停用", "enabled": False,
+            "response_variant_id": "alternate", "conditions": [],
+        }
+        for rules, default_id in (([disabled], "default"), ([], "alternate")):
+            status, _, result = request_json(
+                rules_endpoint, "PUT",
+                {"route_id": "POST /accounts", "rules": rules, "default_response_id": default_id},
+            )
+            self.assertEqual((status, result["rules"]), (200, rules))
+            status, headers, body = request_json(self.base_url + "/accounts", "POST", {})
+            self.assertEqual((status, body), (200, {"state": default_id}))
+            self.assertEqual(headers.get("X-Mockdock-Match-Source"), "default")
+            self.assertNotIn("X-Mockdock-Matched-Rule-Id", headers)
 
         self._stop_server()
         self._start_server()
+        _, _, listing = request_json(self.base_url + "/_mockdock/request-response-rules")
+        configured = {route["id"]: route["configured"] for route in listing["routes"]}
+        self.assertEqual(configured, {"POST /accounts": True, "GET /legacy": False})
         status, _, body = request_json(self.base_url + "/accounts", "POST", {})
-        self.assertEqual((status, body), (200, {"state": "default"}))
-
-        status, _, body = request_json(
-            self.base_url + "/accounts?__scenario=alternate", "POST", {}
-        )
         self.assertEqual((status, body), (200, {"state": "alternate"}))
 
     def test_exists_conditions_and_try_request_header_isolation(self):
@@ -395,6 +397,11 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual((status, result["body"]), (200, {"state": "default"}))
         self.assertIsNone(result["matched_rule"])
         self.assertEqual(result["match_source"], "default")
+
+        status, _, result = post("/_mockdock/try", {
+            "method": "POST", "path": "/accounts", "headers": [],
+        })
+        self.assertEqual((status, result["error"]), (400, "请求头必须是 JSON 对象"))
 
 
 if __name__ == "__main__":

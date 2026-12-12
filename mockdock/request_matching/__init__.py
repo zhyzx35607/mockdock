@@ -53,6 +53,7 @@ class RequestMatchingStore:
                     "method": route["method"],
                     "path": route["path"],
                     "summary": route.get("summary", ""),
+                    "configured": route_id(route) in self._configured_routes,
                     "rules": [self._copy_rule(rule) for rule in self._rules[route_id(route)]],
                 }
                 for route in routes
