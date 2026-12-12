@@ -359,6 +359,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
                 "response_variant_id": "empty",
                 "conditions": [
                     {"source": "header", "key": "X-Account-Mode", "op": "equals", "value": "empty"},
+                    {"source": "header", "key": "X-Empty-Allowed", "op": "exists"},
                 ],
             },
             {
@@ -396,16 +397,38 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "user-42")
         self.assertEqual(headers.get("X-Mockdock-Match-Source"), "rule")
 
-        status, headers, body = post("/accounts", {}, {"X-Account-Mode": "empty"})
+        empty_headers = {"X-Account-Mode": "empty", "X-Empty-Allowed": ""}
+        status, headers, body = post("/accounts", {}, empty_headers)
         self.assertEqual((status, body), (200, {"orders": []}))
         self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "empty-by-header")
 
-        # false is present too: the JSON exists condition selects the failure.
-        status, headers, body = post("/accounts", {"request": {"fail": False}})
-        self.assertEqual((status, body), (422, {"error": "账户暂不可用"}))
-        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "failure-by-body")
+        status, headers, body = post("/accounts?user_id=", {})
+        self.assertEqual((status, body), (200, {"orders": []}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "identified-user")
 
-        # Reordering puts the broader exists rule first, so it now wins.
+        # null、false、0 和空字符串都是存在的 JSON 字段。
+        for value in (None, False, 0, ""):
+            with self.subTest(present_value=value):
+                status, headers, body = post("/accounts", {"request": {"fail": value}})
+                self.assertEqual((status, body), (422, {"error": "账户暂不可用"}))
+                self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "failure-by-body")
+
+        # 管理试请求使用正文中的模拟头，并返回具体命中结果。
+        status, _, result = post("/_mockdock/try", {
+            "method": "POST", "path": "/accounts", "body": {}, "headers": empty_headers,
+        })
+        self.assertEqual((status, result["body"]), (200, {"orders": []}))
+        self.assertEqual(result["matched_rule"]["id"], "empty-by-header")
+        self.assertEqual(result["match_source"], "rule")
+
+        status, _, result = post("/_mockdock/try", {
+            "method": "POST", "path": "/accounts", "body": {},
+        }, empty_headers)
+        self.assertEqual((status, result["body"]), (200, {"state": "default"}))
+        self.assertIsNone(result["matched_rule"])
+        self.assertEqual(result["match_source"], "default")
+
+        # 调整顺序后，范围更广的存在条件先命中。
         configure([rules[1], rules[0], rules[2], rules[3]])
         status, headers, body = post(
             "/accounts?user_id=42",
@@ -419,7 +442,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual((status, body), (200, {"state": "default"}))
         self.assertEqual(headers.get("X-Mockdock-Match-Source"), "default")
 
-        # Routes without configured rules retain their original response.
+        # 没有配置规则的路由保留原来的响应。
         status, _, body = request_json(self.base_url + "/legacy")
         self.assertEqual((status, body), (200, {"state": "legacy"}))
 
