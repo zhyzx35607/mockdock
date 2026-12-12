@@ -1,0 +1,91 @@
+openapi: 3.0.3
+info:
+  title: 按用户编号查询订单
+  version: 1.0.0
+  description: 同一个接口根据查询参数、请求头和 JSON 字段返回正常订单、空数据或业务失败。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /orders/query:
+    post:
+      operationId: queryOrders
+      summary: 按用户编号查询订单
+      parameters:
+        - name: userId
+          in: query
+          description: 101 返回订单，102 返回空数据，其余编号使用默认响应。
+          schema:
+            type: string
+          example: '101'
+        - name: X-Demo-Error
+          in: header
+          description: 携带此请求头时，优先返回业务失败。
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+            example:
+              user:
+                id: 101
+      responses:
+        '200':
+          description: 订单查询结果
+          content:
+            application/json:
+              example:
+                code: 0
+                message: 未命中规则，使用默认响应
+                orders: []
+      x-mockdock-scenarios:
+        default: 默认响应
+        scenarios:
+          正常订单:
+            description: 用户101有一笔订单
+            status: 200
+            headers:
+              X-Demo-Response: orders
+            body:
+              code: 0
+              message: 查询成功
+              userId: 101
+              orders:
+                - id: order-1001
+                  product: 演示订单
+                  amount: 99
+          空订单:
+            description: 用户102暂无订单
+            status: 200
+            headers:
+              X-Demo-Response: empty
+            body:
+              code: 0
+              message: 暂无订单
+              userId: 102
+              orders: []
+          业务失败:
+            description: 请求头或用户103触发业务失败
+            status: 200
+            headers:
+              X-Demo-Response: error
+            body:
+              code: ORDER_QUERY_FAILED
+              message: 订单服务暂时不可用，请稍后重试
+              orders: []
+          默认响应:
+            description: 未命中任何启用规则
+            status: 200
+            headers:
+              X-Demo-Response: default
+            body:
+              code: 0
+              message: 未命中规则，使用默认响应
+              orders: []

@@ -1,0 +1,46 @@
+{
+  "routes": {
+    "POST /orders/query": {
+      "configured": true,
+      "rules": [
+        {
+          "id": "header-error",
+          "name": "请求头触发失败",
+          "enabled": true,
+          "response_variant_id": "业务失败",
+          "conditions": [
+            { "source": "header", "key": "X-Demo-Error", "op": "exists" }
+          ]
+        },
+        {
+          "id": "json-user-error",
+          "name": "用户103业务失败",
+          "enabled": true,
+          "response_variant_id": "业务失败",
+          "conditions": [
+            { "source": "json", "key": "user.id", "op": "equals", "value": 103 }
+          ]
+        },
+        {
+          "id": "user-orders",
+          "name": "用户101订单",
+          "enabled": true,
+          "response_variant_id": "正常订单",
+          "conditions": [
+            { "source": "query", "key": "userId", "op": "equals", "value": "101" },
+            { "source": "json", "key": "user.id", "op": "exists" }
+          ]
+        },
+        {
+          "id": "user-empty",
+          "name": "用户102空订单",
+          "enabled": true,
+          "response_variant_id": "空订单",
+          "conditions": [
+            { "source": "query", "key": "userId", "op": "equals", "value": "102" }
+          ]
+        }
+      ]
+    }
+  }
+}
