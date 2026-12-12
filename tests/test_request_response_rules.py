@@ -313,6 +313,116 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         )
         self.assertEqual((status, body), (200, {"state": "alternate"}))
 
+    def test_request_content_selects_business_responses_and_rule_order(self):
+        route_id = "POST /accounts"
+        variants_endpoint = self.base_url + "/_mockdock/response-variants"
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+        for variant_id, body in (
+            ("orders", {"orders": [{"id": "order-42"}]}),
+            ("empty", {"orders": []}),
+            ("failure", {"error": "账户暂不可用"}),
+        ):
+            status, _, _ = request_json(
+                variants_endpoint,
+                "POST",
+                {"route_id": route_id, "variant": {
+                    "id": variant_id,
+                    "name": variant_id,
+                    "status": 422 if variant_id == "failure" else 200,
+                    "body": body,
+                }},
+            )
+            self.assertEqual(status, 201)
+
+        rules = [
+            {
+                "id": "user-42",
+                "name": "用户 42 的订单",
+                "response_variant_id": "orders",
+                "conditions": [
+                    {"source": "query", "key": "user_id", "op": "equals", "value": "42"},
+                    {"source": "header", "key": "X-Account-Mode", "op": "equals", "value": "demo"},
+                    {"source": "json", "key": "account.id", "op": "equals", "value": 42},
+                ],
+            },
+            {
+                "id": "identified-user",
+                "name": "已识别用户",
+                "response_variant_id": "empty",
+                "conditions": [
+                    {"source": "query", "key": "user_id", "op": "exists"},
+                ],
+            },
+            {
+                "id": "empty-by-header",
+                "name": "空订单演示",
+                "response_variant_id": "empty",
+                "conditions": [
+                    {"source": "header", "key": "X-Account-Mode", "op": "equals", "value": "empty"},
+                ],
+            },
+            {
+                "id": "failure-by-body",
+                "name": "业务失败演示",
+                "response_variant_id": "failure",
+                "conditions": [
+                    {"source": "json", "key": "request.fail", "op": "exists"},
+                ],
+            },
+        ]
+
+        def configure(ordered_rules):
+            status, _, result = request_json(
+                rules_endpoint,
+                "PUT",
+                {"route_id": route_id, "rules": ordered_rules, "default_response_id": "default"},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                [rule["id"] for rule in result["rules"]],
+                [rule["id"] for rule in ordered_rules],
+            )
+
+        def post(path, body, headers=None):
+            return request_json(self.base_url + path, "POST", body, headers)
+
+        configure(rules)
+        status, headers, body = post(
+            "/accounts?user_id=42",
+            {"account": {"id": 42}},
+            {"X-Account-Mode": "demo"},
+        )
+        self.assertEqual((status, body), (200, {"orders": [{"id": "order-42"}]}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "user-42")
+        self.assertEqual(headers.get("X-Mockdock-Match-Source"), "rule")
+
+        status, headers, body = post("/accounts", {}, {"X-Account-Mode": "empty"})
+        self.assertEqual((status, body), (200, {"orders": []}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "empty-by-header")
+
+        # false is present too: the JSON exists condition selects the failure.
+        status, headers, body = post("/accounts", {"request": {"fail": False}})
+        self.assertEqual((status, body), (422, {"error": "账户暂不可用"}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "failure-by-body")
+
+        # Reordering puts the broader exists rule first, so it now wins.
+        configure([rules[1], rules[0], rules[2], rules[3]])
+        status, headers, body = post(
+            "/accounts?user_id=42",
+            {"account": {"id": 42}},
+            {"X-Account-Mode": "demo"},
+        )
+        self.assertEqual((status, body), (200, {"orders": []}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), "identified-user")
+
+        status, headers, body = post("/accounts?other_id=99", {})
+        self.assertEqual((status, body), (200, {"state": "default"}))
+        self.assertEqual(headers.get("X-Mockdock-Match-Source"), "default")
+
+        # Routes without configured rules retain their original response.
+        status, _, body = request_json(self.base_url + "/legacy")
+        self.assertEqual((status, body), (200, {"state": "legacy"}))
+
 
 if __name__ == "__main__":
     unittest.main()
