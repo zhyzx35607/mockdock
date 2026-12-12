@@ -4029,6 +4029,7 @@ def index_html():
             const current = requestRules.get(routeId) || {};
             requestRules.set(routeId, {
               ...current,
+              configured: true,
               rules: result.rules || draft,
               selected: result.default_response_id || defaultResponseId
             });
@@ -4320,10 +4321,7 @@ def index_html():
         renderRouteHistory();
         detail.append(routeHistoryPanel);
 
-        const hasConfiguredRules = () => {
-          const ruleState = requestRules.get(routeId);
-          return Boolean(ruleState && Array.isArray(ruleState.rules) && ruleState.rules.length);
-        };
+        const hasConfiguredRules = () => Boolean(requestRules.get(routeId)?.configured);
         let wasConfiguredRules = hasConfiguredRules();
         const initialPlaybackState = orderedPlaybackRoutes.get(routeId);
         const playbackIsConfigured = state => Boolean(
@@ -4887,7 +4885,7 @@ def index_html():
             ruleOutcome.textContent = (sourceLabel || (matchedRule ? '命中规则' : '命中响应')) +
               (matchedRule ? '：' + matchedRule + (ruleId ? '（规则 ID：' + ruleId + '）' : '') : '') +
               (matchedScenario
-                ? ' · 命中场景：' + matchedScenario + (matchedScenarioId ? '（' + matchedScenarioId + '）' : '')
+                ? ' · 命中场景：' + matchedScenario + (matchedScenarioId && matchedScenarioId !== matchedScenario ? '（' + matchedScenarioId + '）' : '')
                 : ' · 响应场景：' + selectedScenarioName()) +
               (responseName && responseName !== matchedScenario ? ' · 返回响应：' + responseName : '');
             responseStatus.textContent = result.status + ' ' + result.statusText;
