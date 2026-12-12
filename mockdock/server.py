@@ -24,7 +24,7 @@ from mockdock.request_examples import generate_request_example
 from mockdock.response_variants import ResponseVariantStore, VariantConflictError, route_id
 from mockdock.response_templates import render_template
 from mockdock.response_templates.store import ResponseTemplateStore
-from mockdock.request_response_rules import RequestResponseRuleStore
+from mockdock.request_matching import RequestMatchingStore
 from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
 from mockdock.stateful_collections import StatefulCollectionStore
@@ -585,7 +585,7 @@ def _handler(
         if response_variants_path is not None
         else None
     )
-    rule_store = RequestResponseRuleStore(openapi_routes, rules_path)
+    rule_store = RequestMatchingStore(openapi_routes, rules_path)
     template_store = ResponseTemplateStore(
         openapi_routes,
         response_variants_path.with_suffix(".response-templates.json")
@@ -1029,6 +1029,7 @@ def _handler(
             request_query: dict[str, list[str]] | None = None,
             request_body: Any = None,
             ordered_variant: str | None = None,
+            request_headers: dict[str, Any] | None = None,
         ) -> dict[str, Any]:
             if route.get("har_imported"):
                 return {
@@ -1038,27 +1039,44 @@ def _handler(
                 }
             identifier = route_id(route)
             parsed = urlsplit(self.path)
-            query = parse_qs(parsed.query, keep_blank_values=True)
+            query = (
+                request_query
+                if request_query is not None
+                else parse_qs(parsed.query, keep_blank_values=True)
+            )
             query_variant = next(iter(query.get("__mockdock_variant", [])), None)
             if query_variant is None:
                 query_variant = next(iter(query.get("__variant", [])), None)
-            explicit_variant = selected_variant or self.headers.get("X-Mockdock-Variant")
+            headers = {
+                str(name).lower(): value
+                for name, value in (
+                    request_headers if request_headers is not None else self.headers
+                ).items()
+            }
+            explicit_variant = selected_variant or headers.get("x-mockdock-variant")
+            selected = selected or headers.get("x-mockdock-scenario") or next(
+                iter(query.get("__scenario", [])), None
+            )
             if explicit_variant or query_variant:
                 response = variant_store.response(
                     identifier, explicit_variant, query_variant
                 )
                 if response["id"] in {explicit_variant, query_variant}:
+                    response["match_source"] = "explicit"
                     return response
             if selected is not None:
                 response = variant_store.response(identifier, selected)
                 if response["id"] == selected:
+                    response["match_source"] = "explicit"
                     return response
             if ordered_variant is not None:
-                return variant_store.response(identifier, ordered_variant)
+                response = variant_store.response(identifier, ordered_variant)
+                response["match_source"] = "sequence"
+                return response
             matched_rule = rule_store.match(
                 identifier,
-                request_query if request_query is not None else query,
-                self.headers,
+                query,
+                headers,
                 request_body,
             )
             if matched_rule is not None:
@@ -1066,19 +1084,24 @@ def _handler(
                     identifier, matched_rule["response_variant_id"]
                 )
                 response["matched_rule"] = matched_rule
+                response["match_source"] = "rule"
                 return response
             if rule_store.has_rules(identifier):
                 # Once rules are configured, their selected default must be stable
                 # for unmatched requests instead of being overridden by the UI's
                 # automatically attached OpenAPI scenario selection.
-                return variant_store.response(identifier)
-            return variant_store.response(
+                response = variant_store.response(identifier)
+                response["match_source"] = "default"
+                return response
+            response = variant_store.response(
                 identifier,
                 explicit_variant,
                 query_variant,
                 selected,
                 global_scenario,
             )
+            response["match_source"] = "default"
+            return response
 
         def _apply_response_template(
             self,
@@ -2345,6 +2368,8 @@ def _handler(
                         }
                     )
                 request_body = request.get("body")
+                supplied_headers = request.get("headers")
+                request_headers = supplied_headers if isinstance(supplied_headers, dict) else {}
                 route = self._matching_route(
                     str(request.get("method", "GET")).upper(),
                     request_path,
@@ -2357,6 +2382,7 @@ def _handler(
                         request.get("variant") or request.get("variant_id"),
                         request_query=request_query,
                         request_body=request_body,
+                        request_headers=request_headers,
                     )
                     response = self._apply_response_template(
                         route, response, request_path, request_query, request_body
@@ -2365,6 +2391,7 @@ def _handler(
                     if latency_ms:
                         time.sleep(latency_ms / 1000)
                     elapsed_ms = round((time.perf_counter() - trial_started) * 1000)
+                    matched_rule = response.pop("matched_rule", None)
                     self._send_json(
                         {
                             "status": response["status"],
@@ -2375,6 +2402,12 @@ def _handler(
                             "scenario_id": response.get("id"),
                             "scenario_name": response.get("name"),
                             "body_type": response.get("body_type", "json"),
+                            "matched_rule": (
+                                {"id": matched_rule["id"], "name": matched_rule["name"]}
+                                if matched_rule is not None
+                                else None
+                            ),
+                            "match_source": response.get("match_source", "default"),
                         }
                     )
                 else:
@@ -2523,6 +2556,7 @@ def _handler(
                                     500,
                                 )
                                 return
+                            response["match_source"] = "sequence"
                 if ordered_variant is None:
                     response = self._response(
                         route,
@@ -2537,6 +2571,16 @@ def _handler(
                     route, response, path, query, request_body
                 )
                 response_headers = dict(response.get("headers", {}))
+                reserved_match_headers = {
+                    "x-mockdock-matched-rule",
+                    "x-mockdock-matched-rule-id",
+                    "x-mockdock-match-source",
+                }
+                response_headers = {
+                    name: value
+                    for name, value in response_headers.items()
+                    if name.lower() not in reserved_match_headers
+                }
                 response_name = str(response.get("name", response.get("id", "响应")))
                 response_id = str(response.get("id", ""))
                 response_headers["X-Mockdock-Response-Name"] = quote(response_name, safe="")
@@ -2548,6 +2592,12 @@ def _handler(
                         str(matched_rule.get("name", matched_rule.get("id", "规则"))),
                         safe="",
                     )
+                    response_headers["X-Mockdock-Matched-Rule-Id"] = quote(
+                        str(matched_rule["id"]), safe=""
+                    )
+                response_headers["X-Mockdock-Match-Source"] = response.get(
+                    "match_source", "default"
+                )
                 with request_log_lock:
                     logged_request = next(
                         (entry for entry in request_log if entry["id"] == logged_request_id),

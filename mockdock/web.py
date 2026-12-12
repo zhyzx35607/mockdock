@@ -2500,7 +2500,7 @@ def index_html():
         const saved = responseTemplates.get(routeId) || { configured: false, template: null, body_type: 'json' };
         const panel = el('section', undefined, 'template-panel');
         const heading = el('h2', '动态响应模板', 'section-title');
-        const help = el('p', '在响应中使用 {{path.id}}、{{query.name}} 或 {{json.profile.name}} 引用当前请求值。', 'scenario-description');
+        const help = el('p', '在响应中使用 {{path.id}}、{{query.name}} 或 {{json.profile.name}} 引用当前请求值。模板预览不推进响应序列；点击“发送请求”可验证实际响应。', 'scenario-description');
         panel.append(heading, help);
         if (responseTemplateLoadError) {
           panel.append(el('p', '读取响应模板配置失败：' + responseTemplateLoadError, 'notice error'));
@@ -2688,6 +2688,7 @@ def index_html():
                 method: request.options.method,
                 path: target.pathname,
                 query,
+                headers: request.options.headers,
                 body: requestBody,
                 scenario: scenarioSelect.value || null
               })
@@ -3156,7 +3157,7 @@ def index_html():
         panel.id = 'ordered-response-playback';
         panel.append(
           el('h2', '按顺序播放', 'section-title'),
-          el('p', '为整个路由配置演示序列。真实请求依次消耗步骤并忽略请求参数；“按请求参数匹配规则”仍是独立的响应选择方式。', 'playback-help')
+          el('p', '显式选择响应优先；否则启用的序列按请求次数推进步骤，并优先于“按请求参数匹配规则”。未启用序列时按从上到下的首条匹配规则选择响应，未匹配时使用默认响应。', 'playback-help')
         );
 
         const progress = el('p', '', 'playback-progress');
@@ -3794,7 +3795,7 @@ def index_html():
         const panel = el('section', undefined, 'variant-panel');
         panel.id = 'request-response-rules';
         panel.append(el('h2', '请求响应规则', 'section-title'));
-        panel.append(el('p', '按顺序检查查询参数、请求头和 JSON 字段；一条规则中的条件必须全部满足。规则选择已有响应变体，未命中时使用默认响应。', 'scenario-description'));
+        panel.append(el('p', '规则按列表从上到下检查，返回首条匹配规则选择的响应；同一规则的条件必须全部满足。支持查询参数、请求头和 JSON 字段的等于、存在或不存在条件。显式选择响应优先；否则顺序播放优先于规则，最后使用默认响应。', 'scenario-description'));
 
         const defaultField = el('select');
         defaultField.setAttribute('aria-label', '默认响应');
@@ -3946,7 +3947,7 @@ def index_html():
               key.addEventListener('input', () => { condition.key = key.value; });
               const operation = el('select');
               operation.setAttribute('aria-label', '条件操作');
-              [['equals', '等于'], ['missing', '不存在']].forEach(([value, label]) => {
+              [['equals', '等于'], ['exists', '存在'], ['missing', '不存在']].forEach(([value, label]) => {
                 const option = el('option', label);
                 option.value = value;
                 option.selected = condition.op === value;
@@ -3956,7 +3957,7 @@ def index_html():
               expected.type = 'text';
               expected.placeholder = condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值';
               expected.value = condition.value === undefined ? '' : (typeof condition.value === 'string' ? condition.value : JSON.stringify(condition.value));
-              expected.disabled = condition.op === 'missing';
+              expected.disabled = condition.op !== 'equals';
               expected.setAttribute('aria-label', '条件比较值');
               expected.addEventListener('input', () => {
                 if (condition.source !== 'json') condition.value = expected.value;
@@ -3967,7 +3968,7 @@ def index_html():
               });
               operation.addEventListener('change', () => {
                 condition.op = operation.value;
-                expected.disabled = operation.value === 'missing';
+                expected.disabled = operation.value !== 'equals';
               });
               const removeCondition = el('button', '删除');
               removeCondition.type = 'button';
@@ -4861,6 +4862,7 @@ def index_html():
           status.className = '';
           responseStatus.textContent = '请求中';
           duration.textContent = '等待响应…';
+          ruleOutcome.textContent = '等待请求结果';
           responseBody.textContent = '';
           const started = performance.now();
           try {
@@ -4873,13 +4875,20 @@ def index_html():
               try { return decodeURIComponent(value); } catch (_) { return value; }
             };
             const matchedRule = decodeHeader(result.headers.get('X-Mockdock-Matched-Rule'));
+            const matchSource = decodeHeader(result.headers.get('X-Mockdock-Match-Source'));
             const responseName = decodeHeader(result.headers.get('X-Mockdock-Response-Name'));
             const matchedScenario = decodeHeader(result.headers.get('X-Mockdock-Scenario-Name'));
             const matchedScenarioId = decodeHeader(result.headers.get('X-Mockdock-Scenario-Id'));
-            ruleOutcome.textContent = (matchedScenario
-              ? '命中场景：' + matchedScenario + (matchedScenarioId ? '（' + matchedScenarioId + '）' : '')
-              : '命中场景：' + selectedScenarioName()) +
-              (matchedRule ? ' · 命中规则：' + matchedRule : '') +
+            const ruleId = decodeHeader(result.headers.get('X-Mockdock-Matched-Rule-Id'));
+            const sourceLabel = {
+              rule: '命中规则', default: hasConfiguredRules() ? '未命中规则，使用默认响应' : '使用默认响应',
+              explicit: '使用显式选择的响应', sequence: '使用顺序播放响应'
+            }[matchSource];
+            ruleOutcome.textContent = (sourceLabel || (matchedRule ? '命中规则' : '命中响应')) +
+              (matchedRule ? '：' + matchedRule + (ruleId ? '（规则 ID：' + ruleId + '）' : '') : '') +
+              (matchedScenario
+                ? ' · 命中场景：' + matchedScenario + (matchedScenarioId ? '（' + matchedScenarioId + '）' : '')
+                : ' · 响应场景：' + selectedScenarioName()) +
               (responseName && responseName !== matchedScenario ? ' · 返回响应：' + responseName : '');
             responseStatus.textContent = result.status + ' ' + result.statusText;
             responseStatus.className = result.ok ? '' : 'error';

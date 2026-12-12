@@ -432,21 +432,54 @@ curl -i -X POST 'http://127.0.0.1:8000/users/小林?role=viewer' \
 
 两个请求会分别在响应中返回各自的路径名、角色和 `profile.displayName`。路径变量名来自路由路径中的 `{参数名}`；查询变量名与 URL 查询参数一致；JSON 变量名对应请求正文中的字段路径。该功能可与普通响应正文及现有响应场景、请求响应规则共同使用。
 
-## 按请求条件自动选择响应
+## 按请求内容返回不同订单结果
 
-如果同一个接口需要根据调用参数返回不同业务结果，可在接口详情的“请求响应规则”区域配置有序规则。每条规则从该接口已有的响应变体中选择一个响应，并可单独启用或停用。规则支持查询参数、请求头和 JSON 请求体字段的“等于”或“不存在”条件；一条规则中的多个条件必须同时满足。JSON 字段支持用点号访问嵌套字段，例如 `account.status`。
+同一个接口可以根据查询参数、请求头或 JSON 字段返回不同业务响应。打开路由详情，在“响应场景”中准备正常、空数据和业务失败响应，再在“请求响应规则”中为规则选择响应。条件支持“等于”“存在”和“不存在”；同一规则中的全部条件必须同时满足，JSON 嵌套字段使用点号路径，例如 `user.id`。请求头名称不区分大小写；JSON 等于条件会区分数字 `103` 和字符串 `"103"`。
 
-服务按规则列表从上到下检查，返回首条已启用且匹配的规则所选响应。将更具体的条件放在较宽泛的规则之前；停用的规则会跳过。单次请求显式指定的 `X-Mockdock-Variant` 或 `__mockdock_variant` 优先于自动规则；没有规则命中时，使用接口当前选定的默认响应。没有配置规则的路由继续沿用原有响应选择行为。规则保存在 OpenAPI 文件旁的 `*.request-response-rules.json` 状态文件中；默认响应选择沿用已有的响应变体存储。重启服务后两者仍然生效。网页“试请求”的响应详情会显示实际命中的规则名称及返回的响应名称，修改请求后可重新发送到本地服务检查结果。
+点击规则的“上移”或“下移”调整检查顺序，服务从上到下选择第一条已启用且匹配的规则。没有条件的启用规则会匹配所有请求，适合放在末尾。没有命中规则时使用该路由选定的默认响应；停用全部规则或删除全部规则后也使用默认响应。没有配置过规则的路由继续保持原有响应行为。
 
-例如，示例文档中的 `GET /users` 已有 `success` 和 `business-error` 响应变体。可在网页为 `userId` 分别添加等于 `101` 和 `102` 的规则，并将它们指向这两个变体，然后发送真实 HTTP 请求：
+响应选择的执行顺序为：单次请求显式选择的变体或场景（`X-Mockdock-Variant`、`__mockdock_variant` / `__variant`、`X-Mockdock-Scenario`、`__scenario`，以及网页试请求中的场景选择）→ 已配置的响应顺序播放 → 首条匹配规则 → 路由默认响应。要让网页试请求根据请求内容自动匹配，请将“响应场景”保留为“按请求规则和默认场景自动选择”；如果接口已配置响应顺序播放，自动选项会改为“按顺序播放”。规则保存在 OpenAPI 文件旁的 `<文档名>.response-variants.request-response-rules.json` 文件中，服务重启后仍可使用。
+
+仓库提供可直接启动的 [订单查询示例](examples/request-matching.yaml) 及同目录的规则文件：
 
 ```sh
-curl -i 'http://127.0.0.1:8000/users?userId=101'
-curl -i 'http://127.0.0.1:8000/users?userId=102'
-curl -i 'http://127.0.0.1:8000/users?userId=999'
+python3 -m pip install -e .
+python3 -m mockdock --文档 examples/request-matching.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-前两个请求分别返回对应规则的响应；第三个请求没有命中时返回接口当前选定的默认响应。相同方式也可用请求头匹配不同调用方，或用 JSON 请求体字段匹配适合该接口的请求；例如 `POST /api/books` 可以按 `account.status` 选择已为该路由创建的响应变体。
+打开 `http://127.0.0.1:8000`，选择 `POST /orders/query`。示例已准备以下规则，默认响应为“默认响应”：
+
+| 顺序 | 规则名称 | 条件 | 返回响应 |
+| --- | --- | --- | --- |
+| 1 | 请求头触发失败 | 请求头 `X-Demo-Error` 存在 | 业务失败 |
+| 2 | 用户103业务失败 | JSON 字段 `user.id` 等于数字 `103` | 业务失败 |
+| 3 | 用户101订单 | 查询参数 `userId` 等于 `101`，且 JSON 字段 `user.id` 存在 | 正常订单 |
+| 4 | 用户102空订单 | 查询参数 `userId` 等于 `102` | 空订单 |
+
+在另一个终端发送真实 HTTP 请求。以下请求分别演示正常订单、空数据和业务失败：
+
+```sh
+curl -i 'http://127.0.0.1:8000/orders/query?userId=101' \
+  -H 'Content-Type: application/json' -d '{"user":{"id":101}}'
+curl -i 'http://127.0.0.1:8000/orders/query?userId=102' \
+  -H 'Content-Type: application/json' -d '{}'
+curl -i 'http://127.0.0.1:8000/orders/query?userId=101' \
+  -H 'Content-Type: application/json' -H 'X-Demo-Error: 1' \
+  -d '{"user":{"id":101}}'
+```
+
+响应头 `X-Demo-Response` 依次为 `orders`、`empty`、`error`；响应正文分别包含一笔订单、空订单数组和业务错误码 `ORDER_QUERY_FAILED`。第三个请求同时符合“请求头触发失败”和“用户101订单”，因为失败规则在前，所以返回业务失败。把“用户101订单”移到最上方并保存后，重新发送第三个请求，即可看到正常订单；再恢复顺序便可继续演示失败流程。
+
+也可只用 JSON 用户编号触发失败，或发送未匹配的用户编号核对默认响应：
+
+```sh
+curl -i 'http://127.0.0.1:8000/orders/query' \
+  -H 'Content-Type: application/json' -d '{"user":{"id":103}}'
+curl -i 'http://127.0.0.1:8000/orders/query?userId=999' \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+两个请求的 `X-Demo-Response` 分别为 `error` 和 `default`。`X-Mockdock-Matched-Rule` 响应头使用 URL 编码传回中文规则名称，`X-Mockdock-Matched-Rule-Id` 提供规则 ID；未命中时不返回这两个头。`X-Mockdock-Match-Source` 的 `rule`、`default`、`explicit`、`sequence` 分别表示规则、默认响应、显式选择和顺序播放。网页试请求会直接显示中文命中规则和响应名称。将上面的查询参数、请求头和正文填入试请求表单，保留“自动匹配”并点击“发送请求”，即可在页面核对正常、空数据及业务失败的实际正文和命中规则。
 
 ## 编排多步接口流程
 
