@@ -1,6 +1,8 @@
 """Real HTTP smoke test for editable latency and error responses."""
 
 import json
+import socket
+import sys
 import tempfile
 import threading
 import time
@@ -31,7 +33,7 @@ paths:
 """
 
 
-def request(url, method="GET", payload=None):
+def request(url, method="GET", payload=None, timeout=3):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = Request(
         url,
@@ -40,7 +42,7 @@ def request(url, method="GET", payload=None):
         headers={"Content-Type": "application/json"} if data is not None else {},
     )
     try:
-        response = urlopen(req, timeout=3)
+        response = urlopen(req, timeout=timeout)
     except HTTPError as error:
         response = error
     with response:
@@ -53,11 +55,22 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
         self.spec_path = Path(self.tempdir.name) / "openapi.yaml"
         self.spec_path.write_text(SPEC, encoding="utf-8")
         self.server = create_server(self.spec_path, port=0)
+        self.original_handle_error = self.server.handle_error
+        self.ignore_expected_disconnect = False
+
+        def handle_error(request_socket, client_address):
+            error = sys.exc_info()[1]
+            if self.ignore_expected_disconnect and isinstance(error, BrokenPipeError):
+                return
+            self.original_handle_error(request_socket, client_address)
+
+        self.server.handle_error = handle_error
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def tearDown(self):
+        self.server.handle_error = self.original_handle_error
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=2)
@@ -143,11 +156,26 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
         )
         elapsed = time.monotonic() - started
         self.assertGreaterEqual(elapsed, 0.20)
+        self.assertLess(elapsed, 1)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), slow["body"])
         self.assertEqual(headers.get("X-Test-Scene"), "slow")
         self.assertEqual(unquote(headers.get("X-Mockdock-Scenario-Name", "")), "慢响应")
         self.assertEqual(headers.get("X-Mockdock-Scenario-Id"), "slow")
+
+        timeout_started = time.monotonic()
+        self.ignore_expected_disconnect = True
+        try:
+            with self.assertRaises(socket.timeout):
+                request(
+                    self.base_url + "/health?" + urlencode({"__scenario": "slow"}),
+                    timeout=0.05,
+                )
+            self.assertLess(time.monotonic() - timeout_started, 0.20)
+            # Let the server finish this delayed response before restoring normal logging.
+            time.sleep(0.25)
+        finally:
+            self.ignore_expected_disconnect = False
 
         error = {
             "id": "upstream-error",
