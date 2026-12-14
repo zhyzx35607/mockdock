@@ -4421,7 +4421,7 @@ def index_html():
         let hasOpenAPIDefault = !savedVariants && scenarioNames.length > 0 && !configuredDefault;
         const globalValue = route.document['x-mockdock-global-scenario'];
         const globalScenario = globalValue == null ? null : String(globalValue);
-        let initialScenario = [configuredDefault, globalScenario].find(name => name && scenarioNames.includes(name));
+        let initialScenario = [globalScenario, configuredDefault].find(name => name && scenarioNames.includes(name));
         const scenarioSelect = el('select');
         scenarioSelect.id = 'scenario-select';
         scenarioSelect.setAttribute('aria-label', '响应场景');
@@ -4525,7 +4525,7 @@ def index_html():
             while (scenarios.has(openAPIDefaultName)) openAPIDefaultName = 'openapi-default-' + suffix++;
           }
           hasOpenAPIDefault = !savedVariants && scenarioNames.length > 0 && !configuredDefault;
-          initialScenario = [configuredDefault, globalScenario].find(name => name && scenarioNames.includes(name));
+          initialScenario = [globalScenario, configuredDefault].find(name => name && scenarioNames.includes(name));
           baseScenarioValue = initialScenario || (hasOpenAPIDefault ? openAPIDefaultName : scenarioNames[0]);
           const playbackConfigured = playbackIsConfigured(orderedPlaybackRoutes.get(routeId));
           const rulesConfigured = hasConfiguredRules();
