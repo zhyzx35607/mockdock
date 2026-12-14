@@ -2844,7 +2844,11 @@ def index_html():
             latencyModeInput.append(option);
           });
           latencyModeInput.value = creating ? 'fixed' : (source.latency_mode === 'random' ? 'random' : 'fixed');
-          fields.append(field('延迟模式', latencyModeInput));
+          fields.append(field(
+            '延迟模式',
+            latencyModeInput,
+            '单位为毫秒；保存后立即生效，真实请求和试请求会在返回响应前等待'
+          ));
 
           const latencyInput = el('input');
           latencyInput.id = 'response-variant-latency';
