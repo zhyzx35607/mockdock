@@ -139,7 +139,13 @@ python3 scripts/smoke_response_scenarios.py
 
 ## 导入 OpenAPI 文件生成路由
 
-网页导入适合需要先检查并修改路由的场景。启动 Mockdock 后，在页面顶部选择“导入 OpenAPI”，上传 OpenAPI 3 JSON、YAML 或 YML 文件，再点击“解析并预览”。预览会列出接口方法、路径、参数、请求示例和响应示例；可以直接编辑这些配置。若方法和路径与已有接口冲突，页面会提示并默认排除冲突项，也可以修改方法或路径后再保存。点击“保存选中接口”后，新接口立即进入现有路由列表，可在“接口试跑”中发送请求；保存结果会在服务重启后继续加载。遇到无法读取的文件或无效文档时，页面会显示中文错误提示。
+网页导入适合需要先检查并修改路由的场景。启动 Mockdock 后，在页面顶部选择“导入 OpenAPI”，上传 OpenAPI 3 JSON、YAML 或 YML 文件，再点击“解析并预览”。预览会列出接口方法、路径、参数、请求示例和响应示例；可编辑方法、路径、摘要、状态码、参数 JSON 数组、请求体和响应示例 JSON。请求体的编辑标签会随媒体类型变化，支持 JSON、表单和纯文本内容。预览阶段不编辑响应头，保存后可在路由详情中继续配置响应头等选项。
+
+相同 HTTP 方法和路径的路由不能重复导入。页面会提示与当前服务或本次导入中其他路由的冲突，并默认排除冲突项；修改方法或路径后，若冲突已消除，就可以选择该路由。保存时服务端也会再次校验重复项。点击“保存选中接口”后，新接口立即进入当前路由列表，可在“接口试跑”中发送请求。
+
+网页导入的路由会保存在启动所用 OpenAPI 文件旁的状态文件中，文件名将原扩展名替换为 `.openapi-import.json`。例如，使用 `examples/openapi.yaml` 启动时，状态文件为 `examples/openapi.openapi-import.json`；下次用同一 OpenAPI 文件启动时会重新加载已保存的路由。若保存失败，页面会显示错误，本次导入不会生效；请根据提示检查状态文件所在目录的写权限和可用空间，再重试保存。遇到无法读取的文件或无效文档时，可按中文错误提示修正文档或重新选择文件，再解析并预览。
+
+导入解析器读取 OpenAPI 3.x，支持文档内的本地 `$ref`（`#/...`）；不解析外部引用。JSON 可直接解析；YAML 解析依赖 PyYAML，安装项目依赖后即可使用。
 
 可先用仓库中的 [OpenAPI 导入示例](examples/openapi-import.yaml) 演练网页流程：它包含带查询参数的图书列表 `GET /api/books` 和带 JSON 请求体的新增图书 `POST /api/books`，并提供请求及响应示例。
 
@@ -164,7 +170,15 @@ GET 请求会返回文档中的图书列表示例；POST 请求会返回创建�
 
 ### OpenAPI 导入端到端冒烟
 
-仓库提供精简的真实 HTTP 冒烟用例，覆盖文件解析、管理页预览、保存路由以及 GET/POST 请求响应。安装项目依赖后运行：
+仓库提供一键实跑脚本，验证 CLI 启动、网页预览、GET/POST 请求和编辑后响应重放。安装项目依赖后，在仓库根目录运行：
+
+```sh
+python scripts/smoke_openapi_import.py
+```
+
+脚本会自动启动临时服务，检查管理页导入控件，并通过网页使用的预览与保存 API 导入 GET/POST 路由；它会修改 GET 的状态码和 JSON 正文后保存，再用真实 HTTP 请求验证 GET 返回编辑后的 HTTP 202 响应、POST 返回 HTTP 201 响应。这不是浏览器点击自动化。脚本结束后会关闭服务并清理临时文件，无需预先启动服务，也不会改写仓库示例。
+
+也可单独运行覆盖文件解析、管理页预览、保存路由以及 GET/POST 请求响应的端到端冒烟用例：
 
 ```sh
 python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v
@@ -684,7 +698,7 @@ CI 失败复核记录：报告中的失败命令是 `python -m unittest discover
 python scripts/smoke_ci_mock_response.py
 ```
 
-脚本会用当前 Python 解释器启动真实 Mockdock 服务，在临时目录写入启动用 OpenAPI 文件，通过 HTTP 创建 `GET /api/ci-smoke`，再核对返回的 HTTP 202 和 JSON 正文，最后关闭服务。OpenAPI 文件导入的端到端冒烟用例可单独运行：
+脚本会用当前 Python 解释器启动真实 Mockdock 服务，在临时目录写入启动用 OpenAPI 文件，通过 HTTP 创建 `GET /api/ci-smoke`，再核对返回的 HTTP 202 和 JSON 正文，最后关闭服务。OpenAPI 文件导入的一键实跑命令见“OpenAPI 导入端到端冒烟”；其端到端冒烟用例也可单独运行：
 
 ```sh
 python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v

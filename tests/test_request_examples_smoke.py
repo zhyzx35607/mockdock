@@ -4,7 +4,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode
 from urllib.request import Request, urlopen
 
 from mockdock.openapi import load_openapi
@@ -15,6 +15,67 @@ SPEC = ROOT / "examples" / "openapi.yaml"
 
 
 class RequestExamplesSmokeTest(unittest.TestCase):
+    def test_form_body_encodes_arrays_and_chinese_text(self):
+        body = {
+            "tags": ["科幻", "中文 空格"],
+            "title": "你好 世界",
+            "symbols": "a&b=c+d",
+        }
+        operation = {
+            "requestBody": {
+                "content": {
+                    "application/x-www-form-urlencoded": {"example": body}
+                }
+            }
+        }
+
+        example = generate_request_example({}, "/items", operation)
+
+        self.assertEqual(example["body"], body)
+        self.assertEqual(example["body_media_type"], "application/x-www-form-urlencoded")
+        self.assertEqual(
+            example["body_text"],
+            "tags=%E7%A7%91%E5%B9%BB&tags=%E4%B8%AD%E6%96%87+%E7%A9%BA%E6%A0%BC"
+            "&title=%E4%BD%A0%E5%A5%BD+%E4%B8%96%E7%95%8C&symbols=a%26b%3Dc%2Bd",
+        )
+        self.assertEqual(
+            parse_qs(example["body_text"]),
+            {"tags": body["tags"], "title": [body["title"]], "symbols": [body["symbols"]]},
+        )
+
+    def test_plain_text_body_preserves_example_text(self):
+        body = '第一行："你好"\n第二行：a&b=c+d'
+        operation = {
+            "requestBody": {
+                "content": {"text/plain": {"schema": {"type": "string", "example": body}}}
+            }
+        }
+
+        example = generate_request_example({}, "/items", operation)
+
+        self.assertEqual(example["body"], body)
+        self.assertEqual(example["body_media_type"], "text/plain")
+        self.assertEqual(example["body_text"], body)
+
+    def test_request_body_required_marker_follows_resolved_definition(self):
+        for required in (True, False, None):
+            request_body = {"content": {"application/json": {"example": {"name": "示例"}}}}
+            if required is not None:
+                request_body["required"] = required
+            document = {"components": {"requestBodies": {"Item": request_body}}}
+            for referenced in (False, True):
+                with self.subTest(required=required, referenced=referenced):
+                    operation = {
+                        "requestBody": {"$ref": "#/components/requestBodies/Item"}
+                        if referenced
+                        else request_body
+                    }
+
+                    example = generate_request_example(document, "/items", operation)
+
+                    self.assertIs(example["body_required"], required is True)
+                    self.assertEqual(example["body_text"], '{\n  "name": "示例"\n}')
+
     def test_numeric_samples_respect_openapi_exclusive_bounds(self):
         document = {}
         operation = {
@@ -150,6 +211,11 @@ class RequestExamplesSmokeTest(unittest.TestCase):
             request_body = document["paths"][create_path]["post"]["requestBody"]
             expected_body = request_body["content"]["application/json"]["example"]
             self.assertEqual(create_example["body"], expected_body)
+            self.assertIs(create_example["body_required"], True)
+            self.assertEqual(
+                create_example["body_text"],
+                json.dumps(expected_body, ensure_ascii=False, indent=2),
+            )
             request = Request(
                 base_url + create_path,
                 data=json.dumps(create_example["body"], ensure_ascii=False).encode("utf-8"),

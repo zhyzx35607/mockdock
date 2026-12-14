@@ -1684,14 +1684,27 @@ def index_html():
         } catch (error) {
           throw new Error('参数 JSON 无效：' + error.message);
         }
-        const bodyText = editor.body.value.trim();
+        const bodyMediaType = (route.request_examples.body_media_type || 'application/json').split(';', 1)[0].trim().toLowerCase();
+        const isJsonBody = bodyMediaType === 'application/json' || bodyMediaType.endsWith('+json');
+        const bodyText = isJsonBody ? editor.body.value.trim() : editor.body.value;
         if (bodyText) {
-          try {
-            route.request_examples.body = JSON.parse(bodyText);
-            route.request_examples.body_text = bodyText;
-          } catch (error) {
-            throw new Error('请求体必须是有效的 JSON：' + error.message);
+          if (isJsonBody) {
+            try {
+              route.request_examples.body = JSON.parse(bodyText);
+            } catch (error) {
+              throw new Error('请求体必须是有效的 JSON：' + error.message);
+            }
+          } else if (bodyMediaType === 'application/x-www-form-urlencoded') {
+            const fields = new Map();
+            new URLSearchParams(bodyText).forEach((value, name) => {
+              const previous = fields.get(name);
+              fields.set(name, previous === undefined ? value : [].concat(previous, value));
+            });
+            route.request_examples.body = Object.fromEntries(fields);
+          } else {
+            route.request_examples.body = bodyText;
           }
+          route.request_examples.body_text = bodyText;
         } else {
           delete route.request_examples.body;
           delete route.request_examples.body_text;
@@ -1708,14 +1721,16 @@ def index_html():
 
       function updateOpenApiConflicts() {
         const used = new Map();
+        const conflictKey = (method, path) => method.toUpperCase() + ' ' +
+          (path.replace(/\{[^/{}]+\}/g, '{}').replace(/\/+$/, '') || '/');
         openapiRouteEditors.forEach((editor, index) => {
           const method = editor.method.value.trim().toUpperCase();
           const path = editor.path.value.trim();
-          const key = method + ' ' + path;
+          const key = conflictKey(method, path);
           let reason = '';
-          const existing = routes.find(route => route.method.toUpperCase() === method && route.path === path);
-          if (existing) reason = '当前服务已有相同路由：' + key;
-          else if (used.has(key)) reason = '与第 ' + (used.get(key) + 1) + ' 条导入路由冲突：' + key;
+          const existing = routes.find(route => conflictKey(route.method, route.path) === key);
+          if (existing) reason = '当前服务已有相同路由：' + method + ' ' + path;
+          else if (used.has(key)) reason = '与第 ' + (used.get(key) + 1) + ' 条导入路由冲突：' + method + ' ' + path;
           else if (method && path) used.set(key, index);
           editor.checkbox.disabled = Boolean(reason);
           if (reason) editor.checkbox.checked = false;
@@ -1757,14 +1772,14 @@ def index_html():
           parametersInput.value = pretty(requestExamples.parameters || []);
           const bodyInput = el('textarea');
           bodyInput.spellcheck = false;
-          bodyInput.value = requestExamples.body_text || (requestExamples.body === undefined ? '' : pretty(requestExamples.body));
+          bodyInput.value = requestExamples.body_text ?? (requestExamples.body === undefined ? '' : pretty(requestExamples.body));
           const responseInput = el('textarea');
           responseInput.spellcheck = false;
           responseInput.value = pretty(route.response_example === undefined ? {} : route.response_example);
           [
             ['方法', methodInput, ''], ['路径', pathInput, ''], ['状态码', statusInput, ''],
             ['摘要', summaryInput, 'wide'], ['参数（JSON 数组）', parametersInput, 'wide'],
-            ['请求体（JSON）', bodyInput, 'wide'], ['响应示例（JSON）', responseInput, 'wide']
+            ['请求体（' + (requestExamples.body_media_type || 'application/json') + '）', bodyInput, 'wide'], ['响应示例（JSON）', responseInput, 'wide']
           ].forEach(([labelText, input, className]) => {
             const wrapper = field(labelText, input);
             if (className) wrapper.classList.add(className);
@@ -4261,7 +4276,8 @@ def index_html():
         bodyInput.id = 'request-body-input';
         bodyInput.value = requestExample.body_text || '';
         const requestBody = route.operation.requestBody || {};
-        detail.append(field('请求体 ' + bodyMediaType, bodyInput, requestBody.required ? '（必填）' : ''));
+        const bodyRequired = requestExample.body_required ?? requestBody.required;
+        detail.append(field('请求体 ' + bodyMediaType, bodyInput, bodyRequired ? '（必填）' : ''));
 
         const routeId = routeIdentity(route);
         const routeHistoryPanel = el('section', undefined, 'route-request-history');
