@@ -417,6 +417,8 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
 
 单次请求可用 `X-Mockdock-Scenario` 或 `__scenario` 选择场景；响应会包含 `X-Mockdock-Scenario-Id` 和 `X-Mockdock-Scenario-Name`，用于确认实际命中的场景。请求指定的场景优先于路由默认场景，不会更改已保存的默认选择。若指定的场景已停用，则使用路由当前启用的默认场景。旧的响应变体入口 `X-Mockdock-Variant` 和 `__mockdock_variant` 继续可用。
 
+在网页“试请求”中，场景选项会列出场景名称、状态码和延迟；选择后可查看预期状态，发送后则显示实际命中的场景、状态码、响应正文和耗时。要恢复默认验证，可在试请求中选择当前路由的默认场景；真实 HTTP 请求则移除 `X-Mockdock-Scenario` 或 `__scenario` 覆盖，让服务自动使用路由默认场景。若要更改持久的默认值，请在路由详情“响应场景”区域的“默认场景”下拉框中选择；变更会立即保存并生效。
+
 ## 从路由详情生成调用代码
 
 在管理页选择接口后，可在“试请求”中填写路径参数、查询参数、请求头和请求体，并在“响应场景”中选择要验证的场景。下方代码示例会按当前表单内容生成 cURL、Python 和 JavaScript 请求；切换接口或场景、修改请求值后，示例会同步更新。各语言示例可分别点击“复制 cURL”“复制 Python”或“复制 JavaScript”，也可点击“下载示例”保存为文本文件。
@@ -659,7 +661,7 @@ python3 -m unittest discover -s tests -v
 python3 -m compileall -q mockdock tests
 ```
 
-只验证响应场景的真实 HTTP 行为时，可运行 `python3 scripts/smoke_response_scenarios.py`。OpenAPI 文件导入的端到端冒烟用例可单独运行：
+验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。OpenAPI 文件导入的端到端冒烟用例可单独运行：
 
 ```sh
 python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v
