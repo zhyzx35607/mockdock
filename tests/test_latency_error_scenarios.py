@@ -1,6 +1,7 @@
 """Real HTTP smoke test for editable latency and error responses."""
 
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -33,6 +34,98 @@ paths:
 """
 
 
+def _parse_cpu_list(value):
+    cpus = set()
+    for item in value.strip().split(","):
+        if not item:
+            continue
+        bounds = item.split("-", 1)
+        start = int(bounds[0])
+        end = int(bounds[-1])
+        cpus.update(range(start, end + 1))
+    return cpus
+
+
+def _online_cpus():
+    try:
+        online = Path("/sys/devices/system/cpu/online").read_text(encoding="ascii")
+        cpus = _parse_cpu_list(online)
+    except (OSError, ValueError):
+        cpus = set(range(os.cpu_count() or 1))
+    return sorted(cpus)
+
+
+def _cpu_times():
+    times = {}
+    try:
+        with Path("/proc/stat").open(encoding="ascii") as stat_file:
+            for line in stat_file:
+                fields = line.split()
+                if len(fields) < 5 or not fields[0].startswith("cpu"):
+                    continue
+                try:
+                    cpu = int(fields[0][3:])
+                    values = [int(value) for value in fields[1:]]
+                except (ValueError, IndexError):
+                    continue
+                idle = values[3] + (values[4] if len(values) > 4 else 0)
+                total = sum(values)
+                times[cpu] = (total, idle)
+    except OSError:
+        return {}
+    return times
+
+
+def _least_busy_cpu(cpus):
+    before = _cpu_times()
+    if not before:
+        return None
+    time.sleep(0.05)
+    after = _cpu_times()
+    loads = {}
+    for cpu in cpus:
+        first = before.get(cpu)
+        second = after.get(cpu)
+        if first is None or second is None:
+            continue
+        total_delta = second[0] - first[0]
+        idle_delta = second[1] - first[1]
+        if total_delta > 0:
+            loads[cpu] = 1 - (idle_delta / total_delta)
+    return min(loads, key=loads.get) if loads else None
+
+
+def _isolate_test_cpu():
+    if not hasattr(os, "sched_getaffinity") or not hasattr(os, "sched_setaffinity"):
+        return None
+    try:
+        original = os.sched_getaffinity(0)
+    except OSError:
+        return None
+    candidates = _online_cpus()
+    if not candidates:
+        return original
+    preferred = [cpu for cpu in candidates if cpu not in original]
+    preferred.extend(cpu for cpu in candidates if cpu in original)
+    target = _least_busy_cpu(preferred) or preferred[0]
+    for cpu in [target, *preferred]:
+        try:
+            os.sched_setaffinity(0, {cpu})
+            return original
+        except OSError:
+            continue
+    return original
+
+
+def _restore_test_cpu(original):
+    if original is None or not hasattr(os, "sched_setaffinity"):
+        return
+    try:
+        os.sched_setaffinity(0, original)
+    except OSError:
+        pass
+
+
 def request(url, method="GET", payload=None, timeout=3):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = Request(
@@ -51,6 +144,7 @@ def request(url, method="GET", payload=None, timeout=3):
 
 class LatencyErrorScenarioSmokeTest(unittest.TestCase):
     def setUp(self):
+        self.original_affinity = _isolate_test_cpu()
         self.tempdir = tempfile.TemporaryDirectory(dir=ROOT)
         self.spec_path = Path(self.tempdir.name) / "openapi.yaml"
         self.spec_path.write_text(SPEC, encoding="utf-8")
@@ -75,6 +169,7 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
         self.tempdir.cleanup()
+        _restore_test_cpu(self.original_affinity)
 
     def manage(self, method, payload=None, selected=False):
         path = "/_mockdock/response-variants"

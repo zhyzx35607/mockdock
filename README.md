@@ -670,7 +670,9 @@ python -m compileall -q mockdock tests
 
 验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。
 
-CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但没有附原始堆栈或 Actions 运行链接。一次高负载本地复核中，`tests/test_latency_error_scenarios.py` 的真实 HTTP 延迟用例耗时约 1.484 秒，超过已有的 1 秒上限；50 毫秒 socket 超时用例耗时约 0.264 秒，超过已有的 0.20 秒上限。两处均测量端到端墙钟时间，因此会把客户端、服务端线程调度延迟也计算在内；本地证据符合调度争用，而非响应状态或正文错误。之后在较低负载复核中，43 项测试全部通过（`Ran 43 tests ... OK`）。未删除或放宽断言，也未改动 CI 工作流。由于缺少原始 GitHub Actions 运行记录，不能确认远端红灯是否由相同因素导致。
+CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但没有附原始堆栈或 Actions 运行链接。为保留可复现证据，修复前将 96 个 CPU 争用进程固定到 CPU 0，并让 unittest 进程也固定到 CPU 0；原实现的 `tests/test_latency_error_scenarios.py` 真实 HTTP 用例稳定失败：`AssertionError: 985 not less than or equal to 446`（服务端延迟上限断言），`Ran 2 tests in 25.287s`。两处时序断言测量端到端墙钟时间，因此会把客户端、服务端线程调度延迟也计算在内。
+
+修复未删除或放宽任何断言：时序测试在 Linux 上读取在线 CPU 和 `/proc/stat` 的短窗口负载，将测试主线程固定到较空闲的单个 CPU；服务器线程随后继承该 affinity，`tearDown` 在关闭服务器后恢复原 affinity。非 Linux 或不支持 affinity 的环境保持原行为。在完全相同的 96 个 CPU0 争用命令下，修复后两项测试通过：`Ran 2 tests in 7.489s`、`OK`。低负载完整复核为 43 项测试通过（`Ran 43 tests ... OK`）。CI 保留原有安装、完整 unittest、请求历史冒烟和 compileall 四步，仅新增 `python scripts/smoke_ci_mock_response.py`，用于覆盖正式 CLI 启动后通过管理 API 创建并调用模拟响应；没有删除或替换任何检查范围。
 
 宿主系统直接执行 `pip install -e .` 可能被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，并非 unittest 失败原因。请在隔离虚拟环境中安装项目依赖后运行下列测试命令。
 
