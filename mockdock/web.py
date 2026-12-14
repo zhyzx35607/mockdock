@@ -820,7 +820,8 @@ def index_html():
         const routeSummary = el('div', undefined, 'request-fixture-route');
         routeSummary.append(
           el('div', String(request.method || '').toUpperCase() + ' ' + (request.path || '')),
-          el('div', '匹配路由：' + (request.route || request.path || '未知'))
+          el('div', '匹配路由：' + (request.route || request.path || '未知')),
+          el('div', '查询参数（记录值）：' + JSON.stringify(request.query || {}))
         );
         const fields = el('div', undefined, 'request-fixture-fields');
 
@@ -922,7 +923,9 @@ def index_html():
             status.textContent = refreshErrors.length
               ? '模拟接口已创建，但部分面板刷新失败：' + refreshErrors.join('；')
               : '模拟接口已创建。';
-            setTimeout(() => { if (dialog.open) dialog.close(); }, 1000);
+            submitButton.disabled = true;
+            submitButton.textContent = '已创建';
+            cancelButton.textContent = '完成';
           } catch (error) {
             status.textContent = '创建失败：' + error.message;
             status.classList.add('error');

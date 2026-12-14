@@ -92,7 +92,7 @@ class RequestToFixtureSmokeTest(unittest.TestCase):
         recorded = log_result["requests"][0]
         self.assertEqual(recorded["route"], "/catalog/search")
         self.assertEqual(recorded["query"]["term"], ["bluebird"])
-        self.assertEqual(recorded["query"]["access_token"], ["[已脱敏]"])
+        self.assertEqual(recorded["query"]["access_token"], "[已脱敏]")
         self.assertNotIn(secret, json.dumps(recorded, ensure_ascii=False))
 
         fixture_name = "Recorded bluebird result"
@@ -151,6 +151,14 @@ class RequestToFixtureSmokeTest(unittest.TestCase):
         self.assertEqual(
             response_headers.get("X-Mockdock-Matched-Rule-Id"), rule["id"]
         )
+
+        unmatched_query = urlencode({"term": "robin", "access_token": secret})
+        fallback_status, fallback_headers, fallback_body = request_json(
+            f"{self.base_url}/catalog/search?{unmatched_query}"
+        )
+        self.assertEqual((fallback_status, fallback_body), (200, {"items": []}))
+        self.assertEqual(fallback_headers.get("X-Mockdock-Match-Source"), "default")
+        self.assertIsNone(fallback_headers.get("X-Mockdock-Matched-Rule-Id"))
 
 
 if __name__ == "__main__":
