@@ -670,7 +670,9 @@ python -m compileall -q mockdock tests
 
 验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。
 
-CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但未提供失败堆栈或对应的 Actions 运行记录。在 Python 隔离环境中重跑后，43 项测试全部通过（`Ran 43 tests ... OK`），当前无法复现或确认原报告的失败根因，因此没有修改断言或缩小检查范围。宿主系统直接执行 `pip install -e .` 会被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，不是 unittest 失败原因，隔离虚拟环境中的安装成功。
+CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但没有附原始堆栈或 Actions 运行链接。一次高负载本地复核中，`tests/test_latency_error_scenarios.py` 的真实 HTTP 延迟用例耗时约 1.484 秒，超过已有的 1 秒上限；50 毫秒 socket 超时用例耗时约 0.264 秒，超过已有的 0.20 秒上限。两处均测量端到端墙钟时间，因此会把客户端、服务端线程调度延迟也计算在内；本地证据符合调度争用，而非响应状态或正文错误。之后在较低负载复核中，43 项测试全部通过（`Ran 43 tests ... OK`）。未删除或放宽断言，也未改动 CI 工作流。由于缺少原始 GitHub Actions 运行记录，不能确认远端红灯是否由相同因素导致。
+
+宿主系统直接执行 `pip install -e .` 可能被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，并非 unittest 失败原因。请在隔离虚拟环境中安装项目依赖后运行下列测试命令。
 
 以上命令中的 `python` 应指向 Python 3.10 或更高版本；如果当前环境使用 `python3` 命令，请将 `python` 替换为 `python3`。
 
