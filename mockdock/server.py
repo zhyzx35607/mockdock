@@ -424,6 +424,10 @@ def _import_route(value: Any) -> dict[str, Any]:
     }
 
 
+def _openapi_import_conflict_key(route: dict[str, Any]) -> tuple[str, str]:
+    return route["method"].upper(), _route_pattern(route["path"].rstrip("/")).pattern
+
+
 def _load_openapi_import_routes(store_path: Path | None, existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if store_path is None or not store_path.exists():
         return []
@@ -433,12 +437,12 @@ def _load_openapi_import_routes(store_path: Path | None, existing: list[dict[str
     if not isinstance(entries, list):
         raise ValueError(f"OpenAPI 导入路由保存文件格式错误：{store_path}")
     routes = []
-    seen = {route_id(route) for route in existing}
+    seen = {_openapi_import_conflict_key(route) for route in existing}
     for entry in entries:
         route = _import_route(entry)
-        identifier = route_id(route)
-        if identifier not in seen:
-            seen.add(identifier)
+        conflict_key = _openapi_import_conflict_key(route)
+        if conflict_key not in seen:
+            seen.add(conflict_key)
             routes.append(route)
     return routes
 
@@ -1943,14 +1947,20 @@ def _handler(
                 except (TypeError, ValueError) as error:
                     self._send_json({"error": str(error) or "导入路由无效"}, 400)
                     return
-                identifiers = [route_id(route) for route in new_routes]
-                if len(set(identifiers)) != len(identifiers):
+                conflict_keys = [_openapi_import_conflict_key(route) for route in new_routes]
+                if len(set(conflict_keys)) != len(conflict_keys):
                     self._send_json({"error": "导入路由中存在重复的 HTTP 方法和路径"}, 400)
                     return
 
                 with openapi_import_lock:
-                    existing_ids = {route_id(route) for route in routes}
-                    conflict = next((identifier for identifier in identifiers if identifier in existing_ids), None)
+                    existing_keys = {_openapi_import_conflict_key(route) for route in routes}
+                    conflict = next(
+                        (
+                            route_id(route) for route in new_routes
+                            if _openapi_import_conflict_key(route) in existing_keys
+                        ),
+                        None,
+                    )
                     if conflict:
                         self._send_json({"error": f"路由已存在：{conflict}"}, 400)
                         return

@@ -6,6 +6,7 @@ import json
 import math
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlencode
 
 
 def _resolve(value: Any, document: Mapping[str, Any]) -> Any:
@@ -194,6 +195,8 @@ def _parameter_sample(parameter: Mapping[str, Any], document: Mapping[str, Any])
 
 
 def _body_text(body: Any, media_type: str) -> str:
+    if media_type == "application/x-www-form-urlencoded" and isinstance(body, Mapping):
+        return urlencode(body, doseq=True)
     if "json" in media_type or isinstance(body, (dict, list)):
         return json.dumps(body, ensure_ascii=False, indent=2)
     if isinstance(body, str):
@@ -249,6 +252,7 @@ def generate_request_example(
         result.update(
             body=body,
             body_media_type=media_type,
+            body_required=bool(request_body.get("required")),
             body_text=_body_text(body, media_type),
         )
     return result
