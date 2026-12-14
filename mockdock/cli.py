@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import sys
 
@@ -24,11 +25,13 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="mockdock",
-        description="导入 OpenAPI JSON/YAML 文档并启动本地模拟服务。打开服务管理页可导入浏览器 HAR、编辑路由、试请求或导出 Postman 集合。",
+        description="导入 OpenAPI JSON/YAML 文档并启动本地模拟服务，或运行本地验收用例。打开服务管理页可导入浏览器 HAR、编辑路由、试请求或导出 Postman 集合。",
         epilog=(
             "启动导入接口：\n"
             "  mockdock --导入-openapi examples/openapi.yaml\n"
             "  python -m mockdock --文档 examples/openapi.yaml --端口 8000\n"
+            "运行验收用例（先启动待测服务）：\n"
+            "  mockdock --运行验收用例 examples/acceptance.json --目标地址 http://127.0.0.1:8000\n"
             "从浏览器 HAR 导入：启动服务后打开管理页，选择“导入 HAR”，上传 HAR 并勾选接口。\n"
             "导出示例：\n"
             "  mockdock --文档 openapi.yaml --导出-postman mock.postman_collection.json "
@@ -47,9 +50,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--spec",
         "--导入-openapi",
         dest="spec",
-        required=True,
         metavar="文件",
         help="导入 OpenAPI JSON/YAML 文件；默认直接启动其中的 Mock 路由",
+    )
+    parser.add_argument(
+        "--运行验收用例",
+        "--run-acceptance-cases",
+        dest="acceptance_cases",
+        metavar="文件",
+        help="运行本地 JSON 验收用例；使用 --目标地址 指定已运行的服务",
+    )
+    parser.add_argument(
+        "--目标地址",
+        "--target-url",
+        dest="target_url",
+        metavar="URL",
+        help="验收用例请求的服务地址，例如 http://127.0.0.1:8000",
     )
     parser.add_argument("--主机", "--host", dest="host", default="127.0.0.1", metavar="地址", help="监听地址，默认 127.0.0.1")
     parser.add_argument("-p", "--端口", "--port", dest="port", type=int, default=8000, metavar="端口", help="监听端口，默认 8000")
@@ -89,6 +105,28 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.acceptance_cases is not None:
+        if args.spec is not None:
+            parser.error("--运行验收用例 不能与 --文档 同时使用")
+        if not args.target_url:
+            parser.error("--运行验收用例 需要同时指定 --目标地址")
+
+        try:
+            from mockdock.acceptance_cases import load_cases, run_cases
+
+            cases = load_cases(args.acceptance_cases)
+            report = run_cases(args.target_url, cases)
+        except (ImportError, OSError, ValueError) as exc:
+            parser.error(f"验收用例运行失败：{exc}")
+
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 1 if _acceptance_report_has_failures(report) else 0
+
+    if args.spec is None:
+        parser.error("必须指定 --文档 或 --运行验收用例")
+    if args.target_url:
+        parser.error("--目标地址 仅用于 --运行验收用例")
     if not 0 <= args.port <= 65535:
         parser.error("端口必须在 0 到 65535 之间")
 
@@ -143,3 +181,12 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         server.server_close()
     return 0
+
+
+def _acceptance_report_has_failures(report: object) -> bool:
+    if not isinstance(report, dict):
+        return False
+
+    if "passed" in report:
+        return not bool(report["passed"])
+    return bool(report.get("failed", 0))

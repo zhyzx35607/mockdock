@@ -314,6 +314,50 @@ curl -s -X DELETE http://127.0.0.1:8000/_mockdock/request-log
 
 例如，可以复制 [examples/openapi.yaml](examples/openapi.yaml) 并修改接口、参数或响应定义，再将原文件和修改后的文件作为两个版本导入。比较只读取上传的文档，不会替换当前模拟服务使用的 OpenAPI 文件。
 
+## 运行接口验收用例
+
+验收用例可以对正在运行的 HTTP 服务发送请求，并核对响应状态码和正文。先启动待测服务，例如使用仓库内的默认 OpenAPI 示例：
+
+```sh
+python3 -m mockdock --文档 examples/openapi.yaml --端口 8000
+```
+
+打开 Mockdock 管理页的“验收用例”工作区，编辑用例 JSON 后保存并运行。用例保存在当前 OpenAPI 文件旁的 `.acceptance-cases.json` 文件中；也可以将用例保存为独立 JSON 文件，从命令行运行：
+
+```sh
+python -m mockdock \
+  --运行验收用例 examples/acceptance-cases.json \
+  --目标地址 http://127.0.0.1:8000
+```
+
+文件内容是 JSON 数组。每个用例需要有非空 `name`、`request` 和 `expected`；请求的 `method`、`path` 必填，`query`、`headers` 和 `body` 可选。提供 `body` 时会按 JSON 编码发送；若未指定 `Content-Type`，会自动使用 `application/json`。期望响应需要指定 100–599 的整数 `status`，`body` 可选；省略正文时只比较状态码。例如：
+
+```json
+[
+  {
+    "name": "查询资料",
+    "request": {
+      "method": "GET",
+      "path": "/api/profile",
+      "query": {"includeDetails": "true"},
+      "headers": {"X-Test-Client": "acceptance"}
+    },
+    "expected": {
+      "status": 200,
+      "body": {"id": 7}
+    }
+  }
+]
+```
+
+正文中的对象按递归子集比较：期望对象列出的键和值都必须匹配，实际响应可以包含额外键；数组和标量则要求完全一致。响应头会记录在报告中，但不会参与比较。仓库示例 [examples/acceptance-cases.json](examples/acceptance-cases.json) 包含一个通过用例和一个故意设置为不匹配的用例；它用于演示差异报告，原样运行时命令会以状态码 `1` 退出。修正预期值后，所有用例通过时退出码为 `0`，适合接入 CI。
+
+报告会汇总整体 `passed` 状态，并为每条用例列出实际请求、响应和 `differences`。差异包含 JSON 路径以及期望值、实际值，例如 `$.status` 和 `$.body.name`。可运行独立冒烟脚本验证管理页、保存接口和 CLI 的通过/失败报告：
+
+```sh
+python scripts/smoke_acceptance_cases.py
+```
+
 ## 从浏览器 HAR 导入接口
 
 1. 在浏览器开发者工具的「网络」面板中访问要模拟的页面，并触发所需接口。确认目标请求有响应内容。

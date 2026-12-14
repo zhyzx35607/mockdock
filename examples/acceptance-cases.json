@@ -1,0 +1,28 @@
+[
+  {
+    "name": "查询资料-匹配",
+    "request": {
+      "method": "GET",
+      "path": "/api/profile"
+    },
+    "expected": {
+      "status": 200,
+      "body": {
+        "id": 7
+      }
+    }
+  },
+  {
+    "name": "查询资料-演示差异",
+    "request": {
+      "method": "GET",
+      "path": "/api/profile"
+    },
+    "expected": {
+      "status": 201,
+      "body": {
+        "name": "预期用户"
+      }
+    }
+  }
+]
