@@ -46,8 +46,10 @@ def index_html():
     .section-title { margin: 24px 0 4px; font-size: 15px; font-weight: 650; }
     .variant-panel { margin: 20px 0; padding: 16px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
     .variant-panel .section-title { margin-top: 0; }
-    .variant-toolbar { display: flex; align-items: center; gap: 10px; }
-    .variant-toolbar select { flex: 1; min-width: 0; }
+    .variant-toolbar { display: flex; align-items: end; gap: 10px; }
+    .variant-toolbar-control { display: grid; flex: 1; gap: 5px; min-width: 0; }
+    .variant-toolbar-control select { min-width: 0; }
+    .variant-toolbar button { flex: 0 0 auto; }
     .variant-editor { margin-top: 12px; padding-top: 4px; border-top: 1px solid #e5eaed; }
     .variant-fields { display: grid; grid-template-columns: 1fr 150px; gap: 0 12px; }
     .variant-fields .wide { grid-column: 1 / -1; }
@@ -678,6 +680,7 @@ def index_html():
       let statefulScenarios = new Map();
       let statefulScenarioLoadError = '';
       const creatingVariantFor = new Set();
+      const responseVariantEditSelections = new Map();
       let responseVariantLoadError = '';
       let responseTemplateLoadError = '';
       let orderedPlaybackLoadError = '';
@@ -2723,6 +2726,7 @@ def index_html():
       function renderResponseVariantPanel(route, notice = '', failed = false) {
         const routeId = routeIdentity(route);
         const saved = responseVariants.get(routeId);
+        const creating = creatingVariantFor.has(routeId);
         const panel = el('section', undefined, 'variant-panel');
         panel.id = 'response-variants';
         const title = el('h2', '响应场景', 'section-title');
@@ -2733,6 +2737,8 @@ def index_html():
         selection.setAttribute('aria-label', '默认响应场景');
         const variants = saved ? saved.variants : [];
         const selected = saved && variants.find(item => item.id === saved.selected);
+        const editingId = responseVariantEditSelections.get(routeId);
+        const editing = variants.find(item => item.id === editingId) || selected;
         const enabledVariants = variants.filter(item => item.enabled !== false);
         variants.forEach(variant => {
           const option = el('option', variant.name + ' · HTTP ' + variant.status + (variant.enabled === false ? ' · 已停用' : ''));
@@ -2742,12 +2748,34 @@ def index_html():
           selection.append(option);
         });
         selection.disabled = !saved || enabledVariants.length === 0;
+        const defaultControl = el('label', '默认场景', 'variant-toolbar-control');
+        defaultControl.append(selection);
+        toolbar.append(defaultControl);
+        if (saved && !creating) {
+          const editSelection = el('select');
+          editSelection.id = 'response-variant-edit-select';
+          editSelection.setAttribute('aria-label', '编辑响应场景');
+          variants.forEach(variant => {
+            const disabledLabel = variant.enabled === false ? ' · 已停用' : '';
+            const option = el('option', variant.name + ' · HTTP ' + variant.status + disabledLabel);
+            option.value = variant.id;
+            option.selected = variant.id === (editing && editing.id);
+            editSelection.append(option);
+          });
+          const editControl = el('label', '编辑场景', 'variant-toolbar-control');
+          editControl.append(editSelection);
+          toolbar.append(editControl);
+          editSelection.addEventListener('change', () => {
+            responseVariantEditSelections.set(routeId, editSelection.value);
+            panel.replaceWith(renderResponseVariantPanel(route));
+          });
+        }
         const addButton = el('button', saved
-          ? (creatingVariantFor.has(routeId) ? '取消新增' : '新增场景')
+          ? (creating ? '取消新增' : '新增场景')
           : '重新加载配置', 'secondary');
         addButton.id = 'response-variant-create';
         addButton.type = 'button';
-        toolbar.append(selection, addButton);
+        toolbar.append(addButton);
         panel.append(title, help, toolbar);
 
         const status = el('p', notice || (saved ? '' : '无法读取此接口的响应变体配置：' + (responseVariantLoadError || '请重试加载。')), 'variant-status' + (failed || !saved ? ' error' : ''));
@@ -2755,11 +2783,10 @@ def index_html():
         status.setAttribute('role', 'status');
         panel.append(status);
 
-        const creating = creatingVariantFor.has(routeId);
-        if (saved && (selected || creating)) {
+        if (saved && (editing || creating)) {
           let generatedId = 'variant_' + Date.now().toString(36);
           while (variants.some(item => item.id === generatedId)) generatedId += 'x';
-          const source = creating ? (selected || variants[0]) : selected;
+          const source = creating ? (selected || variants[0]) : editing;
           const editor = el('div', undefined, 'variant-editor');
           editor.id = 'response-variant-editor';
           const fields = el('div', undefined, 'variant-fields');
@@ -2917,6 +2944,7 @@ def index_html():
                 });
                 const remaining = variants.filter(item => item.id !== source.id);
                 const nextDefault = remaining.find(item => item.enabled !== false);
+                responseVariantEditSelections.delete(routeId);
                 responseVariants.set(routeId, {
                   ...saved,
                   selected: saved.selected === source.id ? nextDefault.id : saved.selected,
@@ -2928,7 +2956,7 @@ def index_html():
                 if (ruleDraft && ruleDraft.default_response_id === source.id) ruleDraft.default_response_id = responseVariants.get(routeId).selected;
                 creatingVariantFor.delete(routeId);
                 if (activeScenarioSelectionSync) activeScenarioSelectionSync();
-                renderResponseVariantPanel(route, '响应场景已删除');
+                panel.replaceWith(renderResponseVariantPanel(route, '响应场景已删除'));
                 refreshRequestRulePanel(route, '响应场景已删除');
                 refreshOrderedPlaybackPanel(route, '响应场景已删除，请检查播放步骤中的场景选择。');
               } catch (error) {
@@ -3000,7 +3028,7 @@ def index_html():
                 responseVariants.set(routeId, { ...saved, variants: variants.concat(result.variant) });
                 creatingVariantFor.delete(routeId);
                 if (activeScenarioSelectionSync) activeScenarioSelectionSync();
-                renderResponseVariantPanel(route, '场景已创建，可从上方设为默认场景');
+                panel.replaceWith(renderResponseVariantPanel(route, '场景已创建，可从上方设为默认场景'));
                 refreshRequestRulePanel(route, '响应场景已创建');
                 refreshOrderedPlaybackPanel(route, '响应场景已创建');
               } else {
@@ -3024,7 +3052,7 @@ def index_html():
                   if (ruleDraft) ruleDraft.default_response_id = nextSelected;
                 }
                 if (activeScenarioSelectionSync) activeScenarioSelectionSync();
-                renderResponseVariantPanel(route, '响应场景已保存');
+                panel.replaceWith(renderResponseVariantPanel(route, '响应场景已保存'));
                 refreshRequestRulePanel(route, '响应场景已保存');
                 refreshOrderedPlaybackPanel(route, '响应场景已保存');
               }
@@ -3057,7 +3085,7 @@ def index_html():
           }
           if (creatingVariantFor.has(routeId)) creatingVariantFor.delete(routeId);
           else creatingVariantFor.add(routeId);
-          renderResponseVariantPanel(route);
+          panel.replaceWith(renderResponseVariantPanel(route));
         });
         selection.addEventListener('change', async () => {
           selection.disabled = true;
@@ -3074,7 +3102,7 @@ def index_html():
             if (ruleDraft) ruleDraft.default_response_id = selection.value;
             if (routes[active] === route && activeScenarioSelectionSync) activeScenarioSelectionSync(false, true);
             creatingVariantFor.delete(routeId);
-            renderResponseVariantPanel(route, '当前响应已保存并生效');
+            panel.replaceWith(renderResponseVariantPanel(route, '当前响应已保存并生效'));
             refreshRequestRulePanel(route, '当前响应已保存并生效');
             refreshOrderedPlaybackPanel(route, '当前响应已保存并生效');
           } catch (error) {

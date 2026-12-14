@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 from urllib.request import Request, urlopen
 
 from mockdock.openapi import load_openapi
@@ -126,22 +126,28 @@ class ScenarioSmokeTest(unittest.TestCase):
         scenario_map = self.scenario_map
         request_path = self.request_path
 
-        status, _, body = get_response(f"{self.base_url}{request_path}")
+        status, headers, body = get_response(f"{self.base_url}{request_path}")
         configured_global = scenario_map[self.global_scenario]
         self.assertEqual(status, configured_global["status"])
         self.assertEqual(json.loads(body), configured_global["body"])
+        self.assertEqual(headers["x-mockdock-scenario-id"], self.global_scenario)
+        self.assertEqual(
+            unquote(headers["x-mockdock-scenario-name"]), self.global_scenario
+        )
 
         responses = []
 
         for name in self.scenario_names:
             with self.subTest(scenario=name):
-                status, _, body = get_response(
+                status, headers, body = get_response(
                     f"{self.base_url}{request_path}?"
                     f"{urlencode({'__scenario': name})}"
                 )
                 configured = scenario_map[name]
                 self.assertEqual(status, configured["status"])
                 self.assertEqual(json.loads(body), configured["body"])
+                self.assertEqual(headers["x-mockdock-scenario-id"], name)
+                self.assertEqual(unquote(headers["x-mockdock-scenario-name"]), name)
                 responses.append((status, body))
 
         self.assertNotEqual(responses[0], responses[1])
@@ -161,6 +167,10 @@ class ScenarioSmokeTest(unittest.TestCase):
         configured = self.scenario_map[selected_name]
         self.assertEqual(status, configured["status"])
         self.assertEqual(json.loads(body), configured["body"])
+        self.assertEqual(headers["x-mockdock-scenario-id"], selected_name)
+        self.assertEqual(
+            unquote(headers["x-mockdock-scenario-name"]), selected_name
+        )
         for name, value in configured.get("headers", {}).items():
             self.assertEqual(headers[name.lower()], str(value))
 
@@ -169,12 +179,14 @@ class ScenarioSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), self.defaultless_example)
 
-        status, _, body = get_response(
+        status, headers, body = get_response(
             f"{self.base_url}{self.defaultless_path}?"
             f"{urlencode({'__scenario': 'named-only'})}"
         )
         self.assertEqual(status, self.defaultless_named["status"])
         self.assertEqual(json.loads(body), self.defaultless_named["body"])
+        self.assertEqual(headers["x-mockdock-scenario-id"], "named-only")
+        self.assertEqual(unquote(headers["x-mockdock-scenario-name"]), "named-only")
         self.assertNotEqual(json.loads(body), self.defaultless_example)
 
     def test_web_entry_exposes_scenario_selection(self):
