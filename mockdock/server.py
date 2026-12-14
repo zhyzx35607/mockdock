@@ -28,6 +28,7 @@ from mockdock.request_matching import RequestMatchingStore
 from mockdock.ordered_response_playback import OrderedResponsePlaybackStore
 from mockdock.stateful_scenarios import StatefulScenarioStore
 from mockdock.stateful_collections import StatefulCollectionStore
+from mockdock.acceptance_cases import load_cases, run_cases, save_cases, validate_cases
 from mockdock.curl_import import parse_curl
 from mockdock.code_snippets import generate_code_examples
 from mockdock.redaction import (
@@ -570,9 +571,16 @@ def _handler(
     curl_store_path: Path | None = None,
     webhook_capture_path: Path | None = None,
     openapi_import_store_path: Path | None = None,
+    acceptance_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     saved_sequences = _load_sequences(sequence_store_path)
     sequence_lock = threading.Lock()
+    saved_acceptance_cases = (
+        load_cases(acceptance_store_path)
+        if acceptance_store_path is not None and acceptance_store_path.exists()
+        else []
+    )
+    acceptance_cases_lock = threading.Lock()
     openapi_routes = list(routes)
     har_routes = _load_har_routes(har_store_path)
     imported_routes = _load_openapi_import_routes(openapi_import_store_path, openapi_routes + har_routes)
@@ -933,6 +941,50 @@ def _handler(
                     self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
                     return True
             return False
+
+        def _acceptance_cases_api(self, path: str, method: str) -> bool:
+            if path == "/_mockdock/acceptance-cases/run":
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return True
+                with acceptance_cases_lock:
+                    cases = list(saved_acceptance_cases)
+                try:
+                    report = run_cases(self._sequence_base_url(), cases)
+                except (TypeError, ValueError) as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return True
+                self._send_json(report)
+                return True
+
+            if path != "/_mockdock/acceptance-cases":
+                return False
+            if method == "GET":
+                with acceptance_cases_lock:
+                    cases = list(saved_acceptance_cases)
+                self._send_json({"cases": cases})
+                return True
+            if method != "PUT":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("cases"), list):
+                    raise ValueError("cases 必须是 JSON 数组")
+                if acceptance_store_path is not None:
+                    cases = save_cases(acceptance_store_path, payload["cases"])
+                else:
+                    cases = validate_cases(payload["cases"])
+            except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+                self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+                return True
+            except OSError as error:
+                self._send_json({"error": f"无法保存验收用例：{error}"}, 500)
+                return True
+            with acceptance_cases_lock:
+                saved_acceptance_cases[:] = cases
+            self._send_json({"cases": cases})
+            return True
 
         def _sequence_base_url(self) -> str:
             address, port = self.server.server_address[:2]
@@ -2515,6 +2567,8 @@ def _handler(
 
             if self._stateful_collection_route(method, path, query):
                 return
+            if self._acceptance_cases_api(path, method):
+                return
             route = self._matching_route(method, path, query)
             if route:
                 request_body = self._request_body()
@@ -2741,6 +2795,7 @@ def create_server(
     global_scenario: str | None = None,
     har_store_path: str | Path | None = None,
     sequence_store_path: str | Path | None = None,
+    acceptance_store_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server instance for embedding or end-to-end checks."""
     document, routes = _load_routes(Path(spec_path).expanduser())
@@ -2760,6 +2815,9 @@ def create_server(
             expanded_spec_path.with_suffix(".curl-routes.json"),
             expanded_spec_path.with_suffix(".webhook-capture.json"),
             expanded_spec_path.with_suffix(".openapi-import.json"),
+            Path(acceptance_store_path).expanduser()
+            if acceptance_store_path is not None
+            else expanded_spec_path.with_suffix(".acceptance-cases.json"),
         ),
     )
 
@@ -2772,12 +2830,20 @@ def make_server(
     har_store_path: str | Path | None = None,
     spec_path: str | Path | None = None,
     sequence_store_path: str | Path | None = None,
+    acceptance_store_path: str | Path | None = None,
 ) -> ThreadingHTTPServer:
     """Create a server from a loaded OpenAPI document."""
     routes = _build_routes(document)
     sequence_path = Path(sequence_store_path).expanduser() if sequence_store_path else None
     if sequence_path is None and spec_path is not None:
         sequence_path = Path(spec_path).expanduser().with_suffix(".scenario-sequences.json")
+    acceptance_path = (
+        Path(acceptance_store_path).expanduser()
+        if acceptance_store_path is not None
+        else Path(spec_path).expanduser().with_suffix(".acceptance-cases.json")
+        if spec_path is not None
+        else None
+    )
     return ThreadingHTTPServer(
         (host, port),
         _handler(
@@ -2798,6 +2864,7 @@ def make_server(
             Path(spec_path).expanduser().with_suffix(".openapi-import.json")
             if spec_path is not None
             else None,
+            acceptance_path,
         ),
     )
 

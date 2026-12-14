@@ -24,4 +24,5 @@ jobs:
       - run: python scripts/smoke_response_latency.py
       - run: python scripts/smoke_ci_mock_response.py
       - run: python scripts/smoke_openapi_import.py
+      - run: python scripts/smoke_acceptance_cases.py
       - run: python -m compileall -q mockdock tests

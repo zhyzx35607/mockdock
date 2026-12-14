@@ -270,6 +270,34 @@ def index_html():
     .collection-status { min-height: 20px; margin: 10px 0 0; color: #71808c; font-size: 13px; }
     .collection-status.error { color: #ae3434; }
     @media (max-width: 760px) { .collection-view { padding: 12px; } .collection-panel { padding: 18px; } .collection-toolbar h1 { width: 100%; } .collection-layout { grid-template-columns: 1fr; } }
+    .acceptance-view { display: block; max-width: 1440px; margin: 0 auto; padding: 22px; }
+    .acceptance-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .acceptance-toolbar, .acceptance-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+    .acceptance-toolbar h1 { margin: 0 auto 0 0; }
+    .acceptance-toolbar button, .acceptance-actions button { min-height: 38px; padding: 0 13px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344754; background: #fff; font: inherit; cursor: pointer; }
+    .acceptance-actions button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .acceptance-toolbar button:disabled, .acceptance-actions button:disabled { opacity: .55; cursor: wait; }
+    .acceptance-json { width: 100%; min-height: 300px; font: 13px/1.6 "IBM Plex Mono", monospace; }
+    .acceptance-status { min-height: 20px; margin: 12px 0; color: #71808c; font-size: 13px; }
+    .acceptance-status.error { color: #ae3434; }
+    .acceptance-results { display: grid; gap: 12px; margin-top: 18px; }
+    .acceptance-result { overflow: hidden; border: 1px solid #dfe6ea; border-radius: 8px; }
+    .acceptance-result-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 14px; background: #f6f8f9; }
+    .acceptance-result-head strong { margin-right: auto; color: #344754; }
+    .acceptance-result-badge { padding: 3px 7px; border-radius: 5px; color: #35634f; background: #edf8f2; font-size: 11px; }
+    .acceptance-result-badge.failed { color: #974545; background: #fff1ef; }
+    .acceptance-result-meta { color: #61717c; font: 12px "IBM Plex Mono", monospace; }
+    .acceptance-result-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+    .acceptance-result-content pre, .acceptance-difference pre { min-height: 36px; max-height: 280px; margin: 0; border-radius: 5px; }
+    .acceptance-result-label { margin: 0 0 6px; color: #687985; font-size: 12px; font-weight: 650; }
+    .acceptance-differences { padding: 0 12px 12px; }
+    .acceptance-differences h2 { margin: 0 0 8px; font-size: 13px; }
+    .acceptance-difference { display: grid; grid-template-columns: minmax(120px, .8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 9px; border: 1px solid #e3e8eb; border-bottom: 0; }
+    .acceptance-difference:first-of-type { border-radius: 6px 6px 0 0; }
+    .acceptance-difference:last-child { border-bottom: 1px solid #e3e8eb; border-radius: 0 0 6px 6px; }
+    .acceptance-difference-path { padding-top: 2px; color: #455764; font: 12px/1.5 "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+    .acceptance-empty { padding: 18px; border: 1px dashed #d5dde2; border-radius: 7px; color: #778692; text-align: center; }
+    @media (max-width: 760px) { .acceptance-view { padding: 12px; } .acceptance-panel { padding: 18px; } .acceptance-toolbar h1 { width: 100%; } .acceptance-result-content, .acceptance-difference { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .state-view { padding: 12px; } .state-panel { padding: 18px; } .state-toolbar h1 { width: 100%; } .state-mapping { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
@@ -368,6 +396,7 @@ def index_html():
     <button id="webhook-capture-tab" type="button">临时 Webhook</button>
     <button id="state-tab" type="button">项目状态</button>
     <button id="collections-tab" type="button">数据集合</button>
+    <button id="acceptance-tab" type="button">验收用例</button>
   </nav>
   <main id="request-log-page" class="request-log-page" hidden>
     <aside>
@@ -447,6 +476,25 @@ def index_html():
         </section>
         <section id="collection-detail" class="collection-detail" aria-live="polite"><div class="empty">选择一个集合查看和编辑当前记录。</div></section>
       </div>
+    </section>
+  </main>
+  <main id="acceptance-page" class="acceptance-view" hidden>
+    <section class="acceptance-panel" aria-labelledby="acceptance-title">
+      <div class="acceptance-toolbar">
+        <h1 id="acceptance-title">接口验收用例</h1>
+        <button id="reload-acceptance-cases" type="button">重新读取</button>
+      </div>
+      <p class="subtitle">编辑用例 JSON 后先保存，再运行已保存的用例。结果展示实际状态码、响应体和字段差异。</p>
+      <label class="field" for="acceptance-cases-json">验收用例 JSON</label>
+      <textarea id="acceptance-cases-json" class="acceptance-json" spellcheck="false" aria-label="验收用例 JSON">[]</textarea>
+      <div class="acceptance-actions">
+        <button id="save-acceptance-cases" class="primary" type="button">保存用例</button>
+        <button id="run-acceptance-cases" type="button">运行用例</button>
+      </div>
+      <p id="acceptance-cases-status" class="acceptance-status" role="status" aria-live="polite"></p>
+      <section id="acceptance-cases-results" class="acceptance-results" aria-label="验收结果">
+        <div class="acceptance-empty">运行验收用例后，结果会显示在这里。</div>
+      </section>
     </section>
   </main>
   <main id="routes-page">
@@ -690,11 +738,22 @@ def index_html():
       const stateTab = document.querySelector('#state-tab');
       const collectionsPage = document.querySelector('#collections-page');
       const collectionsTab = document.querySelector('#collections-tab');
+      const acceptancePage = document.querySelector('#acceptance-page');
+      const acceptanceTab = document.querySelector('#acceptance-tab');
+      const acceptanceCasesJson = document.querySelector('#acceptance-cases-json');
+      const acceptanceCasesStatus = document.querySelector('#acceptance-cases-status');
+      const acceptanceCasesResults = document.querySelector('#acceptance-cases-results');
+      const reloadAcceptanceCasesButton = document.querySelector('#reload-acceptance-cases');
+      const saveAcceptanceCasesButton = document.querySelector('#save-acceptance-cases');
+      const runAcceptanceCasesButton = document.querySelector('#run-acceptance-cases');
       const collectionList = document.querySelector('#collection-list');
       const collectionCreateStatus = document.querySelector('#collection-create-status');
       let statefulCollections = [];
       let selectedCollectionId = '';
       let collectionLoadSequence = 0;
+      let acceptanceCasesLoaded = false;
+      let acceptanceCasesLoadInProgress = false;
+      let acceptanceCasesSavedJson = null;
       const projectStateJson = document.querySelector('#project-state-json');
       const projectStateStatus = document.querySelector('#project-state-status');
       const sequencesTab = document.querySelector('#sequences-tab');
@@ -1232,10 +1291,122 @@ def index_html():
         }
       });
 
+      async function acceptanceCasesApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function setAcceptanceCasesStatus(message, failed = false) {
+        acceptanceCasesStatus.textContent = message;
+        acceptanceCasesStatus.className = 'acceptance-status' + (failed ? ' error' : '');
+      }
+
+      function acceptanceCasesNeedSave() {
+        if (acceptanceCasesSavedJson === null) return true;
+        try {
+          return JSON.stringify(JSON.parse(acceptanceCasesJson.value)) !== acceptanceCasesSavedJson;
+        } catch (_) {
+          return true;
+        }
+      }
+
+      function formatAcceptanceValue(value) {
+        if (value === undefined) return '（缺失）';
+        try {
+          return JSON.stringify(value, null, 2);
+        } catch (_) {
+          return String(value);
+        }
+      }
+
+      function renderAcceptanceResults(results) {
+        acceptanceCasesResults.replaceChildren();
+        if (!results.length) {
+          acceptanceCasesResults.append(el('div', '没有可运行的验收用例。', 'acceptance-empty'));
+          return;
+        }
+        results.forEach((item, index) => {
+          const passed = item.passed === true;
+          const actual = item.actual || {};
+          const request = item.request || {};
+          const card = el('article', undefined, 'acceptance-result');
+          const heading = el('div', undefined, 'acceptance-result-head');
+          heading.append(el('strong', item.name || '用例 ' + (index + 1)));
+          heading.append(el('span', passed ? '通过' : '失败', 'acceptance-result-badge' + (passed ? '' : ' failed')));
+          heading.append(el('span', actual.status === null || actual.status === undefined ? 'HTTP 状态码未知' : 'HTTP ' + actual.status, 'acceptance-result-meta'));
+          card.append(heading);
+
+          const content = el('div', undefined, 'acceptance-result-content');
+          const requestPanel = el('div');
+          requestPanel.append(el('p', '实际请求', 'acceptance-result-label'));
+          requestPanel.append(el('pre', formatAcceptanceValue(request)));
+          const responsePanel = el('div');
+          responsePanel.append(el('p', '实际响应体', 'acceptance-result-label'));
+          responsePanel.append(el('pre', formatAcceptanceValue(actual.body)));
+          content.append(requestPanel, responsePanel);
+          card.append(content);
+
+          const differences = Array.isArray(item.differences) ? item.differences : [];
+          const differenceSection = el('section', undefined, 'acceptance-differences');
+          differenceSection.append(el('h2', '字段差异'));
+          if (!differences.length) {
+            differenceSection.append(el('div', '没有字段差异。', 'acceptance-empty'));
+          } else {
+            differences.forEach(difference => {
+              const row = el('div', undefined, 'acceptance-difference');
+              row.append(el('div', difference.path || '未知字段', 'acceptance-difference-path'));
+              const expected = el('div');
+              expected.append(el('p', '预期值', 'acceptance-result-label'));
+              expected.append(el('pre', formatAcceptanceValue(difference.expected)));
+              const received = el('div');
+              received.append(el('p', '实际值', 'acceptance-result-label'));
+              received.append(el('pre', formatAcceptanceValue(difference.actual)));
+              row.append(expected, received);
+              differenceSection.append(row);
+            });
+          }
+          card.append(differenceSection);
+          acceptanceCasesResults.append(card);
+        });
+      }
+
+      async function loadAcceptanceCases() {
+        if (acceptanceCasesLoadInProgress) return;
+        acceptanceCasesLoadInProgress = true;
+        reloadAcceptanceCasesButton.disabled = true;
+        setAcceptanceCasesStatus('正在读取验收用例…');
+        try {
+          const result = await acceptanceCasesApi('/_mockdock/acceptance-cases');
+          if (!Array.isArray(result.cases)) throw new Error('服务返回的验收用例不是数组');
+          acceptanceCasesJson.value = JSON.stringify(result.cases, null, 2);
+          acceptanceCasesSavedJson = JSON.stringify(result.cases);
+          acceptanceCasesLoaded = true;
+          acceptanceCasesResults.replaceChildren(el('div', '运行验收用例后，结果会显示在这里。', 'acceptance-empty'));
+          setAcceptanceCasesStatus('已读取 ' + result.cases.length + ' 条验收用例。');
+        } catch (error) {
+          setAcceptanceCasesStatus('读取失败：' + error.message, true);
+        } finally {
+          acceptanceCasesLoadInProgress = false;
+          reloadAcceptanceCasesButton.disabled = false;
+        }
+      }
+
+      acceptanceCasesJson.addEventListener('input', () => {
+        if (acceptanceCasesLoaded && acceptanceCasesNeedSave()) {
+          setAcceptanceCasesStatus('编辑内容尚未保存，运行前请先保存。');
+        } else if (acceptanceCasesLoaded) {
+          setAcceptanceCasesStatus('');
+        }
+      });
+
       function showPage(page) {
         routesPage.hidden = page !== 'routes';
         statePage.hidden = page !== 'state';
         collectionsPage.hidden = page !== 'collections';
+        acceptancePage.hidden = page !== 'acceptance';
         sequenceView.hidden = page !== 'sequences';
         comparisonPage.hidden = page !== 'comparison';
         openapiImportPage.hidden = page !== 'openapi-import';
@@ -1246,6 +1417,7 @@ def index_html():
         webhookCapturePage.hidden = page !== 'webhook-capture';
         stateTab.classList.toggle('active', page === 'state');
         collectionsTab.classList.toggle('active', page === 'collections');
+        acceptanceTab.classList.toggle('active', page === 'acceptance');
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
         comparisonTab.classList.toggle('active', page === 'comparison');
@@ -1258,6 +1430,64 @@ def index_html():
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
+      acceptanceTab.addEventListener('click', async () => {
+        showPage('acceptance');
+        if (!acceptanceCasesLoaded) await loadAcceptanceCases();
+      });
+      reloadAcceptanceCasesButton.addEventListener('click', loadAcceptanceCases);
+      saveAcceptanceCasesButton.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        setAcceptanceCasesStatus('正在保存验收用例…');
+        try {
+          const cases = JSON.parse(acceptanceCasesJson.value || '[]');
+          if (!Array.isArray(cases)) throw new Error('验收用例必须是 JSON 数组');
+          const result = await acceptanceCasesApi('/_mockdock/acceptance-cases', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cases })
+          });
+          const savedCases = Array.isArray(result.cases) ? result.cases : cases;
+          acceptanceCasesJson.value = JSON.stringify(savedCases, null, 2);
+          acceptanceCasesSavedJson = JSON.stringify(savedCases);
+          acceptanceCasesLoaded = true;
+          acceptanceCasesResults.replaceChildren(el('div', '用例已保存；运行后结果会显示在这里。', 'acceptance-empty'));
+          setAcceptanceCasesStatus('已保存 ' + savedCases.length + ' 条验收用例。');
+        } catch (error) {
+          setAcceptanceCasesStatus('保存失败：' + error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      runAcceptanceCasesButton.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        if (acceptanceCasesNeedSave()) {
+          setAcceptanceCasesStatus('请先保存编辑后的用例，再运行。');
+          return;
+        }
+        button.disabled = true;
+        acceptanceCasesResults.replaceChildren(el('div', '正在运行验收用例…', 'acceptance-empty'));
+        setAcceptanceCasesStatus('正在运行已保存的验收用例…');
+        try {
+          const report = await acceptanceCasesApi('/_mockdock/acceptance-cases/run', { method: 'POST' });
+          const results = Array.isArray(report.results) ? report.results : [];
+          renderAcceptanceResults(results);
+          const passed = results.filter(item => item.passed === true).length;
+          const failed = results.length - passed;
+          if (!results.length) {
+            setAcceptanceCasesStatus('运行完成：没有保存的验收用例。');
+          } else if (failed) {
+            setAcceptanceCasesStatus('运行完成：' + passed + ' 条通过，' + failed + ' 条失败。', true);
+          } else {
+            setAcceptanceCasesStatus('运行完成：' + passed + ' 条用例全部通过。');
+          }
+        } catch (error) {
+          acceptanceCasesResults.replaceChildren(el('div', '运行失败：' + error.message, 'acceptance-empty'));
+          setAcceptanceCasesStatus('运行失败：' + error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
       collectionsTab.addEventListener('click', async () => {
         showPage('collections');
         await loadStatefulCollections();
