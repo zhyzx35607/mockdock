@@ -175,6 +175,19 @@ def index_html():
     .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
     .request-log-copy { margin-top: 12px; }
     .request-log-replay { margin: 12px 8px 0 0; }
+    .request-fixture-dialog { width: min(620px, calc(100vw - 28px)); max-width: none; max-height: calc(100vh - 28px); padding: 0; border: 1px solid #d5dde2; border-radius: 10px; color: inherit; box-shadow: 0 18px 60px #10203040; }
+    .request-fixture-dialog::backdrop { background: #10203080; }
+    .request-fixture-editor { padding: 22px; }
+    .request-fixture-editor h2 { margin: 0 0 6px; font-size: 18px; }
+    .request-fixture-editor p { margin: 0 0 16px; color: #70808e; font-size: 13px; }
+    .request-fixture-route { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #e1e7eb; border-radius: 6px; color: #344754; background: #f7f9fa; font: 12px/1.5 "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+    .request-fixture-fields { display: grid; grid-template-columns: minmax(0, 1fr) 145px; gap: 0 12px; }
+    .request-fixture-fields .wide { grid-column: 1 / -1; }
+    .request-fixture-fields textarea { min-height: 190px; }
+    .request-fixture-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+    .request-fixture-actions .request-fixture-status { flex: 1; margin-right: auto; color: #71808c; font-size: 12px; }
+    .request-fixture-actions .request-fixture-status.error { color: #ae3434; }
+    @media (max-width: 520px) { .request-fixture-fields { grid-template-columns: 1fr; } .request-fixture-fields .wide { grid-column: auto; } .request-fixture-actions { flex-wrap: wrap; } }
     .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
     .route-request-history h2 { margin: 0 0 10px; }
     .route-request-history .request-record { margin-top: 8px; }
@@ -798,6 +811,130 @@ def index_html():
         if (activeRequestReplay) activeRequestReplay(request);
       }
 
+      function openRequestFixtureEditor(request) {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'request-fixture-dialog';
+        const editor = el('form', undefined, 'request-fixture-editor');
+        const heading = el('h2', '创建模拟接口');
+        const description = el('p', '编辑新模拟接口的响应。匹配条件由服务端安全生成，不会提交请求头或请求体。');
+        const routeSummary = el('div', undefined, 'request-fixture-route');
+        routeSummary.append(
+          el('div', String(request.method || '').toUpperCase() + ' ' + (request.path || '')),
+          el('div', '匹配路由：' + (request.route || request.path || '未知'))
+        );
+        const fields = el('div', undefined, 'request-fixture-fields');
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.maxLength = 100;
+        nameInput.required = true;
+        nameInput.value = '来自请求日志的响应';
+        const nameField = field('模拟名称', nameInput);
+
+        const statusInput = document.createElement('input');
+        statusInput.type = 'number';
+        statusInput.min = '200';
+        statusInput.max = '599';
+        statusInput.step = '1';
+        statusInput.required = true;
+        const recordedStatus = requestResponseStatus(request);
+        statusInput.value = String(recordedStatus !== null && recordedStatus >= 200 ? recordedStatus : 200);
+        const statusField = field('HTTP 状态码', statusInput);
+
+        const contentTypeInput = document.createElement('select');
+        [['application/json', 'JSON'], ['text/plain', '纯文本']].forEach(([value, label]) => {
+          const option = el('option', label);
+          option.value = value;
+          contentTypeInput.append(option);
+        });
+        const contentTypeField = field('响应类型', contentTypeInput);
+        const bodyInput = document.createElement('textarea');
+        bodyInput.value = '{}';
+        bodyInput.spellcheck = false;
+        const bodyField = field('响应正文', bodyInput);
+        bodyField.classList.add('wide');
+        fields.append(nameField, statusField, contentTypeField, bodyField);
+
+        const actions = el('div', undefined, 'request-fixture-actions');
+        const status = el('span', '', 'request-fixture-status');
+        status.setAttribute('role', 'status');
+        const cancelButton = el('button', '取消', 'secondary');
+        cancelButton.type = 'button';
+        cancelButton.addEventListener('click', () => dialog.close());
+        const submitButton = el('button', '创建模拟接口', 'send');
+        submitButton.type = 'submit';
+        actions.append(status, cancelButton, submitButton);
+        editor.append(heading, description, routeSummary, fields, actions);
+        dialog.append(editor);
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        editor.addEventListener('submit', async event => {
+          event.preventDefault();
+          status.classList.remove('error');
+          status.textContent = '';
+          const name = nameInput.value.trim();
+          if (!name) {
+            status.textContent = '请填写模拟名称';
+            status.classList.add('error');
+            nameInput.focus();
+            return;
+          }
+          const responseStatus = Number(statusInput.value);
+          if (!Number.isInteger(responseStatus) || responseStatus < 200 || responseStatus > 599) {
+            status.textContent = '状态码必须是 200 到 599 之间的整数';
+            status.classList.add('error');
+            statusInput.focus();
+            return;
+          }
+          let responseBody = bodyInput.value;
+          if (contentTypeInput.value === 'application/json') {
+            try {
+              responseBody = JSON.parse(bodyInput.value);
+            } catch (_) {
+              status.textContent = '响应正文不是有效的 JSON';
+              status.classList.add('error');
+              bodyInput.focus();
+              return;
+            }
+          }
+
+          submitButton.disabled = true;
+          cancelButton.disabled = true;
+          status.textContent = '正在创建…';
+          try {
+            const response = await fetch('/_mockdock/request-to-fixture', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                request_id: request.id,
+                name,
+                status: responseStatus,
+                response_body: responseBody,
+                content_type: contentTypeInput.value
+              })
+            });
+            let result = {};
+            try { result = await response.json(); } catch (_) {}
+            if (!response.ok) throw new Error(result.error || result.message || ('HTTP ' + response.status));
+            const refreshErrors = await refreshRequestFixtureData();
+            const requestLogRefreshError = await loadRequestLog();
+            if (requestLogRefreshError) refreshErrors.push('请求记录：' + requestLogRefreshError);
+            if (active >= 0 && !routesPage.hidden) showRoute(active);
+            status.textContent = refreshErrors.length
+              ? '模拟接口已创建，但部分面板刷新失败：' + refreshErrors.join('；')
+              : '模拟接口已创建。';
+            setTimeout(() => { if (dialog.open) dialog.close(); }, 1000);
+          } catch (error) {
+            status.textContent = '创建失败：' + error.message;
+            status.classList.add('error');
+            submitButton.disabled = false;
+            cancelButton.disabled = false;
+          }
+        });
+        document.body.append(dialog);
+        dialog.showModal();
+        nameInput.focus();
+      }
+
       function requestResponseStatus(request) {
         const status = Number(request.status);
         return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
@@ -931,7 +1068,10 @@ def index_html():
           replayButton.disabled = !replayAvailable;
           if (!replayAvailable) replayButton.title = '没有相同方法和路径的接口定义';
           replayButton.addEventListener('click', () => replayRequestInTryIt(request));
-          content.append(copyButton, replayButton);
+          const fixtureButton = el('button', '创建模拟接口', 'secondary request-log-replay');
+          fixtureButton.type = 'button';
+          fixtureButton.addEventListener('click', () => openRequestFixtureEditor(request));
+          content.append(copyButton, replayButton, fixtureButton);
           record.append(content);
           requestLogList.append(record);
         });
@@ -946,8 +1086,10 @@ def index_html():
           requestLogStatus.textContent = '最近 ' + requestLogRows.length + ' 条记录 · 自动更新中';
           renderRequestLog();
           if (activeRouteHistoryRefresh) activeRouteHistoryRefresh();
+          return '';
         } catch (error) {
           requestLogStatus.textContent = '读取失败：' + error.message;
+          return error.message;
         }
       }
 
@@ -3407,6 +3549,27 @@ def index_html():
         try { result = await response.json(); } catch (_) {}
         if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
         return result;
+      }
+
+      async function refreshRequestFixtureData() {
+        const errors = [];
+        try {
+          const result = await responseVariantApi('/_mockdock/response-variants');
+          responseVariants = new Map((result.routes || []).map(route => [route.id, route]));
+          responseVariantLoadError = '';
+        } catch (error) {
+          responseVariantLoadError = error.message;
+          errors.push('响应变体：' + error.message);
+        }
+        try {
+          const result = await requestResponseRuleApi();
+          requestRules = new Map((result.routes || []).map(route => [route.id, route]));
+          requestRuleLoadError = '';
+        } catch (error) {
+          requestRuleLoadError = error.message;
+          errors.push('请求规则：' + error.message);
+        }
+        return errors;
       }
 
       async function statefulScenarioApi(options) {
