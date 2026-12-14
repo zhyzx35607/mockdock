@@ -175,7 +175,7 @@ def index_html():
     .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
     .request-log-copy { margin-top: 12px; }
     .request-log-replay { margin: 12px 8px 0 0; }
-    .request-fixture-dialog { width: min(620px, calc(100vw - 28px)); max-width: none; max-height: calc(100vh - 28px); padding: 0; border: 1px solid #d5dde2; border-radius: 10px; color: inherit; box-shadow: 0 18px 60px #10203040; }
+    .request-fixture-dialog { width: min(760px, calc(100vw - 28px)); max-width: none; max-height: calc(100vh - 28px); padding: 0; border: 1px solid #d5dde2; border-radius: 10px; color: inherit; box-shadow: 0 18px 60px #10203040; }
     .request-fixture-dialog::backdrop { background: #10203080; }
     .request-fixture-editor { padding: 22px; }
     .request-fixture-editor h2 { margin: 0 0 6px; font-size: 18px; }
@@ -184,10 +184,21 @@ def index_html():
     .request-fixture-fields { display: grid; grid-template-columns: minmax(0, 1fr) 145px; gap: 0 12px; }
     .request-fixture-fields .wide { grid-column: 1 / -1; }
     .request-fixture-fields textarea { min-height: 190px; }
+    .request-fixture-conditions { margin-top: 16px; }
+    .request-fixture-conditions h3 { margin: 0 0 5px; font-size: 14px; }
+    .request-fixture-conditions > p { margin: 0 0 10px; color: #70808e; font-size: 12px; }
+    .request-fixture-condition-list { display: grid; gap: 8px; }
+    .request-fixture-condition { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(130px, 1fr) minmax(100px, .75fr) minmax(140px, 1fr) auto; align-items: end; gap: 8px; }
+    .request-fixture-condition .field { min-width: 0; margin: 0; }
+    .request-fixture-condition .field label { font-size: 11px; }
+    .request-fixture-condition button { margin-bottom: 2px; }
+    .request-fixture-condition-empty { margin: 0; padding: 10px 12px; border: 1px dashed #cfd7dd; border-radius: 6px; color: #71808c; font-size: 12px; }
+    .request-fixture-add-condition { margin-top: 9px; }
     .request-fixture-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
     .request-fixture-actions .request-fixture-status { flex: 1; margin-right: auto; color: #71808c; font-size: 12px; }
     .request-fixture-actions .request-fixture-status.error { color: #ae3434; }
-    @media (max-width: 520px) { .request-fixture-fields { grid-template-columns: 1fr; } .request-fixture-fields .wide { grid-column: auto; } .request-fixture-actions { flex-wrap: wrap; } }
+    @media (max-width: 700px) { .request-fixture-condition { grid-template-columns: repeat(2, minmax(0, 1fr)); } .request-fixture-condition button { justify-self: start; } }
+    @media (max-width: 520px) { .request-fixture-fields { grid-template-columns: 1fr; } .request-fixture-fields .wide { grid-column: auto; } .request-fixture-condition { grid-template-columns: 1fr; } .request-fixture-actions { flex-wrap: wrap; } }
     .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
     .route-request-history h2 { margin: 0 0 10px; }
     .route-request-history .request-record { margin-top: 8px; }
@@ -816,12 +827,11 @@ def index_html():
         dialog.className = 'request-fixture-dialog';
         const editor = el('form', undefined, 'request-fixture-editor');
         const heading = el('h2', '创建模拟接口');
-        const description = el('p', '编辑新模拟接口的响应。匹配条件由服务端安全生成，不会提交请求头或请求体。');
+        const description = el('p', '从请求记录预填安全匹配条件，可按需编辑后保存响应。');
         const routeSummary = el('div', undefined, 'request-fixture-route');
         routeSummary.append(
           el('div', String(request.method || '').toUpperCase() + ' ' + (request.path || '')),
-          el('div', '匹配路由：' + (request.route || request.path || '未知')),
-          el('div', '查询参数（记录值）：' + JSON.stringify(request.query || {}))
+          el('div', '匹配路由：' + (request.route || request.path || '未知'))
         );
         const fields = el('div', undefined, 'request-fixture-fields');
 
@@ -856,6 +866,115 @@ def index_html():
         bodyField.classList.add('wide');
         fields.append(nameField, statusField, contentTypeField, bodyField);
 
+        const fixtureConditions = JSON.parse(JSON.stringify(
+          Array.isArray(request.fixture_conditions) ? request.fixture_conditions : []
+        ));
+        const conditionsEditor = el('section', undefined, 'request-fixture-conditions');
+        conditionsEditor.append(
+          el('h3', '匹配条件'),
+          el('p', '所有条件都满足时使用此响应。删除全部条件后，规则匹配所属 OpenAPI 路由模板的所有请求。')
+        );
+        const conditionList = el('div', undefined, 'request-fixture-condition-list');
+        const conditionSources = [
+          ['query', '查询参数'],
+          ['header', '请求头'],
+          ['json', 'JSON 字段']
+        ];
+        const conditionOperations = [
+          ['equals', '等于'],
+          ['exists', '存在'],
+          ['missing', '不存在']
+        ];
+        const conditionValueText = condition => {
+          if (condition.value === undefined) return '';
+          return condition.source === 'json' ? JSON.stringify(condition.value) : String(condition.value);
+        };
+        const renderFixtureConditions = () => {
+          conditionList.replaceChildren();
+          if (!fixtureConditions.length) {
+            conditionList.append(el('p', '没有匹配条件，将匹配所属 OpenAPI 路由模板的所有请求。', 'request-fixture-condition-empty'));
+          }
+          fixtureConditions.forEach((condition, conditionIndex) => {
+            const row = el('div', undefined, 'request-fixture-condition');
+            const sourceChoice = document.createElement('select');
+            sourceChoice.setAttribute('aria-label', '条件来源');
+            conditionSources.forEach(([value, label]) => {
+              const option = el('option', label);
+              option.value = value;
+              option.selected = condition.source === value;
+              sourceChoice.append(option);
+            });
+            sourceChoice.addEventListener('change', () => {
+              if (condition.source === 'json' && sourceChoice.value !== 'json') {
+                condition.value = condition.value === null ? ''
+                  : (typeof condition.value === 'object' ? JSON.stringify(condition.value) : String(condition.value));
+              }
+              condition.source = sourceChoice.value;
+              renderFixtureConditions();
+            });
+
+            const keyInput = document.createElement('input');
+            keyInput.type = 'text';
+            keyInput.maxLength = 200;
+            keyInput.value = condition.key || '';
+            keyInput.setAttribute('aria-label', '条件名称或 JSON 路径');
+            keyInput.addEventListener('input', () => { condition.key = keyInput.value; });
+
+            const operationChoice = document.createElement('select');
+            operationChoice.setAttribute('aria-label', '条件操作');
+            conditionOperations.forEach(([value, label]) => {
+              const option = el('option', label);
+              option.value = value;
+              option.selected = condition.op === value;
+              operationChoice.append(option);
+            });
+
+            const valueInput = document.createElement('input');
+            valueInput.type = 'text';
+            valueInput.value = conditionValueText(condition);
+            valueInput.disabled = condition.op !== 'equals';
+            valueInput.placeholder = condition.source === 'json' ? 'JSON 值，例如 2、true 或 "text"' : '比较值';
+            valueInput.setAttribute('aria-label', '条件比较值');
+            valueInput.addEventListener('input', () => {
+              if (condition.source !== 'json') {
+                condition.value = valueInput.value;
+                return;
+              }
+              try { condition.value = JSON.parse(valueInput.value); }
+              catch (_) { condition.value = valueInput.value; }
+            });
+            operationChoice.addEventListener('change', () => {
+              condition.op = operationChoice.value;
+              valueInput.disabled = condition.op !== 'equals';
+            });
+
+            const removeButton = el('button', '删除', 'secondary');
+            removeButton.type = 'button';
+            removeButton.setAttribute('aria-label', '删除此条件');
+            removeButton.addEventListener('click', () => {
+              fixtureConditions.splice(conditionIndex, 1);
+              renderFixtureConditions();
+            });
+            row.append(
+              field('来源', sourceChoice),
+              field('名称 / JSON 路径', keyInput),
+              field('操作', operationChoice),
+              field('比较值', valueInput),
+              removeButton
+            );
+            conditionList.append(row);
+          });
+        };
+        renderFixtureConditions();
+        const addConditionButton = el('button', '添加条件', 'secondary request-fixture-add-condition');
+        addConditionButton.type = 'button';
+        addConditionButton.addEventListener('click', () => {
+          fixtureConditions.push({ source: 'query', key: '', op: 'equals', value: '' });
+          renderFixtureConditions();
+          conditionList.querySelector('.request-fixture-condition input')?.focus();
+        });
+        conditionsEditor.append(conditionList, addConditionButton);
+
         const actions = el('div', undefined, 'request-fixture-actions');
         const status = el('span', '', 'request-fixture-status');
         status.setAttribute('role', 'status');
@@ -865,7 +984,7 @@ def index_html():
         const submitButton = el('button', '创建模拟接口', 'send');
         submitButton.type = 'submit';
         actions.append(status, cancelButton, submitButton);
-        editor.append(heading, description, routeSummary, fields, actions);
+        editor.append(heading, description, routeSummary, fields, conditionsEditor, actions);
         dialog.append(editor);
         dialog.addEventListener('close', () => dialog.remove(), { once: true });
         editor.addEventListener('submit', async event => {
@@ -878,6 +997,30 @@ def index_html():
             status.classList.add('error');
             nameInput.focus();
             return;
+          }
+          const conditions = [];
+          for (const condition of fixtureConditions) {
+            const key = String(condition.key || '').trim();
+            if (!key) {
+              status.textContent = '每个匹配条件都需要填写名称或 JSON 路径';
+              status.classList.add('error');
+              conditionList.querySelector('.request-fixture-condition input')?.focus();
+              return;
+            }
+            const checked = {
+              source: condition.source,
+              key,
+              op: condition.op
+            };
+            if (condition.op === 'equals') {
+              if (!Object.prototype.hasOwnProperty.call(condition, 'value')) {
+                status.textContent = '等于条件需要填写比较值';
+                status.classList.add('error');
+                return;
+              }
+              checked.value = condition.value;
+            }
+            conditions.push(checked);
           }
           const responseStatus = Number(statusInput.value);
           if (!Number.isInteger(responseStatus) || responseStatus < 200 || responseStatus > 599) {
@@ -910,12 +1053,32 @@ def index_html():
                 name,
                 status: responseStatus,
                 response_body: responseBody,
-                content_type: contentTypeInput.value
+                content_type: contentTypeInput.value,
+                conditions
               })
             });
             let result = {};
             try { result = await response.json(); } catch (_) {}
             if (!response.ok) throw new Error(result.error || result.message || ('HTTP ' + response.status));
+            const routeIndex = requestReplayRouteIndex(request);
+            const route = routes[routeIndex];
+            if (route && result.rule) {
+              const routeId = routeIdentity(route);
+              const savedRules = requestRules.get(routeId) || {};
+              const rules = (savedRules.rules || []).filter(rule => rule.id !== result.rule.id);
+              rules.push(result.rule);
+              requestRules.set(routeId, { ...savedRules, id: routeId, configured: true, rules });
+              const draft = requestRuleDrafts.get(routeId);
+              if (draft) {
+                draft.rules = [...(draft.rules || []).filter(rule => rule.id !== result.rule.id), result.rule];
+              }
+              if (result.variant) {
+                const savedVariants = responseVariants.get(routeId) || {};
+                const variants = (savedVariants.variants || []).filter(variant => variant.id !== result.variant.id);
+                variants.push(result.variant);
+                responseVariants.set(routeId, { ...savedVariants, id: routeId, variants });
+              }
+            }
             const refreshErrors = await refreshRequestFixtureData();
             const requestLogRefreshError = await loadRequestLog();
             if (requestLogRefreshError) refreshErrors.push('请求记录：' + requestLogRefreshError);
@@ -925,6 +1088,7 @@ def index_html():
               : '模拟接口已创建。';
             submitButton.disabled = true;
             submitButton.textContent = '已创建';
+            cancelButton.disabled = false;
             cancelButton.textContent = '完成';
           } catch (error) {
             status.textContent = '创建失败：' + error.message;
@@ -1071,10 +1235,13 @@ def index_html():
           replayButton.disabled = !replayAvailable;
           if (!replayAvailable) replayButton.title = '没有相同方法和路径的接口定义';
           replayButton.addEventListener('click', () => replayRequestInTryIt(request));
-          const fixtureButton = el('button', '创建模拟接口', 'secondary request-log-replay');
-          fixtureButton.type = 'button';
-          fixtureButton.addEventListener('click', () => openRequestFixtureEditor(request));
-          content.append(copyButton, replayButton, fixtureButton);
+          content.append(copyButton, replayButton);
+          if (request.fixture_supported === true) {
+            const fixtureButton = el('button', '创建模拟接口', 'secondary request-log-replay');
+            fixtureButton.type = 'button';
+            fixtureButton.addEventListener('click', () => openRequestFixtureEditor(request));
+            content.append(fixtureButton);
+          }
           record.append(content);
           requestLogList.append(record);
         });

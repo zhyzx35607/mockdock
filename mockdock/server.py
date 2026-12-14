@@ -8,6 +8,7 @@ import re
 import tempfile
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,6 +42,16 @@ from mockdock.webhook_capture import WebhookCaptureStore
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 REQUEST_LOG_LIMIT = 200
+_FIXTURE_HEADER_EXCLUSIONS = {
+    "accept",
+    "accept-encoding",
+    "connection",
+    "content-length",
+    "content-type",
+    "host",
+    "transfer-encoding",
+    "user-agent",
+}
 
 
 def _redact_rule_conditions(conditions: Any) -> Any:
@@ -66,6 +77,64 @@ def _redact_rule_conditions(conditions: Any) -> Any:
             safe_condition["value"] = REDACTED_VALUE
         safe_conditions.append(safe_condition)
     return safe_conditions
+
+
+def _fixture_condition_candidates(
+    query: dict[str, list[str]], headers: dict[str, Any], body: Any
+) -> list[dict[str, Any]]:
+    """Build editable conditions from request values that can be represented safely."""
+    conditions: list[dict[str, Any]] = []
+    for key, values in query.items():
+        if _is_sensitive_example_name(key):
+            continue
+        for value in values:
+            conditions.append(
+                {"source": "query", "key": key, "op": "equals", "value": value}
+            )
+
+    for key, value in headers.items():
+        if (
+            str(key).lower() in _FIXTURE_HEADER_EXCLUSIONS
+            or _is_sensitive_example_name(key)
+            or not isinstance(value, (str, int, float, bool))
+        ):
+            continue
+        conditions.append(
+            {
+                "source": "header",
+                "key": str(key),
+                "op": "equals",
+                "value": str(value),
+            }
+        )
+
+    def add_json_fields(value: Any, path_parts: tuple[str, ...] = ()) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                key = str(key)
+                if not key or "." in key or _is_sensitive_example_name(key):
+                    continue
+                add_json_fields(item, (*path_parts, key))
+            return
+        if not path_parts or isinstance(value, list):
+            return
+        if value is not None and not isinstance(value, (str, int, float, bool)):
+            return
+        try:
+            json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            return
+        conditions.append(
+            {
+                "source": "json",
+                "key": ".".join(path_parts),
+                "op": "equals",
+                "value": value,
+            }
+        )
+
+    add_json_fields(body)
+    return conditions
 
 
 def _resolve_ref(value: Any, document: dict[str, Any]) -> Any:
@@ -628,6 +697,8 @@ def _handler(
             )
     request_log: list[dict[str, Any]] = []
     request_log_lock = threading.Lock()
+    request_route_ids: dict[int, str] = {}
+    fixture_creation_lock = threading.Lock()
     request_log_next_id = 1
     saved_har_entries: list[dict[str, Any]] = []
     for route in har_routes:
@@ -1549,8 +1620,178 @@ def _handler(
                 request_log.append(entry)
                 request_log_next_id += 1
                 if len(request_log) > REQUEST_LOG_LIMIT:
+                    expired = request_log[:-REQUEST_LOG_LIMIT]
                     del request_log[:-REQUEST_LOG_LIMIT]
+                    for old_entry in expired:
+                        request_route_ids.pop(old_entry["id"], None)
+                request_route_ids[logged_request_id] = route_id(route)
             return logged_request_id
+
+        def _request_to_fixture_api(self, path: str, method: str) -> bool:
+            if path != "/_mockdock/request-to-fixture":
+                return False
+            if method != "POST":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+
+            request_id = payload.get("request_id")
+            if (
+                isinstance(request_id, bool)
+                or not isinstance(request_id, int)
+                or request_id <= 0
+            ):
+                self._send_json({"error": "request_id 必须是正整数"}, 400)
+                return True
+            name = payload.get("name")
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+                self._send_json({"error": "name 必须是 1 到 100 个字符"}, 400)
+                return True
+            name = name.strip()
+            status = payload.get("status")
+            if (
+                isinstance(status, bool)
+                or not isinstance(status, int)
+                or not 200 <= status <= 599
+            ):
+                self._send_json({"error": "status 必须是 200 到 599 之间的整数"}, 400)
+                return True
+            if "response_body" not in payload:
+                self._send_json({"error": "response_body 字段不能为空"}, 400)
+                return True
+            content_type = payload.get("content_type")
+            if not isinstance(content_type, str) or content_type not in {
+                "application/json",
+                "text/plain",
+            }:
+                self._send_json(
+                    {"error": "content_type 必须是 application/json 或 text/plain"}, 400
+                )
+                return True
+            body_type = "text" if content_type == "text/plain" else "json"
+            response_body = payload["response_body"]
+            if body_type == "text" and not isinstance(response_body, str):
+                self._send_json({"error": "文本响应正文必须是字符串"}, 400)
+                return True
+            if body_type == "json":
+                try:
+                    json.dumps(response_body, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    self._send_json({"error": "JSON 响应正文必须能编码为 JSON"}, 400)
+                    return True
+
+            with request_log_lock:
+                recorded_request = next(
+                    (entry for entry in request_log if entry["id"] == request_id),
+                    None,
+                )
+                identifier = request_route_ids.get(request_id)
+                recorded_query = (
+                    dict(recorded_request.get("query", {}))
+                    if recorded_request is not None
+                    else {}
+                )
+            if recorded_request is None or identifier is None:
+                self._send_json({"error": "未找到请求记录"}, 404)
+                return True
+            if not any(route_id(route) == identifier for route in openapi_routes):
+                self._send_json({"error": "请求记录对应的路由不支持创建响应 fixture"}, 404)
+                return True
+
+            conditions = []
+            for key, values in recorded_query.items():
+                key = str(key)
+                if _is_sensitive_example_name(key):
+                    continue
+                if not isinstance(values, list):
+                    values = [values]
+                for value in dict.fromkeys(str(item) for item in values):
+                    if value == REDACTED_VALUE:
+                        continue
+                    conditions.append(
+                        {
+                            "source": "query",
+                            "key": key,
+                            "op": "equals",
+                            "value": value,
+                        }
+                    )
+            if not conditions:
+                self._send_json(
+                    {"error": "请求记录中没有可安全使用的查询参数，无法生成匹配规则"}, 400
+                )
+                return True
+
+            variant_id = "fixture-" + uuid.uuid4().hex
+            rule_id = "fixture-rule-" + uuid.uuid4().hex
+            variant_data = {
+                "id": variant_id,
+                "name": name,
+                "description": "从请求日志创建",
+                "status": status,
+                "headers": {},
+                "body": response_body,
+                "latency_ms": 0,
+                "latency_mode": "fixed",
+                "latency_min_ms": 0,
+                "latency_max_ms": 0,
+                "enabled": True,
+                "body_type": body_type,
+            }
+            rule_data = {
+                "id": rule_id,
+                "name": name,
+                "enabled": True,
+                "response_variant_id": variant_id,
+                "conditions": conditions,
+            }
+            try:
+                with fixture_creation_lock:
+                    variant = variant_store.create(identifier, variant_data)
+                    try:
+                        rule = rule_store.append(identifier, rule_data)
+                    except (KeyError, OSError, ValueError) as error:
+                        try:
+                            variant_store.delete(identifier, variant_id)
+                        except (KeyError, OSError, ValueError) as cleanup_error:
+                            self._send_json(
+                                {
+                                    "error": (
+                                        "无法保存请求响应规则，且无法清理响应变体："
+                                        f"{error}；{cleanup_error}"
+                                    )
+                                },
+                                500,
+                            )
+                            return True
+                        if isinstance(error, KeyError):
+                            self._send_json({"error": "请求记录对应的路由不存在"}, 404)
+                        elif isinstance(error, OSError):
+                            self._send_json({"error": f"无法保存请求响应规则：{error}"}, 500)
+                        else:
+                            self._send_json({"error": str(error)}, 400)
+                        return True
+            except KeyError:
+                self._send_json({"error": "请求记录对应的路由不存在"}, 404)
+                return True
+            except VariantConflictError as error:
+                self._send_json({"error": str(error)}, 409)
+                return True
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return True
+            except OSError as error:
+                self._send_json({"error": f"无法保存响应变体：{error}"}, 500)
+                return True
+            self._send_json({"variant": variant, "rule": rule}, 201)
+            return True
 
         def _webhook_api(self, path: str, method: str) -> bool:
             if path == "/_mockdock/webhook/playground/config":
@@ -2019,9 +2260,12 @@ def _handler(
                 elif method == "DELETE":
                     with request_log_lock:
                         request_log.clear()
+                        request_route_ids.clear()
                     self._send_json({"cleared": True})
                 else:
                     self._send_json({"error": "请求方法不受支持"}, 405)
+                return
+            if self._request_to_fixture_api(path, method):
                 return
             if path == "/_mockdock/curl/preview":
                 if method != "POST":

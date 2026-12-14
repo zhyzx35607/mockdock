@@ -80,19 +80,52 @@ class RequestMatchingStore:
                 raise
             return [self._copy_rule(rule) for rule in checked]
 
+    def append(
+        self, identifier: str, rule: Any, *, prepend: bool = False
+    ) -> dict[str, Any]:
+        """Add one rule without racing with whole-route rule replacements."""
+        with self._lock:
+            self._require_route(identifier)
+            checked = self._validate_rule(rule)
+            rules = self._rules[identifier]
+            if any(item["id"] == checked["id"] for item in rules):
+                raise ValueError("同一路由下的规则 ID 不能重复")
+            was_configured = identifier in self._configured_routes
+            if prepend:
+                rules.insert(0, checked)
+            else:
+                rules.append(checked)
+            self._configured_routes.add(identifier)
+            try:
+                self._save()
+            except BaseException:
+                if prepend:
+                    rules.pop(0)
+                else:
+                    rules.pop()
+                if not was_configured:
+                    self._configured_routes.remove(identifier)
+                raise
+            return self._copy_rule(checked)
+
     def match(
         self,
         identifier: str,
         query: Mapping[str, Any] | None,
         headers: Mapping[str, Any] | Any,
         body: Any,
+        path: str | None = None,
     ) -> dict[str, Any] | None:
         with self._lock:
             self._require_route(identifier)
             for rule in self._rules[identifier]:
-                if rule["enabled"] and all(
+                if (
+                    rule["enabled"]
+                    and ("path" not in rule or rule["path"] == path)
+                    and all(
                     self._matches(condition, query or {}, headers, body)
                     for condition in rule["conditions"]
+                    )
                 ):
                     return self._copy_rule(rule)
             return None
@@ -131,6 +164,7 @@ class RequestMatchingStore:
         variant_id = str(value.get("response_variant_id", ""))
         enabled = value.get("enabled", True)
         conditions = value.get("conditions", [])
+        path = value.get("path")
         if not identifier or len(identifier) > 100:
             raise ValueError("规则 ID 不能为空且不能超过 100 个字符")
         if not name or len(name) > 100:
@@ -145,13 +179,26 @@ class RequestMatchingStore:
             RequestMatchingStore._validate_condition(condition)
             for condition in conditions
         ]
-        return {
+        result = {
             "id": identifier,
             "name": name,
             "enabled": enabled,
             "response_variant_id": variant_id,
             "conditions": checked_conditions,
         }
+        if path is not None:
+            if (
+                not isinstance(path, str)
+                or not path.startswith("/")
+                or len(path) > 2048
+                or "?" in path
+                or "#" in path
+                or "\r" in path
+                or "\n" in path
+            ):
+                raise ValueError("规则路径必须是有效的绝对请求路径")
+            result["path"] = path
+        return result
 
     @staticmethod
     def _validate_condition(value: Any) -> dict[str, Any]:
