@@ -19,7 +19,7 @@ python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8
 python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 ```
 
-中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
+中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看完整帮助。`python -m mockdock` 是启动 Mockdock 的模块入口；也可以在安装后使用 `mockdock` 命令。
 
 ## 30 秒验证真实 HTTP 响应
 
@@ -659,16 +659,28 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-安装项目依赖、运行完整 Python 测试并检查代码语法：
+安装项目依赖后，在仓库根目录运行完整 Python 单元测试并检查代码语法：
 
 ```sh
 python3 -m pip install -e .
-python3 -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
 python3 scripts/smoke_request_history.py
-python3 -m compileall -q mockdock tests
+python -m compileall -q mockdock tests
 ```
 
-验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。OpenAPI 文件导入的端到端冒烟用例可单独运行：
+验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。
+
+CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但未提供失败堆栈或对应的 Actions 运行记录。在 Python 隔离环境中重跑后，43 项测试全部通过（`Ran 43 tests ... OK`），当前无法复现或确认原报告的失败根因，因此没有修改断言或缩小检查范围。宿主系统直接执行 `pip install -e .` 会被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，不是 unittest 失败原因，隔离虚拟环境中的安装成功。
+
+以上命令中的 `python` 应指向 Python 3.10 或更高版本；如果当前环境使用 `python3` 命令，请将 `python` 替换为 `python3`。
+
+验证可通过真实管理接口创建模拟路由并收到预期 HTTP 响应时，运行：
+
+```sh
+python scripts/smoke_ci_mock_response.py
+```
+
+脚本会用当前 Python 解释器启动真实 Mockdock 服务，在临时目录写入启动用 OpenAPI 文件，通过 HTTP 创建 `GET /api/ci-smoke`，再核对返回的 HTTP 202 和 JSON 正文，最后关闭服务。OpenAPI 文件导入的端到端冒烟用例可单独运行：
 
 ```sh
 python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v
