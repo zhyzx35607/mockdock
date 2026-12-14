@@ -2,7 +2,115 @@
 
 Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供路由编辑、真实 HTTP 试请求、响应场景与条件规则、顺序播放、项目级业务状态、多步流程演练、实时请求日志和 Webhook 调试。无需编写后端代码，就能在本机搭建可观察、可重复的前端流程演示。
 
-## 功能
+## 安装与启动
+
+需要 Python 3.10 或更高版本。在仓库根目录安装依赖，并启动内置示例服务：
+
+```sh
+python3 -m pip install -e .
+python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+打开 <http://127.0.0.1:8000/> 查看路由并试请求。示例中的 `GET /users` 配有成功、空结果和业务错误场景，其他接口展示无场景时的 OpenAPI 默认响应行为。
+
+也可以使用英文参数别名或短参数：
+
+```sh
+python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
+```
+
+中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
+
+## 30 秒验证真实 HTTP 响应
+
+保持服务在第一个终端运行，在另一个终端执行以下请求：
+
+```sh
+curl -i http://127.0.0.1:8000/users
+curl -i 'http://127.0.0.1:8000/users?__scenario=empty'
+curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
+```
+
+预期结果依次为 HTTP 200 用户列表、HTTP 200 空列表，以及 HTTP 422 业务错误。第三个响应包含 `X-Error-Code: USER_QUERY_FAILED`。管理页也可在 `http://127.0.0.1:8000/` 打开“接口试跑”并选择 `GET /users`，在“响应场景”中切换场景；页面会自动发送试请求并显示实际状态码和响应正文。
+
+## 配置同一路由的多个响应场景
+
+在 OpenAPI 操作下添加 `x-mockdock-scenarios`，即可为同一个 HTTP 方法和路径定义多个响应。下面的完整 OpenAPI 文件为 `GET /users` 配置默认成功、空结果和业务错误三个场景：
+
+```yaml
+openapi: 3.0.3
+info:
+  title: 用户接口示例
+  version: 1.0.0
+paths:
+  /users:
+    get:
+      summary: 查询用户列表
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              example:
+                items: []
+        '422':
+          description: 用户查询业务错误
+          content:
+            application/json:
+              example:
+                code: USER_QUERY_FAILED
+                message: 用户服务暂时不可用
+      x-mockdock-scenarios:
+        default: success
+        scenarios:
+          success:
+            description: 返回两位示例用户
+            status: 200
+            body:
+              items:
+                - id: 101
+                  name: 林晓
+                - id: 102
+                  name: 陈川
+          empty:
+            description: 查询成功，但没有匹配的用户
+            status: 200
+            body:
+              items: []
+          business-error:
+            description: 模拟用户服务返回业务错误
+            status: 422
+            headers:
+              X-Error-Code: USER_QUERY_FAILED
+            body:
+              code: USER_QUERY_FAILED
+              message: 用户服务暂时不可用
+```
+
+将配置保存为 `openapi.yaml` 后，在仓库根目录安装项目依赖并启动：
+
+```sh
+python3 -m pip install -e .
+python3 -m mockdock --文档 openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+仓库中的 [examples/openapi.yaml](examples/openapi.yaml) 已包含这三个场景和其他接口示例，也可以按安装章节的命令直接运行。
+
+## 真实 HTTP 请求切换场景
+
+服务启动后，普通请求使用 `success` 默认场景。上一节的 `curl` 请求展示了如何使用 `__scenario` 查询参数或 `X-Mockdock-Scenario` 请求头为单次请求切换场景，无需重启服务，也不会改变已保存的默认场景。同时提供请求头和查询参数时，请求头优先。请求指定的场景不存在于当前接口时，会继续尝试 CLI 全局场景，再回退到该接口的默认场景；未配置具名场景的接口使用 OpenAPI 响应示例或 Schema 生成响应。全局场景可通过 `--场景` 设置，并仅应用于定义了同名场景的接口。
+
+## 运行响应场景冒烟脚本
+
+仓库提供会自动启动临时 Mock 服务并发送真实 HTTP 请求的冒烟脚本。它检查默认成功、空结果和业务错误场景，包括错误状态码和响应头。先按安装章节安装项目依赖，再运行：
+
+```sh
+python3 scripts/smoke_response_scenarios.py
+```
+
+脚本会使用临时 OpenAPI 文件和可用端口，结束时关闭它启动的服务，因此无需另开终端或预先启动 Mockdock。它也不会改写仓库中的 OpenAPI 示例文件。
+
+## 功能概览
 
 - 上传 OpenAPI 3.x JSON 或 YAML 文档，预览并编辑生成的路由、参数和响应示例；保存后可立即试请求或启动真实 Mock 接口。
 - 读取 OpenAPI 3.x JSON 或 YAML 文档并提供真实 HTTP 接口。
@@ -28,25 +136,6 @@ Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器�
 - 根据 OpenAPI 参数和请求体定义生成请求示例；支持路径、查询、请求头、Cookie 参数及请求体，可填入示例或复制 `curl` 请求。
 - 在路由详情中根据当前路径、查询参数、请求头、请求体和响应场景生成 cURL、Python 与 JavaScript 调用代码，可复制各语言示例或下载为文本文件。
 - 未配置具名场景的接口继续使用 OpenAPI 响应示例或 Schema 生成默认响应。
-
-## 安装与启动
-
-需要 Python 3.10 或更高版本。在仓库根目录安装依赖，并启动内置示例服务：
-
-```sh
-python3 -m pip install -e .
-python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
-```
-
-打开 <http://127.0.0.1:8000/> 查看路由并试请求。示例中的 `GET /users` 配有成功、空结果和业务错误场景，其他接口展示无场景时的 OpenAPI 默认响应行为。
-
-也可以使用英文参数别名或短参数：
-
-```sh
-python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
-```
-
-中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看帮助，也可使用 `python3 -m mockdock.server --文档 examples/openapi.yaml --端口 8000` 启动。
 
 ## 导入 OpenAPI 文件生成路由
 
@@ -272,59 +361,6 @@ mockdock --文档 examples/openapi.yaml \
 ```
 
 命令默认保留响应示例；若只需要请求定义，可追加 `--不含响应示例`。`--环境地址` 会写入每个请求的 URL，导出文件可直接导入 Postman。将输出路径设为 `-` 可把 JSON 输出到终端；省略集合名称时使用 OpenAPI 文件名。命令行读取指定 OpenAPI 文件中的路由；在网页导出时则可包含当前服务中保存的 Mock 路由。
-
-## 配置 OpenAPI 响应场景
-
-在 OpenAPI 的具体操作上添加 `x-mockdock-scenarios` 扩展。`default` 指定该接口的默认场景；每个场景可设置说明、HTTP 状态码、响应头和 JSON 响应体：
-
-```yaml
-paths:
-  /users:
-    get:
-      x-mockdock-scenarios:
-        default: success
-        scenarios:
-          success:
-            description: 返回用户列表
-            status: 200
-            body:
-              items:
-                - id: 101
-                  name: 林晓
-          empty:
-            description: 没有匹配的用户
-            status: 200
-            body:
-              items: []
-          business-error:
-            description: 用户服务暂时不可用
-            status: 422
-            headers:
-              X-Error-Code: USER_QUERY_FAILED
-            body:
-              code: USER_QUERY_FAILED
-              message: 用户服务暂时不可用
-```
-
-完整示例见 [examples/openapi.yaml](examples/openapi.yaml)。场景属于具体的 HTTP 操作，因此同一路径的不同方法可以配置不同场景。未设置具名场景的 OpenAPI 接口仍可使用响应示例或 Schema 生成默认响应。
-
-## 请求场景接口
-
-网页首页选择路由后，可在接口详情和“试请求”区域选择场景。选择后页面会立即向本地模拟 API 发出真实 HTTP 请求，并展示返回状态码和响应体。也可以通过查询参数切换单次请求，无需重启服务：
-
-```sh
-curl -i 'http://127.0.0.1:8000/users'
-curl -i 'http://127.0.0.1:8000/users?__scenario=empty'
-curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
-```
-
-或通过请求头选择场景：
-
-```sh
-curl -i -H 'X-Mockdock-Scenario: business-error' http://127.0.0.1:8000/users
-```
-
-单次请求中的 `X-Mockdock-Scenario` 或 `__scenario` 优先于 CLI 全局场景；同时提供时请求头优先。若请求指定的场景不属于当前接口，会尝试 CLI 全局场景，再回退到接口 `default`；没有场景配置的接口使用 OpenAPI 默认响应。全局默认场景可通过 `--场景` 设置，且只应用于配置了同名场景的接口。
 
 ## 在路由详情管理响应场景
 
@@ -615,22 +651,25 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-安装项目、运行测试和代码编译检查：
+安装项目依赖、运行完整 Python 测试并检查代码语法：
 
 ```sh
-python -m pip install -e .
-python -m unittest discover -s tests -v
-python -m compileall -q mockdock tests
+python3 -m pip install -e .
+python3 -m unittest discover -s tests -v
+python3 -m compileall -q mockdock tests
 ```
 
-测试会检查 HAR 解析与导入行为，也会通过中文 CLI 启动示例服务，验证场景请求、响应变体管理与重启持久化、Webhook 回调、多步图书流程的字段传递和响应，以及网页入口。
+只验证响应场景的真实 HTTP 行为时，可运行 `python3 scripts/smoke_response_scenarios.py`。OpenAPI 文件导入的端到端冒烟用例可单独运行：
 
-### 延迟和错误场景现场验证
+```sh
+python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v
+```
 
-2026-12-10 使用 `examples/openapi.yaml` 的临时副本启动本地 CLI 服务 `127.0.0.1:18763`。通过 `POST /_mockdock/response-variants` 为 `GET /users` 创建 `round2-slow`（状态码 200、延迟 350 ms、`X-Scenario-Check: slow`）和 `round2-error`（状态码 503、文本正文、`Retry-After: 3`、`X-Scenario-Check: error`），再通过 `PUT /_mockdock/response-variants/selected` 依次切换 `success`、`round2-slow`、`round2-error`，最后恢复 `success`。每次切换后都用 `curl -i` 请求 `/users` 检查真实 HTTP 响应。
+浏览器端到端冒烟需要安装 Playwright 依赖。在仓库根目录执行：
 
-- `success` 返回 200、`Content-Type: application/json; charset=utf-8`、命中场景 ID `success`，正文包含用户 101 和 102。恢复该场景后再次返回 200 和相同正文。
-- `round2-slow` 返回 200、`X-Scenario-Check: slow`、命中场景 ID `round2-slow`，正文为 `{"mode":"slow","ok":true}`。配置延迟 350 ms，`curl -w '%{time_total}'` 实测 0.767860 秒。
-- `round2-error` 返回 503、`Content-Type: text/plain; charset=utf-8`、`Retry-After: 3`、`X-Scenario-Check: error`、命中场景 ID `round2-error`，正文为 `上游错误验证`。
-
-相关测试 `python3 -m unittest discover -s tests -p 'test_latency_error_scenarios.py'` 通过 1 项。全量测试 `python3 -m unittest discover -s tests` 通过 16 项，用时 35.810 秒。`gitleaks detect --source . --no-git --redact --exit-code 1` 扫描未发现泄露项。
+```sh
+cd tests/browser
+npm ci
+npx playwright install chromium
+npm run smoke
+```
