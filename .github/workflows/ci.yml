@@ -22,6 +22,7 @@ jobs:
       - run: python scripts/smoke_request_history.py
       - run: python scripts/smoke_response_scenarios.py
       - run: python scripts/smoke_response_latency.py
+      - run: python scripts/smoke_response_delay_preview.py
       - run: python scripts/smoke_ci_mock_response.py
       - run: python scripts/smoke_openapi_import.py
       - run: python scripts/smoke_openapi_export.py
