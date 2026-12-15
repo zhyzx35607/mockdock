@@ -276,6 +276,8 @@ Mockdock 会记录可关联到模拟路由路径的近期真实请求，包括�
 
 展开记录可查看结构化请求内容。在“请求日志”工作区点击“复制请求信息”，可复制请求方法、路径、查询参数、请求头和请求体的 JSON。点击“填入试请求”会将历史请求填入对应接口的试请求表单，不会自动发送；检查并按需修改目标地址、查询参数、请求头或请求体后，再手动点击发送。请求头、查询参数和 JSON 对象或数组中，名称包含常见认证、令牌、密钥、密码、Cookie 等敏感词的值会以“[已脱敏]”显示；文本型请求体会被隐藏。脱敏值不会还原，重放前请按需填入有效凭据。
 
+展开记录后点击“复制 cURL”，会将命令复制到剪贴板。命令使用当前 Mockdock 服务地址，以及记录中的请求方法、实际路径、查询参数、请求头和可见请求体；复制不会自动发送请求。若记录中有已脱敏值，按钮会标明“含脱敏”，命令中的占位值无法还原原始凭据；手动执行前请替换占位值或移除相应参数、请求头，并检查命令内容。若原始非 JSON 请求体已隐藏，命令不会包含该请求体。
+
 记录保存在当前进程内，重启服务后会清空。点击“清空记录”可删除当前进程的全部历史请求。脚本也可通过管理接口读取或清空记录：`GET /_mockdock/request-log` 按时间倒序返回 `{ "requests": [...] }`，`DELETE /_mockdock/request-log` 清空记录。每条记录包含 `id`、`timestamp`、`method`、`path`、`route`、`query`、`headers` 和 `body`；还会包含 `status` 等可用的响应信息。
 
 启动默认示例服务后，可用 curl 发送带查询参数、自定义请求头和 JSON 正文的真实请求：
@@ -286,7 +288,7 @@ curl 'http://127.0.0.1:8000/api/books?q=银河&page=2' \
 curl 'http://127.0.0.1:8000/api/books?source=journal-smoke' \
   -H 'Content-Type: application/json' \
   -H 'X-Client-Name: request-journal-smoke' \
-  -H 'Authorization: Bearer demo-secret' \
+  -H 'Authorization: Bearer example-token' \
   --data-raw '{"title":"星际旅行","author":"林晓"}'
 ```
 
@@ -296,7 +298,7 @@ curl 'http://127.0.0.1:8000/api/books?source=journal-smoke' \
 node tests/browser/request-log-e2e-smoke.cjs
 ```
 
-该浏览器端到端测试需要安装 `tests/browser` 中的 Playwright 依赖。也可运行独立的 Python HTTP 冒烟测试；它会启动临时 Mockdock 服务并验证管理页、真实请求记录及清空接口，无需预先启动服务：
+该浏览器端到端测试需要安装 `tests/browser` 中的 Playwright 依赖和 Chromium 浏览器（首次配置可在该目录运行 `npm ci && npx playwright install chromium`）。也可运行独立的 Python HTTP 冒烟测试；它会启动临时 Mockdock 服务并验证管理页、真实请求记录及清空接口，无需预先启动服务：
 
 ```sh
 python3 scripts/smoke_request_history.py

@@ -80,11 +80,14 @@ function curlStatus(args) {
     const getResponse = JSON.parse(curl([
       '--get', `${baseUrl}/api/books`,
       '--data-urlencode', 'q=自动化冒烟', '--data-urlencode', 'page=7',
+      '--data-urlencode', 'apiKey=query-secret-synthetic',
       '--header', 'X-Smoke-Case: get-synthetic',
       '--header', 'Authorization: Bearer synthetic-secret'
     ]));
     assert.equal(getResponse[0].title, '百年孤独');
-    const expectedBody = { title: '端到端冒烟', author: '自动化测试' };
+    const expectedBody = { title: '端到端冒烟', author: '自动化测试', password: 'body-secret-synthetic' };
+    const expectedLoggedBody = { title: '端到端冒烟', author: '自动化测试', password: '[已脱敏]' };
+    const expectedSafeBody = { title: '端到端冒烟', author: '自动化测试' };
     const postResponse = JSON.parse(curl([
       `${baseUrl}/api/books`, '--header', 'Content-Type: application/json',
       '--header', 'X-Smoke-Case: post-synthetic', '--data-raw', JSON.stringify(expectedBody)
@@ -138,7 +141,7 @@ function curlStatus(args) {
     assert(get && post, 'both request methods are shown');
     assert(get.time, 'request timestamp is shown');
     assert.equal(get.path, '/api/books');
-    assert.deepEqual(JSON.parse(get.details['查询参数']), { q: ['自动化冒烟'], page: ['7'] });
+    assert.deepEqual(JSON.parse(get.details['查询参数']), { q: ['自动化冒烟'], page: ['7'], apiKey: ['[已脱敏]'] });
     assert.equal(header(JSON.parse(get.details['请求头']), 'X-Smoke-Case'), 'get-synthetic');
     assert.equal(header(JSON.parse(get.details['请求头']), 'Authorization'), '[已脱敏]');
     assert(!JSON.stringify(get.details).includes('synthetic-secret'), 'authentication values are hidden');
@@ -147,7 +150,7 @@ function curlStatus(args) {
     assert.equal(post.path, '/api/books');
     assert.deepEqual(JSON.parse(post.details['查询参数']), {});
     assert.equal(header(JSON.parse(post.details['请求头']), 'X-Smoke-Case'), 'post-synthetic');
-    assert.deepEqual(JSON.parse(post.details['请求体']), expectedBody);
+    assert.deepEqual(JSON.parse(post.details['请求体']), expectedLoggedBody);
     assert.match(post.status, /201/);
 
     const statusFilter = page.locator('#request-log-status-filter');
@@ -184,6 +187,16 @@ function curlStatus(args) {
     ));
     assert.deepEqual(JSON.parse(historyDetails['查询参数']), { q: ['自动化冒烟'], page: ['7'] });
     assert.equal(historyDetails['响应状态'], 'HTTP 200');
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await historyGet.locator('.request-log-curl-copy').click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('curl -X'));
+    const copiedCurl = await page.evaluate(() => navigator.clipboard.readText());
+    assert(copiedCurl.includes(`'${baseUrl}/api/books?q=%E8%87%AA%E5%8A%A8%E5%8C%96%E5%86%92%E7%83%9F&page=7'`));
+    assert(!copiedCurl.includes('apiKey'), 'copied cURL omits redacted query fields');
+    assert(copiedCurl.includes("-H 'X-Smoke-Case: get-synthetic'"));
+    assert(!copiedCurl.includes('Authorization:'), 'copied cURL omits redacted authorization headers');
+    assert(!copiedCurl.includes('synthetic-secret'), 'copied cURL keeps sensitive headers redacted');
+    assert(!copiedCurl.includes('[已脱敏]'));
     const routeStatusFilter = page.locator('#route-request-history-status-filter');
     await routeStatusFilter.selectOption('status:405');
     await page.waitForFunction(() => document.querySelectorAll('#route-request-history-list .route-request-record').length === 1);
@@ -197,6 +210,14 @@ function curlStatus(args) {
 
     const historyPost = routeHistory.filter({ has: page.locator('.method', { hasText: /^POST$/ }) });
     await historyPost.locator('summary').click();
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await historyPost.locator('.request-log-curl-copy').click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('curl -X'));
+    const copiedPostCurl = await page.evaluate(() => navigator.clipboard.readText());
+    assert(copiedPostCurl.includes(`'${baseUrl}/api/books'`));
+    assert(copiedPostCurl.includes("-H 'Content-Type: application/json'"));
+    assert(copiedPostCurl.includes(`--data-raw '${JSON.stringify(expectedSafeBody)}'`));
+    assert(!copiedPostCurl.includes('body-secret-synthetic'), 'copied cURL omits redacted body fields');
     await historyPost.locator('.request-log-replay').click();
     await page.locator('#detail > .subtitle').filter({ hasText: /^POST \/api\/books/ }).waitFor();
 
@@ -212,13 +233,32 @@ function curlStatus(args) {
     const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
     assert.equal(copied.method, 'GET');
     assert.equal(copied.path, '/api/books');
-    assert.deepEqual(copied.query, { q: ['自动化冒烟'], page: ['7'] });
+    assert.deepEqual(copied.query, { q: ['自动化冒烟'], page: ['7'], apiKey: ['[已脱敏]'] });
     assert.equal(header(copied.headers, 'X-Smoke-Case'), 'get-synthetic');
     assert.equal(header(copied.headers, 'Authorization'), '[已脱敏]');
     assert.equal(copied.body, null);
 
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await getRecord.locator('.request-log-curl-copy').click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('curl -X'));
+    const copiedMainGetCurl = await page.evaluate(() => navigator.clipboard.readText());
+    assert(copiedMainGetCurl.includes(`'${baseUrl}/api/books?q=%E8%87%AA%E5%8A%A8%E5%8C%96%E5%86%92%E7%83%9F&page=7'`));
+    assert(!copiedMainGetCurl.includes('apiKey'));
+    assert(copiedMainGetCurl.includes("-H 'X-Smoke-Case: get-synthetic'"));
+    assert(!copiedMainGetCurl.includes('Authorization:'));
+    assert(!copiedMainGetCurl.includes('[已脱敏]'));
+    assert(!copiedMainGetCurl.includes('synthetic-secret'));
+
     const postRecord = records.filter({ has: page.locator('.method', { hasText: 'POST' }) });
     await postRecord.locator('summary').click();
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await postRecord.locator('.request-log-curl-copy').click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('curl -X'));
+    const copiedMainPostCurl = await page.evaluate(() => navigator.clipboard.readText());
+    assert(copiedMainPostCurl.includes(`'${baseUrl}/api/books'`));
+    assert(copiedMainPostCurl.includes("-H 'Content-Type: application/json'"));
+    assert(copiedMainPostCurl.includes(`--data-raw '${JSON.stringify(expectedSafeBody)}'`));
+    assert(!copiedMainPostCurl.includes('body-secret-synthetic'));
     await postRecord.locator('.request-log-replay').click();
     const targetUrl = page.locator('#request-target-url');
     await targetUrl.waitFor();
