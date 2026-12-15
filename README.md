@@ -469,11 +469,13 @@ python3 -m mockdock --spec examples/openapi.yaml --export-openapi - > exported-o
 也可以直接调用管理 API 保存导出结果。请求体可选，用于覆盖导出文档的标题和版本：
 
 ```sh
-curl -f -X POST http://127.0.0.1:8000/_mockdock/openapi-export \
+curl -fsS -X POST http://127.0.0.1:8000/_mockdock/openapi-export \
   -H 'Content-Type: application/json' \
   -d '{"title":"Mockdock 示例接口","version":"1.0.0"}' \
-  -o mockdock-openapi.json
+  | jq -e '.document' > mockdock-openapi.json
 ```
+
+此接口返回包含 `document` 和可选 `warnings` 的 JSON 对象；上例使用 `jq` 提取真正的 OpenAPI 文档，因此需要先安装 `jq`。若要查看缺少响应示例等导出提示，可先直接查看 API 的完整 JSON 响应。
 
 没有可导出的路由、标题为空或请求参数无效时，管理页和管理 API 都会显示中文错误提示。路由缺少响应示例时仍可下载文档，页面会在下载后显示中文提示，提醒补齐响应示例。
 
