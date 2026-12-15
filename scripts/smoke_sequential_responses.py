@@ -513,7 +513,7 @@ def verify_sequential_responses(base_url: str) -> None:
         "/jobs/job-100",
         200,
         {"status": "default-job"},
-        "openapi-default",
+        "default",
         expected_match_source="default",
     )
     print("通过：CLI 清除序列后恢复 OpenAPI 默认响应")
