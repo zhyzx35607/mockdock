@@ -1,6 +1,6 @@
 # Mockdock
 
-Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口。网页提供路由编辑、真实 HTTP 试请求、响应场景与条件规则、顺序播放、项目级业务状态、多步流程演练、实时请求日志和 Webhook 调试。无需编写后端代码，就能在本机搭建可观察、可重复的前端流程演示。
+Mockdock 根据 OpenAPI 文档启动本地模拟 API，也可以导入浏览器导出的 HAR 文件，立即生成可回放的本地接口；配置完成后还可以把当前 Mock 路由导出为 OpenAPI 3.x JSON 或 Postman 集合。网页提供路由编辑、真实 HTTP 试请求、响应场景与条件规则、顺序播放、项目级业务状态、多步流程演练、实时请求日志和 Webhook 调试。无需编写后端代码，就能在本机搭建可观察、可重复的前端流程演示，并把接口契约交给前端、测试或其他工具继续使用。
 
 ## 安装与启动
 
@@ -130,7 +130,7 @@ python3 scripts/smoke_response_scenarios.py
 - 默认不保存 HAR 中的 `Cookie`、`Authorization` 和 `Set-Cookie` 请求或响应头。
 - 在网页中浏览接口、切换场景、试请求并检查实际状态码和响应体。
 - 将已保存的 Mock 路由导出为 Postman Collection v2.1，包含请求方法、路径、查询参数和请求体示例，并可选择附带响应示例。
-- 将当前 Mock 路由导出为 OpenAPI 3.x JSON 文档，可从命令行或管理页下载，并保留路由的响应定义与响应场景。
+- 将 Mock 路由导出为 OpenAPI 3.x JSON 文档：命令行读取指定输入文档，管理页读取当前运行服务中的路由，并保留参数、请求体、响应定义和响应场景。
 - 在“请求日志”工作区按路由和响应状态筛选、查看并复制请求信息；也可在路由详情按状态查看该路由的请求记录，将历史请求填入试请求表单后修改并手动发送，或清空全部记录。
 - 在路由详情为接口创建、编辑、启用或停用响应场景，设置固定延迟或随机延迟范围、状态码、响应头及 JSON 或文本正文，并选择默认场景；真实模拟请求和试请求都会等待，试请求会显示实际耗时。
 - 在响应正文中插入路径参数、查询参数和 JSON 请求字段模板，网页提供变量插入及真实试请求预览。
@@ -437,41 +437,49 @@ mockdock --文档 examples/openapi.yaml \
 
 ## 导出 OpenAPI 文档
 
-OpenAPI 导出会根据当前 Mock 路由生成 OpenAPI 3.x JSON，包含接口方法、路径、请求参数、请求体和响应定义。响应场景会作为可用响应变体写入导出文档，便于前端、测试或其他工具继续使用接口契约。
+完成路由配置后，可以把 Mock 路由重新生成 OpenAPI 3.x JSON。导出文档包含接口方法、路径、请求参数、请求体、状态码、响应头和响应示例；已配置的响应场景也会作为可用响应变体保留，便于前端、测试或其他工具继续使用接口契约。
+
+命令行和管理页的输入来源不同：命令行重新读取 `--文档` 指定的 OpenAPI JSON/YAML 文件，适合在脚本或 CI 中导出；管理页读取当前已经启动的 Mock 服务，适合把网页导入、HAR 或 `curl` 生成并编辑后的路由导出。
 
 ### 命令行导出
 
-安装项目后，使用 `--文档`（英文别名 `--spec`）指定输入 OpenAPI JSON/YAML 文件，使用 `--导出-openapi`（英文别名 `--export-openapi`）指定输出文件。输出路径设为 `-` 时直接打印 JSON；`--标题`/`--title` 和 `--版本`/`--version` 可覆盖导出文档的 `info.title` 与 `info.version`。
+安装项目后，使用 `--文档`（英文别名 `--spec`）指定输入 OpenAPI JSON/YAML 文件，使用 `--导出-openapi`（英文别名 `--export-openapi`）指定输出文件。命令只读取路由、写出文档后退出，不会启动 Mock 服务；安装后的 `mockdock` 命令也可以替换下面的 `python3 -m mockdock`。
 
 ```sh
-mockdock --文档 examples/openapi.yaml \
+python3 -m mockdock --文档 examples/openapi.yaml \
   --导出-openapi exported-openapi.json \
   --标题 "Mockdock 示例接口" \
   --版本 "1.0.0"
 ```
 
-也可以把结果输出到终端：
+`--标题`/`--title`（也支持 `--openapi-title`）和 `--版本`/`--version`（也支持 `--openapi-version`）可覆盖导出文档的 `info.title` 与 `info.version`。不指定时沿用输入文档中的值；输入文档缺少这些字段时分别使用 `Mockdock API` 和 `1.0.0`。
+
+输出路径设为 `-` 时只把 JSON 写到标准输出，可直接保存或交给其他命令：
 
 ```sh
-mockdock --spec examples/openapi.yaml --export-openapi -
+python3 -m mockdock --spec examples/openapi.yaml --export-openapi - > exported-openapi.json
 ```
 
-不指定标题和版本时，命令沿用输入文档中的值；输入文档缺少这些字段时分别使用 `Mockdock API` 和 `1.0.0`。输入文档没有可导出的路由，或路由缺少可生成的响应定义时，命令会显示中文错误并以失败状态退出。
+输入文档无法读取、没有可导出的路由、路由缺少可生成的响应定义或输出文件不可写时，命令会显示中文错误并以失败状态退出。`--导出-postman` 与 `--导出-openapi` 不能同时使用；需要两种格式时请分别执行两次命令。
 
 ### 管理页下载
 
-按“安装与启动”启动 Mockdock 后，打开管理页，在路由列表的导出操作中点击“导出 OpenAPI 文档”。页面会请求 `POST /_mockdock/openapi-export`，将当前路由生成的 OpenAPI JSON 下载到本地。没有可导出的路由或路由缺少响应时，页面会显示中文错误提示，补齐路由响应后再试。
+按“安装与启动”启动 Mockdock 后，打开管理页，在路由列表的导出操作中点击“导出 OpenAPI 文档”。页面会请求 `POST /_mockdock/openapi-export`，将当前服务中保存的路由生成 OpenAPI JSON 并下载到本地；管理页中的标题和版本使用当前文档元数据，没有值时同样回退到 `Mockdock API` 和 `1.0.0`。
 
-也可以直接调用管理 API 保存导出结果：
+也可以直接调用管理 API 保存导出结果。请求体可选，用于覆盖导出文档的标题和版本：
 
 ```sh
 curl -f -X POST http://127.0.0.1:8000/_mockdock/openapi-export \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Mockdock 示例接口","version":"1.0.0"}' \
   -o mockdock-openapi.json
 ```
 
-### OpenAPI 导出冒烟检查
+没有可导出的路由、路由缺少响应定义、标题为空或请求参数无效时，管理页和管理 API 都会返回中文错误提示；按提示补齐路由响应或修正参数后再重试。
 
-仓库提供端到端冒烟脚本，检查 CLI 导出、管理 API 导出、导出文档中的 `openapi`、`info`、`paths` 和响应定义，以及管理页按钮和无路由/缺少响应时的中文错误提示：
+### 一键验证导出
+
+仓库提供端到端冒烟脚本。它会临时启动 Mock 服务，检查 CLI 导出、管理 API 导出、管理页导出入口、文档中的 `openapi`/`info`/`paths`/响应定义，以及无路由、缺少响应和空标题时的中文错误提示；脚本结束后会自动关闭临时服务：
 
 ```sh
 python3 scripts/smoke_openapi_export.py
