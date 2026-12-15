@@ -2912,14 +2912,24 @@ def _handler(
                     request_query,
                 )
                 if route:
-                    response = self._response(
-                        route,
-                        request.get("scenario"),
-                        request.get("variant") or request.get("variant_id"),
-                        request_query=request_query,
-                        request_body=request_body,
-                        request_headers=request_headers,
-                    )
+                    if "draft_variant" in request:
+                        try:
+                            response = variant_store.preview(
+                                route_id(route), request["draft_variant"]
+                            )
+                        except (KeyError, ValueError) as exc:
+                            self._send_json({"error": str(exc)}, 400)
+                            return
+                        response["match_source"] = "draft"
+                    else:
+                        response = self._response(
+                            route,
+                            request.get("scenario"),
+                            request.get("variant") or request.get("variant_id"),
+                            request_query=request_query,
+                            request_body=request_body,
+                            request_headers=request_headers,
+                        )
                     response = self._apply_response_template(
                         route, response, request_path, request_query, request_body
                     )

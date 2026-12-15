@@ -525,9 +525,32 @@ python3 scripts/smoke_openapi_export.py
 
 ## 在路由详情管理响应场景
 
-启动服务并打开管理页后，在左侧选择一个 OpenAPI 接口，在详情页的“响应场景”区域添加和管理场景。场景可设置名称、HTTP 状态码、响应头、延迟方式以及 JSON 或文本响应正文；可编辑场景、启用或停用场景，并选择该路由的默认场景。更改会立即保存到 OpenAPI 文档旁的 `*.response-variants.json` 状态文件，服务重启后仍然生效。
+在仓库根目录安装并启动示例服务，然后打开管理页：
+
+```sh
+python3 -m pip install -e .
+python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+在左侧选择一个 OpenAPI 接口，在详情页的“响应场景”区域添加和管理场景。场景可设置名称、HTTP 状态码、响应头、延迟方式以及 JSON 或文本响应正文；可编辑场景、启用或停用场景，并选择该路由的默认场景。更改会立即保存到 OpenAPI 文档旁的 `*.response-variants.json` 状态文件，服务重启后仍然生效。
 
 固定延迟填写整数毫秒数，范围为 0 到 120000；随机延迟填写最小值和最大值（同为 0 到 120000，且最小值不能大于最大值），每次请求都会在这个闭区间内随机选择毫秒数。例如设置 300 到 900 毫秒，可复现耗时不同的慢请求。配置保存后立即生效，真实模拟请求和管理页“试请求”都会在返回所选场景响应前等待；试请求会显示实际耗时。正文类型选 JSON 时填写合法 JSON，选文本时填写普通文本，文本响应的默认类型为 `text/plain; charset=utf-8`。已有的 `x-mockdock-scenarios` 会作为初始场景，因此无需迁移已有 OpenAPI 配置。没有具名场景的路由也可以直接在详情页新增场景。
+
+管理页路由详情的“响应场景”列表会显示各场景的固定延迟或随机范围，“默认场景”下拉框显示当前选中的场景。也可通过管理 API 查看所有路由的当前配置：
+
+```sh
+curl -sS http://127.0.0.1:8000/_mockdock/response-variants \
+  | jq '.routes[] | select(.id == "GET /users") | {selected, variants: [.variants[] | {id, name, latency_ms, latency_mode, latency_min_ms, latency_max_ms}]}'
+```
+
+`selected` 是该路由当前选中的场景 ID，`variants` 中的字段包含每个场景的延迟配置。若要预览一次试请求的延迟，可调用 `POST /_mockdock/try`；返回的 `latency_ms` 是本次实际等待的毫秒数，`elapsed_ms` 是服务端处理试请求并等待后的耗时：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8000/_mockdock/try \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/users","scenario":"random-slow"}' \
+  | jq '{scenario_id, latency_ms, elapsed_ms}'
+```
 
 场景也可通过管理 API 设置。固定延迟继续使用 `latency_ms`；随机延迟使用 `latency_mode`、`latency_min_ms` 和 `latency_max_ms`。下面为 `GET /users` 新增一个随机慢响应场景：
 
@@ -549,7 +572,7 @@ curl -i -w '\n总耗时：%{time_total} 秒\n' \
 也可在仓库根目录运行响应延迟专项冒烟脚本，验证真实请求中的延迟行为：
 
 ```sh
-python scripts/smoke_response_latency.py
+python3 scripts/smoke_response_latency.py
 ```
 
 验证客户端超时：将场景延迟设得长于客户端配置的请求超时（例如延迟 1500 毫秒、客户端超时 1000 毫秒），再由该客户端直接请求本地 Mock 接口，客户端会在响应到达前超时。Mockdock 不会自动把延迟转换成 408 或 504；服务端仍会按设置等待并尝试发送响应。如果只想观察等待时间，可在“试请求”中选择该场景，界面会显示实际耗时。要验证收到错误状态后的重试，可另建 503 场景并配置相应的客户端策略。

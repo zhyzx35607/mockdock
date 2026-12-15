@@ -269,12 +269,33 @@ class ResponseVariantStore:
             )
             if selected is None:
                 selected = self._selected[identifier]
-            variant = dict(by_id[selected])
-            if variant["latency_mode"] == "random":
-                variant["latency_ms"] = random.randint(
-                    variant["latency_min_ms"], variant["latency_max_ms"]
+            return self._sample_latency(by_id[selected])
+
+    def preview(self, identifier: str, value: Any) -> dict[str, Any]:
+        """Validate and resolve an unsaved response-variant draft."""
+        with self._lock:
+            self._require_route(identifier)
+            current = None
+            if isinstance(value, Mapping):
+                draft_id = str(value.get("id", ""))
+                current = next(
+                    (
+                        item
+                        for item in self._variants[identifier]
+                        if item["id"] == draft_id
+                    ),
+                    None,
                 )
-            return variant
+            return self._sample_latency(self._validate_variant(value, current))
+
+    @staticmethod
+    def _sample_latency(variant: Mapping[str, Any]) -> dict[str, Any]:
+        result = dict(variant)
+        if result["latency_mode"] == "random":
+            result["latency_ms"] = random.randint(
+                result["latency_min_ms"], result["latency_max_ms"]
+            )
+        return result
 
     def create(self, identifier: str, value: Any) -> dict[str, Any]:
         with self._lock:
