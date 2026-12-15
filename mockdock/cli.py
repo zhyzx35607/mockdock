@@ -99,6 +99,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="导出时省略响应示例",
     )
+    parser.add_argument(
+        "--导出-openapi",
+        "--export-openapi",
+        dest="openapi_output",
+        metavar="文件",
+        help="根据 OpenAPI 文档中的 Mock 路由生成新的 OpenAPI JSON 文档并退出；使用 - 输出到终端",
+    )
+    parser.add_argument(
+        "--标题",
+        "--title",
+        "--openapi-title",
+        dest="openapi_title",
+        metavar="名称",
+        help="导出 OpenAPI 文档的标题，默认沿用输入文档标题",
+    )
+    parser.add_argument(
+        "--版本",
+        "--version",
+        "--openapi-version",
+        dest="openapi_version",
+        metavar="版本",
+        help="导出 OpenAPI 文档的版本，默认沿用输入文档版本",
+    )
     return parser
 
 
@@ -129,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--目标地址 仅用于 --运行验收用例")
     if not 0 <= args.port <= 65535:
         parser.error("端口必须在 0 到 65535 之间")
+    if args.postman_output and args.openapi_output:
+        parser.error("--导出-postman 与 --导出-openapi 不能同时使用")
 
     try:
         document = load_openapi(args.spec)
@@ -154,6 +179,27 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已导出 Postman 集合：{output_path}")
         except (OSError, ValueError, ImportError) as exc:
             parser.error(f"Postman 集合导出失败：{exc}")
+        return 0
+
+    if args.openapi_output:
+        try:
+            from mockdock.server import _build_routes
+
+            routes = _build_routes(document)
+            content = _export_openapi_document(
+                document,
+                routes,
+                title=args.openapi_title,
+                version=args.openapi_version,
+            )
+            if args.openapi_output == "-":
+                print(content)
+            else:
+                output_path = Path(args.openapi_output).expanduser()
+                output_path.write_text(content + ("" if content.endswith("\n") else "\n"), encoding="utf-8")
+                print(f"已导出 OpenAPI 文档：{output_path}")
+        except (ImportError, OSError, TypeError, ValueError) as exc:
+            parser.error(f"OpenAPI 文档导出失败：{exc}")
         return 0
 
     try:
@@ -190,3 +236,44 @@ def _acceptance_report_has_failures(report: object) -> bool:
     if "passed" in report:
         return not bool(report["passed"])
     return bool(report.get("failed", 0))
+
+
+def _export_openapi_document(
+    document: dict[str, object],
+    routes: list[dict[str, object]],
+    *,
+    title: str | None = None,
+    version: str | None = None,
+) -> str:
+    """调用 OpenAPI 导出器，并将结果统一转换为可写入文件的 JSON 文本。
+
+    导出器在不同版本中可能返回 Python 对象，也可能直接返回 JSON 文本。
+    CLI 在这里统一处理两种返回值，避免将已经序列化的 JSON 再次编码。
+    """
+    from mockdock import openapi_export
+
+    info = document.get("info")
+    source_info = info if isinstance(info, dict) else {}
+    export_title = title or _text_or_none(source_info.get("title")) or "Mockdock API"
+    export_version = version or _text_or_none(source_info.get("version")) or "1.0.0"
+
+    exporter = getattr(openapi_export, "export_openapi_document", None)
+    if callable(exporter):
+        result = exporter(document, routes, title=export_title, version=export_version)
+    else:
+        exporter_json = getattr(openapi_export, "export_openapi_json", None)
+        if not callable(exporter_json):
+            raise ImportError("OpenAPI 导出器未提供可用的导出函数")
+        result = exporter_json(document, routes, title=export_title, version=export_version)
+
+    if isinstance(result, bytes):
+        result = result.decode("utf-8")
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict):
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    raise TypeError("OpenAPI 导出器返回了无法识别的结果")
+
+
+def _text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
