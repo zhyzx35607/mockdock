@@ -21,6 +21,40 @@ python3 -m mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 
 中文参数同时支持 `-s`、`-p` 短参数。运行 `python3 -m mockdock --help` 查看完整帮助。`python -m mockdock` 是启动 Mockdock 的模块入口；也可以在安装后使用 `mockdock` 命令。
 
+## WorkBuddy 本地模型与故障回放
+
+WorkBuddy 演示使用 Mockdock 本地提供的模型别名，不会查询或代表任何模型供应商的真实模型目录。先按上面的安装步骤安装依赖并启动 Mockdock；以下命令中的管理地址指向这个本地服务：
+
+```sh
+python -m pip install -e .
+python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+在另一个终端查看本地演示模型目录，并切换当前演示模型：
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --查看-workbuddy
+python -m mockdock --管理地址 http://127.0.0.1:8000 --选择模型 workbuddy-local-fast
+```
+
+`workbuddy-local` 和 `workbuddy-local-fast` 是 Mockdock 提供的本地演示别名，不是供应商实际库存中的模型名称。可以切换场景来演练成功、限流和超时路径；`rate_limit` 用于验证 HTTP 429 处理，`timeout` 用于验证超时后的回退处理，`success` 用于成功路径：
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --选择-workbuddy-场景 rate_limit
+python -m mockdock --管理地址 http://127.0.0.1:8000 --选择-workbuddy-场景 timeout
+python -m mockdock --管理地址 http://127.0.0.1:8000 --选择-workbuddy-场景 success
+```
+
+WorkBuddy 管理配置使用 `GET` / `PUT /_mockdock/workbuddy`；本地模型目录可通过 `GET /v1/models` 查看，聊天补全请求发送到 `POST /v1/chat/completions`。客户端可以在不同场景下调用聊天补全接口，验证自己的限流、超时及备用模型处理逻辑。
+
+需要保存回放时，使用以下命令将脱敏后的 WorkBuddy 回放导出到指定文件：
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --导出-workbuddy-replays workbuddy-replay.json
+```
+
+回放也可通过 `GET /_mockdock/workbuddy/replays/export` 获取 JSON；此管理 URL 不是供应商接口地址。导出文件会对敏感信息进行脱敏，分享前仍建议检查内容。
+
 ## 30 秒验证真实 HTTP 响应
 
 保持服务在第一个终端运行，在另一个终端执行以下请求：

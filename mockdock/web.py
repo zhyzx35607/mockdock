@@ -383,6 +383,37 @@ def index_html():
     .capture-endpoint strong { margin-bottom: 3px; font-size: 12px; }
     .capture-endpoint span { color: #778692; font: 10px/1.5 "IBM Plex Mono", monospace; }
     @media (max-width: 760px) { .capture-events-grid { grid-template-columns: 1fr; } .capture-events { max-height: 190px; } .capture-address-row { align-items: flex-start; flex-direction: column; } }
+    main.workbuddy-page { display: block; }
+    .workbuddy-article { max-width: 1080px; margin: 0 auto; }
+    .workbuddy-toolbar, .workbuddy-section-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+    .workbuddy-toolbar { margin-bottom: 18px; }
+    .workbuddy-toolbar h1, .workbuddy-section-toolbar h2 { margin-right: auto; }
+    .workbuddy-status { color: #71808c; font-size: 12px; }
+    .workbuddy-status.error { color: #ae3434; }
+    .workbuddy-panel { margin: 16px 0; padding: 16px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fbfcfc; }
+    .workbuddy-panel h2 { margin: 0 0 12px; font-size: 15px; }
+    .workbuddy-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+    .workbuddy-controls .field { margin: 0; }
+    .workbuddy-current { margin: 12px 0 0; color: #52616d; font-size: 13px; }
+    .workbuddy-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .workbuddy-model { min-width: 0; padding: 13px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
+    .workbuddy-model-head { display: flex; align-items: center; gap: 8px; }
+    .workbuddy-model-head strong { min-width: 0; overflow-wrap: anywhere; font: 700 12px/1.5 "IBM Plex Mono", monospace; }
+    .workbuddy-model-current { padding: 2px 6px; border-radius: 10px; color: #14765b; background: #e8f4ef; font-size: 10px; white-space: nowrap; }
+    .workbuddy-model p { margin: 8px 0; color: #70808e; font-size: 12px; line-height: 1.5; }
+    .workbuddy-capability { margin: 0; color: #52616d; font-size: 11px; }
+    .workbuddy-replays { display: grid; gap: 8px; }
+    .workbuddy-replay { border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; overflow: hidden; }
+    .workbuddy-replay summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 11px 12px; cursor: pointer; background: #f7f9fa; }
+    .workbuddy-replay summary:hover { background: #f0f5f7; }
+    .workbuddy-replay-path { min-width: 0; overflow-wrap: anywhere; font: 12px/1.5 "IBM Plex Mono", monospace; }
+    .workbuddy-replay-meta { color: #71808c; font-size: 11px; }
+    .workbuddy-replay-status { margin-left: auto; color: #14765b; font-size: 12px; font-weight: 650; }
+    .workbuddy-replay-status.failed { color: #ae3434; }
+    .workbuddy-replay-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-top: 1px solid #e1e7eb; }
+    .workbuddy-replay-content h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
+    .workbuddy-replay-content pre { max-height: 260px; min-height: 0; margin: 0; border-radius: 5px; }
+    @media (max-width: 760px) { .workbuddy-controls, .workbuddy-replay-content { grid-template-columns: 1fr; } .workbuddy-controls button { width: 100%; } }
 
   </style>
 </head>
@@ -398,6 +429,7 @@ def index_html():
     <button id="playground-tab" type="button">Webhook 调试</button>
     <button id="request-log-tab" type="button">请求日志</button>
     <button id="webhook-capture-tab" type="button">临时 Webhook</button>
+    <button id="workbuddy-tab" type="button">WorkBuddy</button>
     <button id="state-tab" type="button">项目状态</button>
     <button id="collections-tab" type="button">数据集合</button>
     <button id="acceptance-tab" type="button">验收用例</button>
@@ -444,6 +476,36 @@ def index_html():
           </div>
         </section>
       </div>
+    </article>
+  </main>
+  <main id="workbuddy-page" class="workbuddy-page" hidden>
+    <article class="workbuddy-article">
+      <div class="workbuddy-toolbar">
+        <h1>WorkBuddy 本地模型与回放</h1>
+        <span id="workbuddy-status" class="workbuddy-status" role="status" aria-live="polite">尚未读取</span>
+        <button id="reload-workbuddy" class="secondary" type="button">重新读取</button>
+      </div>
+      <p class="subtitle">配置本地模型别名和模拟场景，并检查已脱敏的 Chat Completions 请求回放。</p>
+      <section class="workbuddy-panel" aria-labelledby="workbuddy-settings-title">
+        <h2 id="workbuddy-settings-title">运行设置</h2>
+        <div class="workbuddy-controls">
+          <label class="field" for="workbuddy-model">模型别名<select id="workbuddy-model"></select></label>
+          <label class="field" for="workbuddy-scenario">模拟场景<select id="workbuddy-scenario"></select></label>
+          <button id="save-workbuddy-settings" class="send" type="button">保存设置</button>
+        </div>
+        <p id="workbuddy-current" class="workbuddy-current" role="status">当前设置：读取中</p>
+      </section>
+      <section class="workbuddy-panel" aria-labelledby="workbuddy-models-title">
+        <h2 id="workbuddy-models-title">模型目录与能力</h2>
+        <div id="workbuddy-models" class="workbuddy-models"><div class="empty">正在读取模型目录…</div></div>
+      </section>
+      <section class="workbuddy-panel" aria-labelledby="workbuddy-replays-title">
+        <div class="workbuddy-section-toolbar">
+          <h2 id="workbuddy-replays-title">请求回放</h2>
+          <button id="export-workbuddy-replays" class="secondary" type="button">导出 JSON</button>
+        </div>
+        <div id="workbuddy-replays" class="workbuddy-replays"><div class="empty">正在读取回放…</div></div>
+      </section>
     </article>
   </main>
   <main id="state-page" class="state-view" hidden>
@@ -791,6 +853,17 @@ def index_html():
       const webhookCaptureAddressPanel = document.querySelector('#webhook-capture-address-panel');
       const webhookCaptureRequestsList = document.querySelector('#webhook-capture-requests');
       const webhookCaptureDetail = document.querySelector('#webhook-capture-detail');
+      const workbuddyTab = document.querySelector('#workbuddy-tab');
+      const workbuddyPage = document.querySelector('#workbuddy-page');
+      const workbuddyStatus = document.querySelector('#workbuddy-status');
+      const workbuddyModelSelect = document.querySelector('#workbuddy-model');
+      const workbuddyScenarioSelect = document.querySelector('#workbuddy-scenario');
+      const workbuddyCurrent = document.querySelector('#workbuddy-current');
+      const workbuddyModelsContainer = document.querySelector('#workbuddy-models');
+      const workbuddyReplaysContainer = document.querySelector('#workbuddy-replays');
+      const reloadWorkbuddyButton = document.querySelector('#reload-workbuddy');
+      const saveWorkbuddySettingsButton = document.querySelector('#save-workbuddy-settings');
+      const exportWorkbuddyReplaysButton = document.querySelector('#export-workbuddy-replays');
       let requestLogRows = [];
       let selectedRequestRoute = '';
       let selectedRequestStatus = 'all';
@@ -802,6 +875,10 @@ def index_html():
       let webhookCaptureRequest = null;
       let webhookCaptureDraft = null;
       let webhookCaptureLoadInProgress = false;
+      let workbuddyState = null;
+      let workbuddyModelCatalog = [];
+      let workbuddyReplays = [];
+      let workbuddyLoadInProgress = false;
       const harFile = document.querySelector('#har-file');
       const harDropzone = document.querySelector('#har-dropzone');
       const harFileName = document.querySelector('#har-file-name');
@@ -1370,6 +1447,218 @@ def index_html():
         }
       });
 
+      function workbuddyModelId(model) {
+        if (typeof model === 'string') return model;
+        if (!model || typeof model !== 'object') return '';
+        return String(model.id || model.value || model.name || model.model || '');
+      }
+
+      function workbuddyModelOptions(models) {
+        if (Array.isArray(models)) return models;
+        if (models && typeof models === 'object') {
+          return Object.entries(models).map(([id, model]) =>
+            model && typeof model === 'object' ? { id, ...model } : { id, description: String(model || '') }
+          );
+        }
+        return [];
+      }
+
+      function workbuddyScenarioLabel(scenario) {
+        return ({
+          success: '正常响应',
+          rate_limit: '速率限制（429）',
+          timeout: '超时降级'
+        })[scenario] || scenario;
+      }
+
+      function workbuddySetStatus(message, failed = false) {
+        workbuddyStatus.textContent = message;
+        workbuddyStatus.className = 'workbuddy-status' + (failed ? ' error' : '');
+      }
+
+      async function workbuddyApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || result.message || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function renderWorkbuddySettings() {
+        if (!workbuddyState) return;
+        const models = workbuddyModelOptions(workbuddyState.models);
+        workbuddyModelSelect.replaceChildren();
+        models.forEach(model => {
+          const id = workbuddyModelId(model);
+          if (!id) return;
+          const description = model && typeof model === 'object' && model.description ? ' · ' + model.description : '';
+          const option = el('option', id + description);
+          option.value = id;
+          workbuddyModelSelect.append(option);
+        });
+        workbuddyModelSelect.value = String(workbuddyState.selected_model || '');
+
+        const scenarios = Array.isArray(workbuddyState.scenarios)
+          ? workbuddyState.scenarios
+          : Object.keys(workbuddyState.scenarios || {});
+        workbuddyScenarioSelect.replaceChildren();
+        scenarios.forEach(item => {
+          const value = typeof item === 'string' ? item : String(item.value || item.id || item.scenario || '');
+          if (!value) return;
+          const option = el('option', workbuddyScenarioLabel(value));
+          option.value = value;
+          workbuddyScenarioSelect.append(option);
+        });
+        workbuddyScenarioSelect.value = String(workbuddyState.scenario || '');
+        workbuddyCurrent.textContent = '当前模型：' + (workbuddyState.selected_model || '未选择') + ' · 当前场景：' + workbuddyScenarioLabel(workbuddyState.scenario || '');
+        renderWorkbuddyModels();
+      }
+
+      function renderWorkbuddyModels() {
+        const models = workbuddyModelOptions(workbuddyState && workbuddyState.models);
+        const advertised = new Map(workbuddyModelCatalog.map(model => [workbuddyModelId(model), model]));
+        workbuddyModelsContainer.replaceChildren();
+        if (!models.length) {
+          workbuddyModelsContainer.append(el('div', '没有可用的本地模型。', 'empty'));
+          return;
+        }
+        models.forEach(model => {
+          const id = workbuddyModelId(model);
+          if (!id) return;
+          const listed = advertised.get(id) || {};
+          const capabilities = listed.capabilities && typeof listed.capabilities === 'object' ? listed.capabilities : {};
+          const card = el('div', undefined, 'workbuddy-model');
+          const head = el('div', undefined, 'workbuddy-model-head');
+          head.append(el('strong', id));
+          if (id === workbuddyState.selected_model) head.append(el('span', '当前选择', 'workbuddy-model-current'));
+          card.append(head);
+          const description = model && typeof model === 'object' && model.description
+            ? model.description
+            : (listed.description || 'Mockdock 提供的本地 WorkBuddy 模型别名。');
+          card.append(el('p', description));
+          const owner = (model && typeof model === 'object' && model.owned_by) || listed.owned_by || '未声明';
+          const chatCapability = capabilities.chat_completions === true
+            ? '支持'
+            : (capabilities.chat_completions === false ? '不支持' : '未声明');
+          card.append(el('div', '所有者：' + owner + ' · Chat Completions：' + chatCapability, 'workbuddy-capability'));
+          workbuddyModelsContainer.append(card);
+        });
+      }
+
+      function formatWorkbuddyJson(value) {
+        if (value === undefined) return '（无数据）';
+        try { return JSON.stringify(value, null, 2); } catch (_) { return String(value); }
+      }
+
+      function renderWorkbuddyReplays() {
+        workbuddyReplaysContainer.replaceChildren();
+        if (!workbuddyReplays.length) {
+          workbuddyReplaysContainer.append(el('div', '暂无请求回放。调用 /v1/chat/completions 后，记录会显示在这里。', 'empty'));
+          return;
+        }
+        [...workbuddyReplays].reverse().forEach(replay => {
+          const record = el('details', undefined, 'workbuddy-replay');
+          const summary = el('summary');
+          const method = String(replay.method || 'POST').toUpperCase();
+          const path = replay.path || replay.url || '/v1/chat/completions';
+          summary.append(el('time', formatTime(replay.timestamp), 'workbuddy-replay-meta'));
+          summary.append(el('strong', method, 'method'));
+          summary.append(el('span', path, 'workbuddy-replay-path'));
+          const status = Number(replay.status);
+          const statusNode = el('span', Number.isFinite(status) ? 'HTTP ' + status : '状态未知', 'workbuddy-replay-status' + (status >= 400 ? ' failed' : ''));
+          summary.append(statusNode);
+          summary.append(el('span', '模型：' + (replay.model || '未知') + ' · 场景：' + workbuddyScenarioLabel(replay.scenario || '未知'), 'workbuddy-replay-meta'));
+          record.append(summary);
+          const content = el('div', undefined, 'workbuddy-replay-content');
+          const requestSection = el('section');
+          requestSection.append(el('h3', '请求内容'));
+          requestSection.append(el('pre', formatWorkbuddyJson(replay.body)));
+          const responseSection = el('section');
+          responseSection.append(el('h3', '响应结果'));
+          responseSection.append(el('pre', formatWorkbuddyJson(replay.response === undefined ? replay.result : replay.response)));
+          content.append(requestSection, responseSection);
+          record.append(content);
+          workbuddyReplaysContainer.append(record);
+        });
+      }
+
+      async function loadWorkbuddy() {
+        if (workbuddyLoadInProgress) return;
+        workbuddyLoadInProgress = true;
+        reloadWorkbuddyButton.disabled = true;
+        workbuddySetStatus('正在读取模型、设置和回放…');
+        try {
+          const [state, modelResponse, replayResponse] = await Promise.all([
+            workbuddyApi('/_mockdock/workbuddy'),
+            workbuddyApi('/v1/models'),
+            workbuddyApi('/_mockdock/workbuddy/replays')
+          ]);
+          workbuddyState = state;
+          workbuddyModelCatalog = Array.isArray(modelResponse.data) ? modelResponse.data : [];
+          workbuddyReplays = Array.isArray(replayResponse.replays) ? replayResponse.replays : [];
+          renderWorkbuddySettings();
+          renderWorkbuddyReplays();
+          workbuddySetStatus('已读取 ' + workbuddyModelOptions(state.models).length + ' 个模型别名和 ' + workbuddyReplays.length + ' 条回放。');
+        } catch (error) {
+          workbuddySetStatus('读取失败：' + error.message, true);
+          workbuddyModelsContainer.replaceChildren(el('div', '读取失败：' + error.message, 'empty error'));
+          workbuddyReplaysContainer.replaceChildren(el('div', '读取失败：' + error.message, 'empty error'));
+        } finally {
+          workbuddyLoadInProgress = false;
+          reloadWorkbuddyButton.disabled = false;
+        }
+      }
+
+      async function saveWorkbuddySettings() {
+        saveWorkbuddySettingsButton.disabled = true;
+        workbuddySetStatus('正在保存设置…');
+        try {
+          workbuddyState = await workbuddyApi('/_mockdock/workbuddy', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: workbuddyModelSelect.value, scenario: workbuddyScenarioSelect.value })
+          });
+          renderWorkbuddySettings();
+          workbuddySetStatus('模型和模拟场景已保存。');
+        } catch (error) {
+          workbuddySetStatus('保存失败：' + error.message, true);
+        } finally {
+          saveWorkbuddySettingsButton.disabled = false;
+        }
+      }
+
+      async function exportWorkbuddyReplays() {
+        exportWorkbuddyReplaysButton.disabled = true;
+        workbuddySetStatus('正在导出回放 JSON…');
+        try {
+          const exported = await workbuddyApi('/_mockdock/workbuddy/replays/export');
+          const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json;charset=utf-8' });
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = el('a');
+          link.href = downloadUrl;
+          link.download = 'workbuddy-replays.json';
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+          workbuddySetStatus('已导出 JSON 回放文件。');
+        } catch (error) {
+          workbuddySetStatus('导出失败：' + error.message, true);
+        } finally {
+          exportWorkbuddyReplaysButton.disabled = false;
+        }
+      }
+
+      reloadWorkbuddyButton.addEventListener('click', loadWorkbuddy);
+      saveWorkbuddySettingsButton.addEventListener('click', saveWorkbuddySettings);
+      exportWorkbuddyReplaysButton.addEventListener('click', exportWorkbuddyReplays);
+      workbuddyModelSelect.addEventListener('change', () => {
+        if (workbuddyState) workbuddySetStatus('模型选择尚未保存。');
+      });
+      workbuddyScenarioSelect.addEventListener('change', () => {
+        if (workbuddyState) workbuddySetStatus('场景选择尚未保存。');
+      });
+
       async function acceptanceCasesApi(path, options) {
         const response = await fetch(path, options || {});
         let result = {};
@@ -1494,6 +1783,7 @@ def index_html():
         playgroundPage.hidden = page !== 'playground';
         requestLogPage.hidden = page !== 'request-log';
         webhookCapturePage.hidden = page !== 'webhook-capture';
+        workbuddyPage.hidden = page !== 'workbuddy';
         stateTab.classList.toggle('active', page === 'state');
         collectionsTab.classList.toggle('active', page === 'collections');
         acceptanceTab.classList.toggle('active', page === 'acceptance');
@@ -1506,9 +1796,14 @@ def index_html():
         playgroundTab.classList.toggle('active', page === 'playground');
         requestLogTab.classList.toggle('active', page === 'request-log');
         webhookCaptureTab.classList.toggle('active', page === 'webhook-capture');
+        workbuddyTab.classList.toggle('active', page === 'workbuddy');
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
+      workbuddyTab.addEventListener('click', async () => {
+        showPage('workbuddy');
+        await loadWorkbuddy();
+      });
       acceptanceTab.addEventListener('click', async () => {
         showPage('acceptance');
         if (!acceptanceCasesLoaded) await loadAcceptanceCases();
