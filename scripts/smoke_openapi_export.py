@@ -238,7 +238,9 @@ def _check_validation(base_url: str) -> None:
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    temporary_root = os.environ.get("TMPDIR")
+    temporary_root = os.environ.get("TMPDIR") or None
+    if temporary_root is not None:
+        Path(temporary_root).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mockdock-openapi-export-", dir=temporary_root) as temporary_directory:
         scratch = Path(temporary_directory)
         spec_path = scratch / "service.yaml"
