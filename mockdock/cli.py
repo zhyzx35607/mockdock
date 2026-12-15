@@ -99,6 +99,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="导出时省略响应示例",
     )
+    parser.add_argument(
+        "--导出-openapi",
+        "--export-openapi",
+        dest="openapi_output",
+        metavar="文件",
+        help="根据 OpenAPI 文档中的 Mock 路由生成新的 OpenAPI JSON 文档并退出；使用 - 输出到终端",
+    )
+    parser.add_argument(
+        "--标题",
+        "--title",
+        "--openapi-title",
+        dest="openapi_title",
+        metavar="名称",
+        help="导出 OpenAPI 文档的标题，默认沿用输入文档标题",
+    )
+    parser.add_argument(
+        "--版本",
+        "--version",
+        "--openapi-version",
+        dest="openapi_version",
+        metavar="版本",
+        help="导出 OpenAPI 文档的版本，默认沿用输入文档版本",
+    )
     return parser
 
 
@@ -129,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--目标地址 仅用于 --运行验收用例")
     if not 0 <= args.port <= 65535:
         parser.error("端口必须在 0 到 65535 之间")
+    if args.postman_output and args.openapi_output:
+        parser.error("--导出-postman 与 --导出-openapi 不能同时使用")
 
     try:
         document = load_openapi(args.spec)
@@ -154,6 +179,31 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已导出 Postman 集合：{output_path}")
         except (OSError, ValueError, ImportError) as exc:
             parser.error(f"Postman 集合导出失败：{exc}")
+        return 0
+
+    if args.openapi_output:
+        try:
+            from mockdock.server import _build_routes
+            from mockdock.openapi_export import export_openapi_with_warnings
+
+            routes = _build_routes(document)
+            exported_document, warnings = export_openapi_with_warnings(
+                document,
+                routes,
+                title=args.openapi_title,
+                version=args.openapi_version,
+            )
+            content = json.dumps(exported_document, ensure_ascii=False, indent=2)
+            for warning in warnings:
+                print(f"导出提示：{warning}", file=sys.stderr)
+            if args.openapi_output == "-":
+                print(content)
+            else:
+                output_path = Path(args.openapi_output).expanduser()
+                output_path.write_text(content + ("" if content.endswith("\n") else "\n"), encoding="utf-8")
+                print(f"已导出 OpenAPI 文档：{output_path}")
+        except (ImportError, OSError, TypeError, ValueError) as exc:
+            parser.error(f"OpenAPI 文档导出失败：{exc}")
         return 0
 
     try:
