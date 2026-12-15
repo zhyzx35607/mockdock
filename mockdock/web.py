@@ -2697,8 +2697,9 @@ def index_html():
       }
 
       function appendRequestCurlPreview(content, request) {
+        const payload = requestCurlPayload(request);
         const command = requestCurlCommand(request);
-        const warnings = requestCurlWarnings(request);
+        const warnings = payload.warnings;
         const section = el('section', undefined, 'request-log-detail request-log-curl-preview');
         section.append(el('h3', 'cURL 命令预览'), el('pre', command));
         if (warnings.length) section.append(el('p', warnings.join(' '), 'request-log-curl-warning'));

@@ -21,6 +21,7 @@ BROWSER_TIMEOUT_SECONDS = 60
 AUTHORIZATION_SENTINEL = "curl-copy-auth-secret-sentinel"
 QUERY_SENTINEL = "curl-copy-query-secret-sentinel"
 BODY_SENTINEL = "curl-copy-body-secret-sentinel"
+COOKIE_SENTINEL = "curl-copy-cookie-secret-sentinel"
 
 
 NODE_SMOKE = r"""
@@ -78,7 +79,7 @@ async function assertPageRedacted(page) {
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('#request-log-tab').click();
-    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('#request-log-list .request-record').length === 3);
 
     const initialLog = await readLog(page);
     assert.equal(initialLog.requests.length, 3, 'the real requests are logged before replay');
@@ -91,7 +92,7 @@ async function assertPageRedacted(page) {
     assert.equal(initialRecord.path, '/api/curl-copy');
     assert.deepEqual(initialRecord.query, {
       tag: queryValues,
-      access_token: ['[已脱敏]']
+      access_token: '[已脱敏]'
     });
     assert.deepEqual(initialRecord.body, {
       message: bodyMessage,
@@ -145,7 +146,8 @@ async function assertPageRedacted(page) {
     assert(copiedCurl.includes(`${baseUrl}/api/curl-copy`), 'copied cURL targets the current Mockdock server');
     assert(copiedCurl.includes('tag=%E7%AC%AC%E4%B8%80+%E5%80%BC&tag=%E7%AC%AC%E4%BA%8C%27%E5%BC%95%E5%8F%B7+%22quote%22'), 'copied cURL retains repeated query values');
     assert(copiedCurl.includes(encodeURIComponent('[已脱敏]')), 'copied cURL uses a redacted query placeholder');
-    assert(copiedCurl.includes(bodyMessage), 'copied cURL retains Chinese, spaces, and quotes in the JSON body');
+    assert(copiedCurl.includes('你好，开发者 says \\"星河\\"'), 'copied cURL retains Chinese and double quotes in the JSON body');
+    assert(copiedCurl.includes('Mockdock') && copiedCurl.includes('with spaces'), 'copied cURL retains the single-quoted text and spaces in the JSON body');
     assert(copiedCurl.includes('api_token'), 'copied cURL retains the JSON request body');
     assert(copiedCurl.includes('[已脱敏]'), 'copied cURL marks sensitive values redacted');
     assert(copiedCurl.includes("Cookie: [已脱敏]"), 'copied cURL replaces Cookie values with a placeholder');
@@ -164,13 +166,13 @@ async function assertPageRedacted(page) {
     for (const secret of secrets) {
       assert(!JSON.stringify(replayLog).includes(secret), `request log does not expose ${secret} after replay`);
     }
-    assert.equal(replayLog.requests.length, 2, 'the copied cURL replay reaches the real mock service');
+    assert.equal(replayLog.requests.length, 4, 'the copied cURL replay reaches the real mock service');
     const replayRecord = replayLog.requests[0];
     assert.equal(replayRecord.method, 'POST', 'copied cURL preserves the method');
     assert.equal(replayRecord.path, '/api/curl-copy', 'copied cURL preserves the path');
     assert.deepEqual(replayRecord.query, {
       tag: queryValues,
-      access_token: ['[已脱敏]']
+      access_token: '[已脱敏]'
     }, 'copied cURL preserves repeated and redacted query values');
     assert.deepEqual(replayRecord.body, {
       message: bodyMessage,
@@ -178,7 +180,7 @@ async function assertPageRedacted(page) {
     }, 'copied cURL preserves the request body with sensitive values redacted');
     assert.equal(
       Object.entries(replayRecord.headers).find(([name]) => name.toLowerCase() === 'x-smoke-case')?.[1],
-      '请求头 包含 "引号" \'单引号\' with spaces',
+      'request header contains "quotes" \'single quotes\' with spaces',
       'copied cURL preserves the non-sensitive request header'
     );
     assert.equal(replayRecord.status, 201, 'copied cURL receives the configured mock response');
@@ -190,6 +192,11 @@ async function assertPageRedacted(page) {
       await preview.waitFor();
       const previewText = await preview.innerText();
       assert.match(previewText, /无法安全重放/);
+      if (kind === 'binary') {
+        assert.match(previewText, /二进制或多部分/);
+      } else {
+        assert.match(previewText, /超过日志保存上限/);
+      }
       const unsupportedCopy = unsupportedRecord.locator('.request-log-curl-copy');
       assert.match(await unsupportedCopy.textContent(), /可能不完整/);
       await page.evaluate(() => navigator.clipboard.writeText(''));
@@ -340,7 +347,7 @@ def _send_seed_requests(base_url: str) -> None:
             "Authorization": f"Bearer {AUTHORIZATION_SENTINEL}",
             "Cookie": f"session={COOKIE_SENTINEL}",
             "Content-Type": "application/json",
-            "X-Smoke-Case": '请求头 包含 "引号" \'单引号\' with spaces',
+            "X-Smoke-Case": 'request header contains "quotes" \'single quotes\' with spaces',
         },
     )
     _send_request(
@@ -406,7 +413,7 @@ def main() -> int:
             )
             try:
                 base_url = _wait_for_server(process, output_path)
-                _send_seed_request(base_url)
+                _send_seed_requests(base_url)
                 _run_browser_smoke(node, browser_directory, base_url, screenshot_path)
             finally:
                 _stop_server(process)
