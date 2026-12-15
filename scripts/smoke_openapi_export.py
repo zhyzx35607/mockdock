@@ -149,7 +149,7 @@ def _import_routes(base_url: str) -> list[dict[str, object]]:
             "summary": "缺少响应示例的导出路由",
             "request_example": {},
             "request_examples": {"parameters": []},
-            "status": 204,
+            "status": 200,
         },
     ]
     status, payload = _json_request(
@@ -210,13 +210,11 @@ def _check_export(base_url: str) -> None:
     if example != {"ready": True, "source": "openapi-export-smoke"}:
         raise AssertionError(f"导出文档未保留 JSON 响应示例：{response!r}")
 
-    # A route without response_example should be reported as a warning when the
-    # implementation exposes warnings. This keeps the smoke check useful for
-    # exporters that choose to include the route with a generated empty response.
-    warnings = payload.get("warnings") if isinstance(payload, dict) else None
-    if warnings is not None:
-        if not isinstance(warnings, list) or not any("响应" in str(item) for item in warnings):
-            raise AssertionError(f"缺少响应示例时未返回中文 warning：{warnings!r}")
+    warnings = payload.get("warnings")
+    if not isinstance(warnings, list) or not any(
+        "缺少响应示例" in str(item) for item in warnings
+    ):
+        raise AssertionError(f"缺少响应示例时未返回中文警告：{warnings!r}")
 
 
 def _check_validation(base_url: str) -> None:
@@ -226,13 +224,16 @@ def _check_validation(base_url: str) -> None:
     _require_error(status, payload, "标题", "空标题校验")
 
     status, payload = _json_request(
-        base_url + "/_mockdock/openapi-export", method="POST", payload={"route_ids": ["GET /missing"]}
+        base_url + "/_mockdock/openapi-export", method="POST", payload={"route_ids": []}
     )
-    # Implementations may expose route selection, in which case this should be
-    # a Chinese 404. Older implementations export all routes and simply ignore
-    # unknown selections, so only assert an error when one is returned.
-    if status >= 400:
-        _require_error(status, payload, "路由", "不存在路由校验")
+    _require_error(status, payload, "路由", "没有可导出路由校验")
+
+    status, payload = _json_request(
+        base_url + "/_mockdock/openapi-export",
+        method="POST",
+        payload={"route_ids": ["GET /missing"]},
+    )
+    _require_error(status, payload, "路由", "不存在路由校验")
 
 
 def main() -> int:

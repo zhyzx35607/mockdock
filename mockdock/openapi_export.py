@@ -541,6 +541,13 @@ def _build_responses(
     response_example = route.get("response_example", _MISSING)
     preview = route.get("response_preview", _MISSING)
     parsed_preview = _parse_preview(preview)
+    response_example_configured = route.get("response_example_configured")
+    if response_example_configured is False:
+        # The server keeps an empty object as the runtime fallback for routes
+        # without a configured response. Do not mistake that fallback (or its
+        # serialized preview) for a user-provided example.
+        response_example = _MISSING
+        parsed_preview = _MISSING
     warnings: list[str] = []
     candidates: list[dict[str, Any]] = []
     selected_id = route.get("selected")

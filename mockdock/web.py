@@ -9,6 +9,7 @@ def index_html():
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mockdock · 本地接口</title>
+  <link rel="icon" href="data:,">
   <style>
     :root { color-scheme: light; font-family: Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif; color: #202b37; background: #f4f6f8; }
     * { box-sizing: border-box; }
@@ -29,6 +30,8 @@ def index_html():
     .route-export-toolbar { padding: 10px 16px; border-bottom: 1px solid #edf0f2; }
     .route-export-toolbar > button { width: 100%; }
     #postman-export-panel { margin-top: 9px; }
+    #openapi-export-status { display: block; margin-top: 8px; color: #71808c; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+    #openapi-export-status.warning { color: #8a5b12; }
     .route { display: flex; gap: 10px; width: 100%; padding: 11px 10px; border: 0; border-radius: 7px; text-align: left; color: inherit; background: transparent; cursor: pointer; }
     .route:hover, .route.active { background: #f0f5f7; }
     .route-path { overflow-wrap: anywhere; font: 13px/1.5 "IBM Plex Mono", monospace; }
@@ -504,6 +507,8 @@ def index_html():
       <div class="route-export-toolbar">
         <button id="export-postman-collection" class="secondary" type="button" aria-expanded="false">导出 Postman 集合</button>
         <div id="postman-export-panel" hidden></div>
+        <button id="openapi-export-button" class="secondary" type="button">导出 OpenAPI</button>
+        <span id="openapi-export-status" role="status" aria-live="polite"></span>
       </div>
       <nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav>
     </aside>
@@ -671,6 +676,8 @@ def index_html():
       const routeList = document.querySelector('#routes');
       const postmanExportButton = document.querySelector('#export-postman-collection');
       const postmanExportPanel = document.querySelector('#postman-export-panel');
+      const openapiExportButton = document.querySelector('#openapi-export-button');
+      const openapiExportStatus = document.querySelector('#openapi-export-status');
       const detail = document.querySelector('#detail');
       const sequenceView = document.querySelector('#sequence-view');
       const sequenceSteps = document.querySelector('#sequence-steps');
@@ -819,6 +826,75 @@ def index_html():
           const actions = postmanExportPanel.querySelector('details');
           if (actions) actions.open = true;
           postmanExportPanel.querySelector('input[type="text"]')?.focus();
+        }
+      });
+
+      openapiExportButton.addEventListener('click', async () => {
+        openapiExportButton.disabled = true;
+        openapiExportStatus.textContent = '正在生成 OpenAPI 文档…';
+        openapiExportStatus.className = '';
+        try {
+          const response = await fetch('/_mockdock/openapi-export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+          });
+          let result = null;
+          try { result = await response.json(); } catch (_) {}
+          if (!response.ok) {
+            const message = result && typeof result.error === 'string' ? result.error : 'HTTP ' + response.status;
+            throw new Error(message);
+          }
+          if (!result || typeof result !== 'object' || Array.isArray(result)) {
+            throw new Error('服务器未返回有效的 OpenAPI JSON 文档');
+          }
+
+          const hasWrappedDocument = Object.prototype.hasOwnProperty.call(result, 'document');
+          let openapiDocument = hasWrappedDocument ? result.document : result;
+          if (typeof openapiDocument === 'string') {
+            try { openapiDocument = JSON.parse(openapiDocument); } catch (_) {
+              throw new Error('服务器返回的 OpenAPI 文档不是有效 JSON');
+            }
+          }
+          if (!openapiDocument || typeof openapiDocument !== 'object' || Array.isArray(openapiDocument)) {
+            throw new Error('服务器未返回有效的 OpenAPI JSON 文档');
+          }
+          if (!hasWrappedDocument && Object.prototype.hasOwnProperty.call(openapiDocument, 'warnings')) {
+            openapiDocument = { ...openapiDocument };
+            delete openapiDocument.warnings;
+          }
+
+          const blob = new Blob([JSON.stringify(openapiDocument, null, 2)], { type: 'application/json;charset=utf-8' });
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const suggestedName = openapiDocument.info && typeof openapiDocument.info.title === 'string' ? openapiDocument.info.title : 'mockdock-openapi';
+          const fileName = suggestedName.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() || 'mockdock-openapi';
+          link.href = downloadUrl;
+          link.download = fileName + '.openapi.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+
+          const warningValues = Array.isArray(result.warnings) ? result.warnings : (result.warnings ? [result.warnings] : []);
+          const warnings = warningValues.map(item => {
+            if (typeof item === 'string') return item;
+            if (item && typeof item.message === 'string') return item.message;
+            try { return JSON.stringify(item); } catch (_) { return String(item); }
+          }).filter(Boolean);
+          if (warnings.length) {
+            openapiExportStatus.textContent = 'OpenAPI 文档已下载。导出提示：' + warnings.join('；');
+            openapiExportStatus.className = 'warning';
+          } else {
+            openapiExportStatus.textContent = 'OpenAPI 文档已下载。';
+            openapiExportStatus.className = '';
+          }
+        } catch (error) {
+          const message = error instanceof TypeError
+            ? '无法连接到 Mock 服务，请确认服务仍在运行。'
+            : (error && error.message ? error.message : '请稍后重试。');
+          openapiExportStatus.textContent = '导出失败：' + message;
+          openapiExportStatus.className = 'error';
+        } finally {
+          openapiExportButton.disabled = false;
         }
       });
 

@@ -143,16 +143,41 @@ def _operation_sample(operation: dict[str, Any], document: dict[str, Any], key: 
     return _media_example(media, document)
 
 
-def _response(operation: dict[str, Any], document: dict[str, Any]) -> tuple[int, Any]:
+def _response(operation: dict[str, Any], document: dict[str, Any]) -> tuple[int, Any, bool]:
     responses = operation.get("responses", {})
     if not isinstance(responses, dict) or not responses:
-        return 200, {}
+        return 200, {}, False
     status = next((code for code in ("200", "201", "202", "default") if code in responses), next(iter(responses)))
     response = _resolve_ref(responses[status], document)
     status_code = int(status) if str(status).isdigit() else 200
     if not isinstance(response, dict):
-        return status_code, {}
-    return status_code, _operation_sample({"response": response}, document, "response")
+        return status_code, {}, False
+    content = response.get("content")
+    has_example = False
+    if isinstance(content, dict):
+        for media in content.values():
+            media = _resolve_ref(media, document)
+            if not isinstance(media, dict):
+                continue
+            if "example" in media:
+                has_example = True
+                break
+            examples = media.get("examples")
+            if isinstance(examples, dict) and any(
+                isinstance(resolved_example := _resolve_ref(example, document), dict)
+                and "value" in resolved_example
+                for example in examples.values()
+            ):
+                has_example = True
+                break
+            schema = _resolve_ref(media.get("schema", {}), document)
+            if isinstance(schema, dict) and any(
+                key in schema
+                for key in ("type", "properties", "enum", "const", "default", "example", "allOf", "oneOf", "anyOf")
+            ):
+                has_example = True
+                break
+    return status_code, _operation_sample({"response": response}, document, "response"), has_example
 
 
 def _route_pattern(path: str) -> re.Pattern[str]:
@@ -186,7 +211,7 @@ def _build_routes(document: dict[str, Any]) -> list[dict[str, Any]]:
         for method, operation in path_item.items():
             if method.lower() not in HTTP_METHODS or not isinstance(operation, dict):
                 continue
-            status, response_example = _response(operation, document)
+            status, response_example, response_example_configured = _response(operation, document)
             routes.append(
                 {
                     "method": method.upper(),
@@ -195,6 +220,7 @@ def _build_routes(document: dict[str, Any]) -> list[dict[str, Any]]:
                     "request_example": _operation_sample(operation, document, "requestBody"),
                     "request_examples": generate_request_example(document, path, operation),
                     "response_example": response_example,
+                    "response_example_configured": response_example_configured,
                     "status": status,
                     "pattern": _route_pattern(path),
                     "operation": operation,
@@ -400,6 +426,14 @@ def _import_route(value: Any) -> dict[str, Any]:
         raise ValueError("响应状态码必须是 100 到 599 之间的整数")
     request_example = value.get("request_example", {})
     request_examples = value.get("request_examples", {"parameters": []})
+    configured_value = value.get("response_example_configured")
+    if configured_value is not None and not isinstance(configured_value, bool):
+        raise ValueError("response_example_configured 必须是布尔值")
+    # Older persisted routes predate this marker, so retain their historical
+    # behavior by inferring configuration from the presence of response_example.
+    response_example_configured = (
+        configured_value if isinstance(configured_value, bool) else "response_example" in value
+    )
     response_example = value.get("response_example", {})
     summary = value.get("summary", "")
     if not isinstance(summary, str):
@@ -417,6 +451,7 @@ def _import_route(value: Any) -> dict[str, Any]:
         "request_example": request_example,
         "request_examples": request_examples,
         "response_example": response_example,
+        "response_example_configured": response_example_configured,
         "response_preview": json.dumps(response_example, ensure_ascii=False, separators=(",", ":")),
         "status": status,
         "pattern": _route_pattern(path),
@@ -427,6 +462,37 @@ def _import_route(value: Any) -> dict[str, Any]:
 
 def _openapi_import_conflict_key(route: dict[str, Any]) -> tuple[str, str]:
     return route["method"].upper(), _route_pattern(route["path"].rstrip("/")).pattern
+
+
+def _without_generated_default_variant(
+    route: dict[str, Any], variants: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Remove only the runtime fallback that the variant store creates for every route."""
+    if route.get("response_example_configured") is not False:
+        return variants
+    operation = route.get("operation")
+    extension = operation.get("x-mockdock-scenarios") if isinstance(operation, dict) else None
+    scenarios = extension.get("scenarios") if isinstance(extension, dict) else None
+    if isinstance(scenarios, dict) and scenarios:
+        return variants
+    return [
+        variant
+        for variant in variants
+        if not (
+            variant.get("id") == "default"
+            and variant.get("name") == "default"
+            and variant.get("description") == "默认响应"
+            and variant.get("status") == route.get("status")
+            and variant.get("headers") == route.get("response_headers", {})
+            and variant.get("body") == route.get("response_example", {})
+            and variant.get("latency_ms") == 0
+            and variant.get("latency_mode") == "fixed"
+            and variant.get("latency_min_ms") == 0
+            and variant.get("latency_max_ms") == 0
+            and variant.get("enabled") is True
+            and variant.get("body_type") == route.get("body_type", "json")
+        )
+    ]
 
 
 def _load_openapi_import_routes(store_path: Path | None, existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -451,7 +517,16 @@ def _load_openapi_import_routes(store_path: Path | None, existing: list[dict[str
 def _persist_openapi_import_routes(store_path: Path | None, routes: list[dict[str, Any]]) -> str:
     if store_path is None:
         return "仅保存在当前进程中"
-    fields = ("method", "path", "summary", "request_example", "request_examples", "response_example", "status")
+    fields = (
+        "method",
+        "path",
+        "summary",
+        "request_example",
+        "request_examples",
+        "response_example",
+        "response_example_configured",
+        "status",
+    )
     payload = json.dumps(
         {"routes": [{key: route[key] for key in fields} for route in routes if route.get("openapi_imported")]},
         ensure_ascii=False,
@@ -1739,6 +1814,104 @@ def _handler(
             self._send_json({"changes": compare_openapi_documents(before, after)})
             return True
 
+        def _openapi_export_api(self, path: str, method: str) -> bool:
+            if path != "/_mockdock/openapi-export":
+                return False
+            if method != "POST":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+
+            title = payload.get("title")
+            version = payload.get("version")
+            route_ids = payload.get("route_ids")
+            if title is not None and not isinstance(title, str):
+                self._send_json({"error": "标题必须是文本"}, 400)
+                return True
+            if version is not None and not isinstance(version, str):
+                self._send_json({"error": "版本必须是文本"}, 400)
+                return True
+            if route_ids is not None and (
+                not isinstance(route_ids, list)
+                or any(not isinstance(identifier, str) for identifier in route_ids)
+            ):
+                self._send_json({"error": "route_ids 必须是字符串数组"}, 400)
+                return True
+
+            variants_by_id = {
+                item["id"]: item for item in variant_store.list_routes(openapi_routes)
+            }
+            selected_route_ids = None
+            if route_ids is not None:
+                selected_route_ids = set()
+                for identifier in route_ids:
+                    method_name, separator, route_path = identifier.partition(" ")
+                    selected_route_ids.add(
+                        f"{method_name.upper()} {route_path}" if separator else identifier
+                    )
+
+            export_routes = []
+            for route in openapi_routes:
+                identifier = route_id(route)
+                if selected_route_ids is not None and identifier not in selected_route_ids:
+                    continue
+                item = {
+                    key: route.get(key)
+                    for key in (
+                        "method",
+                        "path",
+                        "summary",
+                        "operation",
+                        "request_example",
+                        "request_examples",
+                        "response_example",
+                        "response_example_configured",
+                        "response_preview",
+                        "response_headers",
+                        "status",
+                        "body_type",
+                    )
+                }
+                item["id"] = identifier
+                configured = variants_by_id.get(identifier)
+                if configured is not None:
+                    variants = _without_generated_default_variant(
+                        route, configured["variants"]
+                    )
+                    if variants:
+                        item["variants"] = variants
+                        item["selected"] = configured["selected"]
+                export_routes.append(item)
+
+            if route_ids is not None and not export_routes:
+                self._send_json({"error": "所选路由不存在"}, 404)
+                return True
+
+            from mockdock.openapi_export import export_openapi_with_warnings
+
+            try:
+                exported_document, warnings = export_openapi_with_warnings(
+                    document,
+                    export_routes,
+                    title=title,
+                    version=version,
+                )
+            except ValueError as error:
+                self._send_json({"error": str(error)}, 400)
+                return True
+            response: dict[str, Any] = {"document": exported_document}
+            if warnings:
+                response["warnings"] = warnings
+            self._send_json(response)
+            return True
+
         def _postman_export_api(self, path: str, method: str) -> bool:
             if path != "/_mockdock/postman-export":
                 return False
@@ -2138,6 +2311,8 @@ def _handler(
             if self._webhook_api(path, method):
                 return
             if self._openapi_diff_api(path, method):
+                return
+            if self._openapi_export_api(path, method):
                 return
             if self._postman_export_api(path, method):
                 return
