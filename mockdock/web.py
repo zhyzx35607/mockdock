@@ -179,6 +179,18 @@ def index_html():
     .request-log-copy { margin-top: 12px; }
     .request-log-replay, .request-log-curl-copy { margin: 12px 8px 0 0; }
     .request-log-curl-warning { margin: 6px 0 0; color: #8a5c1a; font-size: 12px; line-height: 1.5; }
+    .request-log-editor { margin-top: 14px; padding: 12px; border: 1px solid #dce5e9; border-radius: 6px; background: #fbfcfd; }
+    .request-log-editor h3 { margin-bottom: 10px; }
+    .request-log-editor-grid { display: grid; grid-template-columns: minmax(120px, .3fr) minmax(0, 1fr); gap: 9px 12px; }
+    .request-log-editor-field { display: grid; gap: 5px; color: #52616d; font-size: 12px; }
+    .request-log-editor-field input, .request-log-editor-field textarea { width: 100%; min-width: 0; margin: 0; font: 12px/1.5 "IBM Plex Mono", monospace; }
+    .request-log-editor-field textarea { min-height: 72px; resize: vertical; }
+    .request-log-editor-field-wide { grid-column: 1 / -1; }
+    .request-log-editor-status { display: inline-block; margin-left: 8px; color: #52616d; font-size: 12px; }
+    .request-log-editor-status.error { color: #ae3434; }
+    .request-log-editor-result { margin-top: 10px; }
+    .request-log-replay-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .request-log-editor-hint { margin: 8px 0 0; color: #8a5c1a; font-size: 12px; line-height: 1.5; }
     .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
     .route-request-history h2 { margin: 0 0 10px; }
     .route-request-history .request-record { margin-top: 8px; }
@@ -349,7 +361,7 @@ def index_html():
     #openapi-status { color: #71808c; font-size: 13px; }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .playback-step { grid-template-columns: 1fr; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
     @media (max-width: 760px) { .openapi-route-fields { grid-template-columns: 1fr; } .openapi-route-fields .wide { grid-column: auto; } }
-    @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } }
+    @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } .request-log-replay-comparison { grid-template-columns: 1fr; } .request-log-editor-grid { grid-template-columns: 1fr; } .request-log-editor-field-wide { grid-column: auto; } }
     .capture-page { display: block !important; }
     .capture-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
     .capture-toolbar h1 { margin-right: auto; }
@@ -869,6 +881,8 @@ def index_html():
       let selectedRequestStatus = 'all';
       let activeRequestReplay = null;
       let activeRouteHistoryRefresh = null;
+      const requestLogDrafts = new Map();
+      const requestLogReplayResults = new Map();
       let webhookCaptureEndpoints = [];
       let selectedWebhookCaptureId = '';
       let selectedWebhookCaptureRequestId = '';
@@ -986,6 +1000,284 @@ def index_html():
       function formatRequestLogValue(value) {
         if (value === undefined || value === null || value === '') return '（空）';
         return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      }
+
+      function isSensitiveRequestLogName(value) {
+        const normalized = String(value).replace(/([a-z0-9])([A-Z])/g, '$1_$2');
+        return /(?:^|[^a-z0-9])(?:auth|authorization|authentication|token|secret|password|passwd|credential|api[-_]?key|access[-_]?key|cookie|session|signature|private[-_]?key)(?:$|[^a-z0-9])/i.test(normalized);
+      }
+
+      function redactRequestLogValue(value) {
+        if (Array.isArray(value)) return value.map(redactRequestLogValue);
+        if (value && typeof value === 'object') {
+          return Object.fromEntries(Object.entries(value).map(([name, item]) => [
+            name,
+            isSensitiveRequestLogName(name) ? '[已脱敏]' : redactRequestLogValue(item)
+          ]));
+        }
+        if (typeof value !== 'string' || !value) return value;
+        try {
+          const parsed = JSON.parse(value);
+          if (parsed && typeof parsed === 'object') return JSON.stringify(redactRequestLogValue(parsed), null, 2);
+        } catch (_) {}
+        return value.split(/\r?\n/).map(line => {
+          const match = line.match(/^(\s*['\"]?([\w.-]+)['\"]?\s*[:=]\s*)(.*)$/);
+          return match && isSensitiveRequestLogName(match[2]) ? match[1] + '[已脱敏]' : line;
+        }).join('\n');
+      }
+
+      function requestHistoryResponse(request) {
+        const response = request.original_response || request.logged_response || request.response_details || request.response || {};
+        const hasSnapshot = Boolean(response && typeof response === 'object'
+          && Object.prototype.hasOwnProperty.call(response, 'status')
+          && Object.prototype.hasOwnProperty.call(response, 'headers')
+          && Object.prototype.hasOwnProperty.call(response, 'body')
+          && Object.prototype.hasOwnProperty.call(response, 'body_exists'));
+        const bodyExists = response.body_exists === undefined
+          ? Object.prototype.hasOwnProperty.call(response, 'body')
+            || Object.prototype.hasOwnProperty.call(request, 'response_body')
+          : Boolean(response.body_exists);
+        const body = Object.prototype.hasOwnProperty.call(response, 'body') ? response.body : request.response_body;
+        const headers = response.headers || request.response_headers;
+        const status = response.status ?? request.response_status ?? request.status;
+        return {
+          status: status === undefined || status === null ? null : status,
+          headers: headers && typeof headers === 'object' ? redactRequestLogValue(headers) : null,
+          body: bodyExists ? redactRequestLogValue(body) : null,
+          bodyExists,
+          body_type: response.body_type || request.response_body_type || null,
+          name: response.name || request.response_name || null,
+          id: response.id || request.response_variant_id || null,
+          hasSnapshot
+        };
+      }
+
+      function normalizedReplayResponse(result, httpStatus) {
+        const outer = result && typeof result === 'object' ? result : {};
+        const response = outer.response || outer.replayed_response || (outer.result && outer.result.response) || outer;
+        const bodyExists = response.body_exists === undefined
+          ? Object.prototype.hasOwnProperty.call(response, 'body')
+            || Object.prototype.hasOwnProperty.call(response, 'response_body')
+          : Boolean(response.body_exists);
+        const body = Object.prototype.hasOwnProperty.call(response, 'body')
+          ? response.body
+          : (Object.prototype.hasOwnProperty.call(response, 'response_body') ? response.response_body : outer.error);
+        const status = response.status ?? response.response_status ?? outer.response_status ?? outer.status ?? httpStatus;
+        return {
+          status: status === undefined || status === null ? null : status,
+          headers: redactRequestLogValue(response.headers || response.response_headers || outer.response_headers || outer.headers || null),
+          body: bodyExists || outer.error ? redactRequestLogValue(body) : null,
+          bodyExists: bodyExists || Boolean(outer.error),
+          body_type: response.body_type || outer.body_type || null,
+          name: response.name || null,
+          id: response.id || response.variant_id || null,
+          hasSnapshot: Boolean(response && typeof response === 'object'
+            && Object.prototype.hasOwnProperty.call(response, 'status')
+            && Object.prototype.hasOwnProperty.call(response, 'headers')
+            && Object.prototype.hasOwnProperty.call(response, 'body')
+            && Object.prototype.hasOwnProperty.call(response, 'body_exists'))
+        };
+      }
+
+      function appendRequestHistoryResponse(content, title, response, emptyMessage) {
+        const section = el('section', undefined, 'request-log-detail request-log-response-detail');
+        const value = {};
+        if (response.status !== null && response.status !== undefined) value.status = response.status;
+        if (response.body_type) value.body_type = response.body_type;
+        if (response.name) value.name = response.name;
+        if (response.id) value.variant_id = response.id;
+        if (response.headers && typeof response.headers === 'object') value.headers = redactRequestLogValue(response.headers);
+        value.body = response.bodyExists ? redactRequestLogValue(response.body) : emptyMessage;
+        section.append(el('h3', title));
+        if (response.hasSnapshot === false) {
+          section.append(el('p', '此历史记录没有完整响应快照；以下内容可能缺少响应头或响应体。', 'request-log-editor-hint'));
+        }
+        section.append(el('pre', formatRequestLogValue(value)));
+        content.append(section);
+      }
+
+      function requestHistoryBodyText(body) {
+        if (body === undefined) return '';
+        if (body === null) return 'null';
+        return typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+      }
+
+      function requestHistoryBodyType(request) {
+        const knownType = String(request.body_type || '').toLowerCase();
+        if (['json', 'text', 'none'].includes(knownType)) return knownType;
+        const headers = request.headers && typeof request.headers === 'object' ? request.headers : {};
+        const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1] || '';
+        const mediaType = String(contentType).split(';', 1)[0].trim().toLowerCase();
+        const isJson = mediaType === 'application/json' || mediaType.endsWith('+json');
+        if (request.body === undefined) return 'none';
+        if (request.body === null) return isJson ? 'json' : 'none';
+        if (request.body === '') return 'none';
+        if (typeof request.body !== 'string') return 'json';
+        return isJson ? 'json' : 'text';
+      }
+
+      function requestHistoryDraft(request) {
+        const savedDraft = requestLogDrafts.get(String(request.id));
+        if (savedDraft) return { ...savedDraft, body_type: savedDraft.body_type || requestHistoryBodyType(request) };
+        return {
+          method: request.method || 'GET',
+          path: request.path || '',
+          query: JSON.stringify(request.query || {}, null, 2),
+          headers: JSON.stringify(request.headers || {}, null, 2),
+          body: requestHistoryBodyText(request.body),
+          body_type: requestHistoryBodyType(request)
+        };
+      }
+
+      function parseRequestHistoryObject(value, label) {
+        let parsed;
+        try { parsed = JSON.parse(value || '{}'); } catch (_) {
+          throw new Error(label + '必须是有效 JSON');
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error(label + '必须是 JSON 对象');
+        }
+        return parsed;
+      }
+
+      function renderRequestHistoryReplayResult(target, request, result) {
+        target.replaceChildren();
+        if (result?.replay_request_id !== undefined && result?.replay_request_id !== null) {
+          target.append(el('p', '重放请求 ID：' + result.replay_request_id, 'request-log-replay-id'));
+        }
+        const comparison = el('div', undefined, 'request-log-replay-comparison');
+        const original = result?.original_response || requestHistoryResponse(request);
+        appendRequestHistoryResponse(comparison, '原始响应', original, '历史记录中没有保存响应体');
+        appendRequestHistoryResponse(comparison, '重放响应', result?.replay_response || {}, result ? '服务器未返回响应体' : '尚未重放');
+        target.append(comparison);
+      }
+
+      function appendRequestHistoryEditor(content, request) {
+        const editor = el('section', undefined, 'request-log-editor');
+        editor.append(el('h3', '编辑请求并直接重放'));
+        const grid = el('div', undefined, 'request-log-editor-grid');
+        const draft = requestHistoryDraft(request);
+        const fields = {};
+        const addField = (label, tag, key, wide = false) => {
+          const wrapper = el('label', undefined, 'request-log-editor-field' + (wide ? ' request-log-editor-field-wide' : ''));
+          wrapper.append(el('span', label));
+          const input = el(tag, undefined, 'request-log-edit-' + key);
+          input.setAttribute('aria-label', label);
+          if (tag === 'input') input.type = 'text';
+          else if (tag === 'textarea') input.spellcheck = false;
+          input.value = draft[key];
+          wrapper.append(input);
+          grid.append(wrapper);
+          fields[key] = input;
+        };
+        addField('方法', 'input', 'method');
+        addField('路径', 'input', 'path');
+        addField('查询参数 JSON', 'textarea', 'query', true);
+        addField('请求头 JSON', 'textarea', 'headers', true);
+        addField('请求体（JSON 或文本）', 'textarea', 'body', true);
+        const bodyTypeWrapper = el('label', undefined, 'request-log-editor-field');
+        bodyTypeWrapper.append(el('span', '请求体类型'));
+        const bodyType = el('select', undefined, 'request-log-edit-body_type');
+        bodyType.setAttribute('aria-label', '请求体类型');
+        [['none', '无请求体'], ['json', 'JSON'], ['text', '文本']].forEach(([value, label]) => {
+          const option = el('option', label);
+          option.value = value;
+          bodyType.append(option);
+        });
+        bodyType.value = draft.body_type;
+        bodyTypeWrapper.append(bodyType);
+        grid.append(bodyTypeWrapper);
+        fields.body_type = bodyType;
+        editor.append(grid);
+        if (request.body_replayable === false) {
+          editor.append(el('p', request.body_replay_reason || '原请求体未保存，请填写可重放的文本或 JSON 请求体。', 'request-log-editor-hint'));
+        }
+        const replayButton = el('button', '编辑后重放', 'primary request-log-editor-replay');
+        replayButton.type = 'button';
+        const status = el('span', '', 'request-log-editor-status');
+        status.setAttribute('role', 'status');
+        const result = el('div', undefined, 'request-log-editor-result');
+        renderRequestHistoryReplayResult(result, request, requestLogReplayResults.get(String(request.id)));
+        const saveDraft = () => {
+          requestLogDrafts.set(String(request.id), {
+            method: fields.method.value,
+            path: fields.path.value,
+            query: fields.query.value,
+            headers: fields.headers.value,
+            body: fields.body.value,
+            body_type: fields.body_type.value
+          });
+        };
+        Object.values(fields).forEach(input => input.addEventListener('input', saveDraft));
+        replayButton.addEventListener('click', async () => {
+          replayButton.disabled = true;
+          status.className = 'request-log-editor-status';
+          status.textContent = '正在重放…';
+          try {
+            const method = fields.method.value.trim().toUpperCase();
+            const path = fields.path.value.trim();
+            if (!method) throw new Error('请填写请求方法');
+            if (!path.startsWith('/')) throw new Error('路径必须以 / 开头');
+            const query = parseRequestHistoryObject(fields.query.value, '查询参数');
+            const headers = parseRequestHistoryObject(fields.headers.value, '请求头');
+            let bodyType = fields.body_type.value;
+            const rawBody = fields.body.value;
+            let body = null;
+            if (rawBody === '') {
+              bodyType = 'none';
+            } else if (bodyType === 'json') {
+              try { body = JSON.parse(rawBody); } catch (_) {
+                throw new Error('JSON 请求体必须是有效 JSON');
+              }
+            } else if (bodyType === 'text') {
+              body = rawBody;
+            }
+            fields.body_type.value = bodyType;
+            const payload = { method, path, query, headers, body_type: bodyType, body };
+            requestLogDrafts.set(String(request.id), {
+              method, path, query: fields.query.value, headers: fields.headers.value,
+              body: fields.body.value, body_type: bodyType
+            });
+            const response = await fetch('/_mockdock/request-log/' + encodeURIComponent(request.id) + '/replay', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            let responseBody;
+            const responseText = await response.text();
+            try { responseBody = responseText ? JSON.parse(responseText) : {}; }
+            catch (_) { responseBody = { body: responseText }; }
+            const originalResponse = responseBody.original_response
+              ? normalizedReplayResponse(responseBody.original_response, null)
+              : requestHistoryResponse(request);
+            const replayResponse = normalizedReplayResponse(
+              responseBody.replay_response || responseBody.response || responseBody,
+              response.status
+            );
+            const replayResult = {
+              replay_request_id: responseBody.replay_request_id,
+              original_response: originalResponse,
+              replay_response: replayResponse
+            };
+            requestLogReplayResults.set(String(request.id), replayResult);
+            renderRequestHistoryReplayResult(result, request, replayResult);
+            if (!response.ok) {
+              const message = responseBody && typeof responseBody.error === 'string'
+                ? responseBody.error
+                : 'HTTP ' + response.status;
+              throw new Error(message);
+            }
+            status.textContent = '重放完成';
+            await loadRequestLog();
+          } catch (error) {
+            status.className = 'request-log-editor-status error';
+            status.textContent = '重放失败：' + error.message;
+          } finally {
+            replayButton.disabled = false;
+          }
+        });
+        editor.append(replayButton, status, result);
+        content.append(editor);
       }
 
       function requestRouteKey(request) {
@@ -1106,15 +1398,8 @@ def index_html():
           addDetail('查询参数', request.query);
           addDetail('请求头', request.headers);
           addDetail('请求体', request.body);
-          if (requestResponseStatus(request) !== null) addDetail('响应状态', 'HTTP ' + requestResponseStatus(request));
-          const response = request.response || {};
-          const responseVariantId = request.response_variant_id || response.id;
-          if (response.name || responseVariantId) {
-            const responseLabel = response.name || responseVariantId;
-            addDetail('命中响应', responseVariantId && response.name
-              ? responseLabel + '（变体 ID：' + responseVariantId + '）'
-              : responseLabel);
-          }
+          addDetail('响应状态', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request));
+          appendRequestHistoryResponse(content, '原始响应', requestHistoryResponse(request), '历史记录中没有保存响应体');
           if (request.ordered_playback_step !== undefined && request.ordered_playback_step !== null) {
             const playbackMode = request.ordered_playback_mode === 'loop' ? '循环播放' : '完成后保持最后一步';
             addDetail('顺序播放进度', '第 ' + request.ordered_playback_step + ' 步 / ' + request.ordered_playback_step_total
@@ -1147,6 +1432,7 @@ def index_html():
           content.append(copyButton);
           appendRequestCurlPreview(content, request);
           content.append(replayButton);
+          appendRequestHistoryEditor(content, request);
           record.append(content);
           requestLogList.append(record);
         });
@@ -5092,7 +5378,8 @@ def index_html():
             addDetail('查询参数', request.query);
             addDetail('请求头', request.headers);
             addDetail('请求体', request.body);
-            if (statusCode !== null) addDetail('响应状态', 'HTTP ' + statusCode);
+            addDetail('响应状态', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request));
+            appendRequestHistoryResponse(content, '原始响应', requestHistoryResponse(request), '历史记录中没有保存响应体');
             const replayAvailable = requestReplayRouteIndex(request) >= 0;
             const replayButton = el('button', replayAvailable ? '填入试请求' : '无对应接口', 'secondary request-log-replay');
             replayButton.type = 'button';
@@ -5101,6 +5388,7 @@ def index_html():
             replayButton.addEventListener('click', () => replayRequestInTryIt(request));
             appendRequestCurlPreview(content, request);
             content.append(replayButton);
+            appendRequestHistoryEditor(content, request);
             record.append(content);
             routeHistoryList.append(record);
           });

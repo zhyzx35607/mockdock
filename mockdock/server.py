@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import tempfile
 import threading
 import time
 import unicodedata
+from copy import deepcopy
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -36,6 +38,12 @@ from mockdock.redaction import (
     REDACTED_VALUE,
     is_sensitive_name as _is_sensitive_example_name,
     redact_sensitive_fields as _redact_curl_example,
+)
+from mockdock.request_history_replay import (
+    RequestReplayError,
+    prepare_request_replay,
+    redact_replay_body,
+    redact_request_replay,
 )
 from mockdock.webhook import playground
 from mockdock.webhook_capture import WebhookCaptureStore
@@ -835,6 +843,7 @@ def _handler(
     request_log: list[dict[str, Any]] = []
     request_log_lock = threading.Lock()
     request_log_next_id = 1
+    pending_replay_tokens: dict[str, int | None] = {}
     saved_har_entries: list[dict[str, Any]] = []
     for route in har_routes:
         saved_har_entries.append(
@@ -1828,6 +1837,23 @@ def _handler(
             nonlocal request_log_next_id
             with request_log_lock:
                 logged_request_id = request_log_next_id
+                request_headers = {
+                    name: value
+                    for name, value in self.headers.items()
+                    if name.lower() != "x-mockdock-replay-token"
+                }
+                content_type = self.headers.get("Content-Type", "")
+                media_type = content_type.split(";", 1)[0].strip().lower()
+                if body is None:
+                    body_type = "none"
+                elif (
+                    isinstance(body, (dict, list, bool, int, float))
+                    or media_type == "application/json"
+                    or media_type.endswith("+json")
+                ):
+                    body_type = "json"
+                else:
+                    body_type = "text"
                 entry = {
                     "id": logged_request_id,
                     "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -1835,7 +1861,8 @@ def _handler(
                     "path": path,
                     "route": route["path"],
                     "query": _redact_curl_example(query),
-                    "headers": _redact_curl_example(dict(self.headers.items())),
+                    "headers": _redact_curl_example(request_headers),
+                    "body_type": body_type,
                     **getattr(
                         self,
                         "_request_log_body",
@@ -1852,6 +1879,9 @@ def _handler(
                 request_log_next_id += 1
                 if len(request_log) > REQUEST_LOG_LIMIT:
                     del request_log[:-REQUEST_LOG_LIMIT]
+                replay_token = getattr(self, "_mockdock_replay_token", None)
+                if replay_token in pending_replay_tokens:
+                    pending_replay_tokens[replay_token] = logged_request_id
             return logged_request_id
 
         def _webhook_api(self, path: str, method: str) -> bool:
