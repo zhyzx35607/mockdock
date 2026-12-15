@@ -301,6 +301,37 @@ def index_html():
     .acceptance-difference-path { padding-top: 2px; color: #455764; font: 12px/1.5 "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
     .acceptance-empty { padding: 18px; border: 1px dashed #d5dde2; border-radius: 7px; color: #778692; text-align: center; }
     @media (max-width: 760px) { .acceptance-view { padding: 12px; } .acceptance-panel { padding: 18px; } .acceptance-toolbar h1 { width: 100%; } .acceptance-result-content, .acceptance-difference { grid-template-columns: 1fr; } }
+    .rate-limit-recovery-view { display: block; max-width: 1440px; margin: 0 auto; padding: 22px; }
+    .rate-limit-recovery-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .rate-limit-recovery-toolbar, .rate-limit-recovery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+    .rate-limit-recovery-toolbar h1 { margin: 0 auto 0 0; }
+    .rate-limit-recovery-toolbar button, .rate-limit-recovery-actions button { min-height: 38px; padding: 0 13px; border: 1px solid #cfd7dd; border-radius: 6px; color: #344754; background: #fff; font: inherit; cursor: pointer; }
+    .rate-limit-recovery-actions button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .rate-limit-recovery-toolbar button:disabled, .rate-limit-recovery-actions button:disabled { opacity: .55; cursor: wait; }
+    .rate-limit-recovery-route { max-width: 620px; }
+    .rate-limit-recovery-overview { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 16px; color: #526371; font-size: 13px; }
+    .rate-limit-recovery-badge { padding: 4px 9px; border-radius: 5px; color: #526371; background: #eef2f4; font-size: 12px; font-weight: 650; }
+    .rate-limit-recovery-badge.enabled { color: #35634f; background: #edf8f2; }
+    .rate-limit-recovery-badge.completed { color: #285a82; background: #edf5fb; }
+    .rate-limit-recovery-progress { margin: 10px 0 16px; }
+    .rate-limit-recovery-progress-label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 7px; color: #526371; font-size: 13px; }
+    .rate-limit-recovery-progress-track { height: 9px; overflow: hidden; border-radius: 6px; background: #e8edef; }
+    .rate-limit-recovery-progress-fill { height: 100%; border-radius: inherit; background: #167b60; transition: width .2s ease; }
+    .rate-limit-recovery-steps { display: grid; gap: 9px; margin: 16px 0; padding: 0; list-style: none; }
+    .rate-limit-recovery-step { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 12px; border: 1px solid #dfe6ea; border-radius: 8px; background: #fff; }
+    .rate-limit-recovery-step-number { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: #526371; background: #eef2f4; font-size: 13px; font-weight: 700; }
+    .rate-limit-recovery-step.completed .rate-limit-recovery-step-number { color: #fff; background: #167b60; }
+    .rate-limit-recovery-step.current { border-color: #8ab6a7; background: #f5faf7; }
+    .rate-limit-recovery-step.failed { border-color: #e5b3ad; background: #fff9f8; }
+    .rate-limit-recovery-step-name { min-width: 0; overflow-wrap: anywhere; color: #263642; font-size: 14px; font-weight: 600; }
+    .rate-limit-recovery-step-status { color: #71808c; font-size: 12px; white-space: nowrap; }
+    .rate-limit-recovery-step.completed .rate-limit-recovery-step-status { color: #35634f; }
+    .rate-limit-recovery-step.current .rate-limit-recovery-step-status { color: #167b60; }
+    .rate-limit-recovery-step.failed .rate-limit-recovery-step-status { color: #ae3434; }
+    .rate-limit-recovery-status { min-height: 20px; margin: 12px 0 0; color: #71808c; font-size: 13px; }
+    .rate-limit-recovery-status.error { color: #ae3434; }
+    .rate-limit-recovery-empty { padding: 20px; border: 1px dashed #d5dde2; border-radius: 7px; color: #778692; text-align: center; }
+    @media (max-width: 760px) { .rate-limit-recovery-view { padding: 12px; } .rate-limit-recovery-panel { padding: 18px; } .rate-limit-recovery-toolbar h1 { width: 100%; } .rate-limit-recovery-step { grid-template-columns: 30px minmax(0, 1fr); } .rate-limit-recovery-step-status { grid-column: 2; } }
     @media (max-width: 760px) { .state-view { padding: 12px; } .state-panel { padding: 18px; } .state-toolbar h1 { width: 100%; } .state-mapping { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
@@ -391,6 +422,7 @@ def index_html():
     <button id="routes-tab" class="active" type="button">接口试跑</button>
     <button id="curl-import-tab" type="button">导入 curl</button>
     <button id="sequences-tab" type="button">流程演练</button>
+    <button id="rate-limit-recovery-tab" type="button">限流恢复演练</button>
     <button id="comparison-tab" type="button">版本对比</button>
     <button id="openapi-import-tab" type="button">导入 OpenAPI</button>
     <button id="import-tab" type="button">导入 HAR</button>
@@ -550,6 +582,22 @@ def index_html():
       <section id="sequence-results" class="sequence-results" aria-live="polite"></section>
     </div>
   </section>
+  <main id="rate-limit-recovery-page" class="rate-limit-recovery-view" hidden>
+    <section class="rate-limit-recovery-panel" aria-labelledby="rate-limit-recovery-title">
+      <div class="rate-limit-recovery-toolbar">
+        <h1 id="rate-limit-recovery-title">限流恢复演练</h1>
+        <button id="reload-rate-limit-recovery" class="secondary" type="button">刷新状态</button>
+      </div>
+      <p class="subtitle">选择一个现有接口，启用限流恢复演练，并跟踪三个恢复步骤的进度。</p>
+      <label class="field rate-limit-recovery-route" for="rate-limit-recovery-route">选择接口<select id="rate-limit-recovery-route" aria-label="选择演练接口"><option value="">正在读取接口…</option></select></label>
+      <div id="rate-limit-recovery-detail" aria-live="polite"><div class="rate-limit-recovery-empty">正在读取限流恢复演练状态…</div></div>
+      <div class="rate-limit-recovery-actions">
+        <button id="enable-rate-limit-recovery" class="primary" type="button" disabled>启用演练</button>
+        <button id="reset-rate-limit-recovery" class="secondary" type="button" disabled>重置演练</button>
+      </div>
+      <p id="rate-limit-recovery-status" class="rate-limit-recovery-status" role="status" aria-live="polite"></p>
+    </section>
+  </main>
   <main id="comparison-page" class="diff-view" hidden>
     <section class="diff-panel" aria-labelledby="comparison-title">
       <h1 id="comparison-title">OpenAPI 版本对比</h1>
@@ -764,6 +812,17 @@ def index_html():
       const projectStateJson = document.querySelector('#project-state-json');
       const projectStateStatus = document.querySelector('#project-state-status');
       const sequencesTab = document.querySelector('#sequences-tab');
+      const rateLimitRecoveryTab = document.querySelector('#rate-limit-recovery-tab');
+      const rateLimitRecoveryPage = document.querySelector('#rate-limit-recovery-page');
+      const rateLimitRecoveryRouteSelect = document.querySelector('#rate-limit-recovery-route');
+      const rateLimitRecoveryDetail = document.querySelector('#rate-limit-recovery-detail');
+      const rateLimitRecoveryStatus = document.querySelector('#rate-limit-recovery-status');
+      const enableRateLimitRecoveryButton = document.querySelector('#enable-rate-limit-recovery');
+      const resetRateLimitRecoveryButton = document.querySelector('#reset-rate-limit-recovery');
+      const reloadRateLimitRecoveryButton = document.querySelector('#reload-rate-limit-recovery');
+      let rateLimitRecoveryRoutes = [];
+      let selectedRateLimitRecoveryRouteId = '';
+      let rateLimitRecoveryBusy = false;
       const importPage = document.querySelector('#import-page');
       const curlImportPage = document.querySelector('#curl-import-page');
       const routesTab = document.querySelector('#routes-tab');
@@ -1484,6 +1543,7 @@ def index_html():
         collectionsPage.hidden = page !== 'collections';
         acceptancePage.hidden = page !== 'acceptance';
         sequenceView.hidden = page !== 'sequences';
+        rateLimitRecoveryPage.hidden = page !== 'rate-limit-recovery';
         comparisonPage.hidden = page !== 'comparison';
         openapiImportPage.hidden = page !== 'openapi-import';
         importPage.hidden = page !== 'import';
@@ -1496,6 +1556,7 @@ def index_html():
         acceptanceTab.classList.toggle('active', page === 'acceptance');
         routesTab.classList.toggle('active', page === 'routes');
         sequencesTab.classList.toggle('active', page === 'sequences');
+        rateLimitRecoveryTab.classList.toggle('active', page === 'rate-limit-recovery');
         comparisonTab.classList.toggle('active', page === 'comparison');
         openapiImportTab.classList.toggle('active', page === 'openapi-import');
         importTab.classList.toggle('active', page === 'import');
@@ -1600,6 +1661,17 @@ def index_html():
           sequenceStatus.className = 'error';
         }
       });
+      rateLimitRecoveryTab.addEventListener('click', async () => {
+        showPage('rate-limit-recovery');
+        await loadRateLimitRecovery();
+      });
+      reloadRateLimitRecoveryButton.addEventListener('click', () => loadRateLimitRecovery());
+      rateLimitRecoveryRouteSelect.addEventListener('change', event => {
+        selectedRateLimitRecoveryRouteId = event.target.value;
+        renderRateLimitRecovery();
+      });
+      enableRateLimitRecoveryButton.addEventListener('click', () => updateRateLimitRecovery('enable'));
+      resetRateLimitRecoveryButton.addEventListener('click', () => updateRateLimitRecovery('reset'));
       importTab.addEventListener('click', () => showPage('import'));
       curlImportTab.addEventListener('click', () => showPage('curl-import'));
       playgroundTab.addEventListener('click', async () => {
@@ -2790,6 +2862,174 @@ def index_html():
         if (lastImported !== undefined) {
           showPage('routes');
           showRoute(lastImported);
+        }
+      }
+
+      async function rateLimitRecoveryApi(path, options) {
+        const response = await fetch(path, options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      function rateLimitRecoveryStepState(step, route, index, currentStepIndex) {
+        if (route.completed === true) return 'completed';
+        const status = String(step && step.status || '').trim().toLocaleLowerCase().replace(/[\s-]+/g, '_');
+        const completedStatuses = ['complete', 'completed', 'done', 'success', 'succeeded', 'passed'];
+        const currentStatuses = ['active', 'current', 'in_progress', 'running', 'retrying'];
+        const failedStatuses = ['error', 'errored', 'failed', 'failure'];
+        const skippedStatuses = ['skip', 'skipped'];
+        if (completedStatuses.includes(status)) return 'completed';
+        if (failedStatuses.includes(status)) return 'failed';
+        if (skippedStatuses.includes(status)) return 'skipped';
+        if (currentStatuses.includes(status)) return 'current';
+        if (route.enabled === true && index === currentStepIndex) return 'current';
+        return 'pending';
+      }
+
+      function rateLimitRecoveryStepLabel(state) {
+        return ({
+          completed: '已完成',
+          current: '进行中',
+          failed: '失败',
+          skipped: '已跳过',
+          pending: '未开始'
+        })[state] || '未开始';
+      }
+
+      function renderRateLimitRecovery() {
+        const currentId = String(selectedRateLimitRecoveryRouteId || '');
+        const route = rateLimitRecoveryRoutes.find(item => String(item.id) === currentId);
+        rateLimitRecoveryRouteSelect.replaceChildren();
+        if (!rateLimitRecoveryRoutes.length) {
+          const option = el('option', '没有可用接口');
+          option.value = '';
+          rateLimitRecoveryRouteSelect.append(option);
+        } else {
+          rateLimitRecoveryRoutes.forEach(item => {
+            const name = [item.method, item.path].filter(Boolean).join(' ');
+            const option = el('option', name || String(item.id));
+            option.value = String(item.id);
+            if (String(item.id) === currentId) option.selected = true;
+            rateLimitRecoveryRouteSelect.append(option);
+          });
+        }
+        rateLimitRecoveryRouteSelect.value = route ? String(route.id) : '';
+        rateLimitRecoveryRouteSelect.disabled = rateLimitRecoveryBusy || rateLimitRecoveryRoutes.length === 0;
+        enableRateLimitRecoveryButton.disabled = rateLimitRecoveryBusy || !route || route.enabled === true || route.completed === true;
+        resetRateLimitRecoveryButton.disabled = rateLimitRecoveryBusy || !route;
+        reloadRateLimitRecoveryButton.disabled = rateLimitRecoveryBusy;
+
+        rateLimitRecoveryDetail.replaceChildren();
+        if (!route) {
+          rateLimitRecoveryDetail.append(el('div', '当前没有可用的限流恢复演练接口。', 'rate-limit-recovery-empty'));
+          return;
+        }
+
+        const overview = el('div', undefined, 'rate-limit-recovery-overview');
+        const routeName = [route.method, route.path].filter(Boolean).join(' ');
+        if (routeName) overview.append(el('strong', routeName));
+        if (route.summary) overview.append(el('span', String(route.summary)));
+        const badge = el('span', route.completed === true ? '演练已完成' : (route.enabled === true ? '演练已启用' : '演练未启用'),
+          'rate-limit-recovery-badge' + (route.completed === true ? ' completed' : (route.enabled === true ? ' enabled' : '')));
+        overview.append(badge, el('span', '已发送 ' + (Number.isFinite(Number(route.total_requests)) ? Number(route.total_requests) : 0) + ' 次请求'));
+        rateLimitRecoveryDetail.append(overview);
+
+        const rawSteps = Array.isArray(route.steps) ? route.steps.slice(0, 3) : [];
+        while (rawSteps.length < 3) rawSteps.push({ name: '步骤 ' + (rawSteps.length + 1), status: 'pending' });
+        const currentStep = Number(route.current_step);
+        const currentStepIndex = Number.isInteger(currentStep) && currentStep >= 1 && currentStep <= rawSteps.length
+          ? currentStep - 1
+          : (currentStep === 0 ? 0 : -1);
+        const states = rawSteps.map((step, index) => rateLimitRecoveryStepState(step, route, index, currentStepIndex));
+        const completedCount = route.completed === true ? rawSteps.length : states.filter(state => state === 'completed').length;
+        const progress = el('div', undefined, 'rate-limit-recovery-progress');
+        const progressLabel = el('div', undefined, 'rate-limit-recovery-progress-label');
+        progressLabel.append(el('strong', '恢复进度'), el('span', completedCount + ' / ' + rawSteps.length + ' 步已完成'));
+        const progressTrack = el('div', undefined, 'rate-limit-recovery-progress-track');
+        progressTrack.setAttribute('role', 'progressbar');
+        progressTrack.setAttribute('aria-label', '恢复步骤完成进度');
+        progressTrack.setAttribute('aria-valuemin', '0');
+        progressTrack.setAttribute('aria-valuemax', String(rawSteps.length));
+        progressTrack.setAttribute('aria-valuenow', String(completedCount));
+        const progressFill = el('div', undefined, 'rate-limit-recovery-progress-fill');
+        progressFill.style.width = (completedCount / rawSteps.length * 100) + '%';
+        progressTrack.append(progressFill);
+        progress.append(progressLabel, progressTrack);
+        rateLimitRecoveryDetail.append(progress);
+
+        const steps = el('ol', undefined, 'rate-limit-recovery-steps');
+        rawSteps.forEach((step, index) => {
+          const state = states[index];
+          const item = el('li', undefined, 'rate-limit-recovery-step ' + state);
+          item.append(
+            el('span', String(index + 1), 'rate-limit-recovery-step-number'),
+            el('span', step && step.name ? String(step.name) : '步骤 ' + (index + 1), 'rate-limit-recovery-step-name'),
+            el('span', rateLimitRecoveryStepLabel(state), 'rate-limit-recovery-step-status')
+          );
+          steps.append(item);
+        });
+        rateLimitRecoveryDetail.append(steps);
+      }
+
+      async function loadRateLimitRecovery(options) {
+        const settings = options || {};
+        if (settings.showLoading !== false) {
+          rateLimitRecoveryStatus.textContent = '正在读取限流恢复演练状态…';
+          rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
+        }
+        try {
+          const result = await rateLimitRecoveryApi('/_mockdock/rate-limit-recovery');
+          rateLimitRecoveryRoutes = Array.isArray(result.routes) ? result.routes : [];
+          if (!rateLimitRecoveryRoutes.some(route => String(route.id) === String(selectedRateLimitRecoveryRouteId))) {
+            selectedRateLimitRecoveryRouteId = rateLimitRecoveryRoutes.length ? String(rateLimitRecoveryRoutes[0].id) : '';
+          }
+          renderRateLimitRecovery();
+          if (settings.reportStatus !== false) {
+            rateLimitRecoveryStatus.textContent = rateLimitRecoveryRoutes.length ? '演练状态已更新。' : '没有可用接口可供演练。';
+            rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
+          }
+          return true;
+        } catch (error) {
+          renderRateLimitRecovery();
+          if (settings.reportStatus !== false) {
+            rateLimitRecoveryStatus.textContent = '读取演练状态失败：' + error.message;
+            rateLimitRecoveryStatus.className = 'rate-limit-recovery-status error';
+          }
+          return false;
+        }
+      }
+
+      async function updateRateLimitRecovery(action) {
+        if (rateLimitRecoveryBusy) return;
+        const route = rateLimitRecoveryRoutes.find(item => String(item.id) === String(selectedRateLimitRecoveryRouteId));
+        if (!route) return;
+        rateLimitRecoveryBusy = true;
+        rateLimitRecoveryStatus.textContent = action === 'enable' ? '正在启用限流恢复演练…' : '正在重置限流恢复演练…';
+        rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
+        renderRateLimitRecovery();
+        try {
+          const path = action === 'enable' ? '/_mockdock/rate-limit-recovery' : '/_mockdock/rate-limit-recovery/reset';
+          await rateLimitRecoveryApi(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ route_id: route.id })
+          });
+          const refreshed = await loadRateLimitRecovery({ showLoading: false, reportStatus: false });
+          if (refreshed) {
+            rateLimitRecoveryStatus.textContent = action === 'enable' ? '限流恢复演练已启用。' : '限流恢复演练已重置。';
+            rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
+          } else {
+            rateLimitRecoveryStatus.textContent = '操作已提交，但无法读取最新演练状态。';
+            rateLimitRecoveryStatus.className = 'rate-limit-recovery-status error';
+          }
+        } catch (error) {
+          rateLimitRecoveryStatus.textContent = (action === 'enable' ? '启用' : '重置') + '演练失败：' + error.message;
+          rateLimitRecoveryStatus.className = 'rate-limit-recovery-status error';
+        } finally {
+          rateLimitRecoveryBusy = false;
+          renderRateLimitRecovery();
         }
       }
 

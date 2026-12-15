@@ -550,6 +550,28 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
 
 在网页“试请求”中，场景选项会列出场景名称、状态码和延迟；选择后可查看预期状态，发送后则显示实际命中的场景、状态码、响应正文和耗时。要恢复默认验证，可在试请求中选择当前路由的默认场景；真实 HTTP 请求则移除 `X-Mockdock-Scenario` 或 `__scenario` 覆盖，让服务自动使用路由默认场景。若要更改持久的默认值，请在路由详情“响应场景”区域的“默认场景”下拉框中选择；变更会立即保存并生效。
 
+## 演练限流后的恢复
+
+限流恢复演练用于验证客户端收到 `429 Too Many Requests` 后，等待 `Retry-After` 指定时间并再次请求时能否恢复。启动服务并打开管理页，在“限流恢复演练”工作区选择一个已有路由并启用演练。使用内置示例时可选择 `GET /users`。同一路由的连续普通请求前两次返回 HTTP 429 和 `Retry-After: 1`，第三次返回 HTTP 200；页面会显示当前步骤和进度。点击“重置”即可从第一步重新开始。
+
+启用演练后，在另一个终端连续发送以下三个请求。若之前已发送过测试请求，先在页面点击“重置”。三次请求都使用相同 URL，并省略场景或响应变体选择参数和请求头：
+
+```sh
+curl -i http://127.0.0.1:8000/users
+sleep 1
+curl -i http://127.0.0.1:8000/users
+sleep 1
+curl -i http://127.0.0.1:8000/users
+```
+
+前两次响应应为 HTTP 429，并包含 `Retry-After: 1`；第三次响应应为 HTTP 200。不要传 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或 `__mockdock_variant`，这样每个请求都会推进普通请求的演练进度。
+
+也可运行冒烟脚本验证限流响应、恢复响应和重置行为：
+
+```sh
+python scripts/smoke_rate_limit_recovery.py
+```
+
 ## 从路由详情生成调用代码
 
 在管理页选择接口后，可在“试请求”中填写路径参数、查询参数、请求头和请求体，并在“响应场景”中选择要验证的场景。下方代码示例会按当前表单内容生成 cURL、Python 和 JavaScript 请求；切换接口或场景、修改请求值后，示例会同步更新。各语言示例可分别点击“复制 cURL”“复制 Python”或“复制 JavaScript”，也可点击“下载示例”保存为文本文件。
@@ -795,21 +817,7 @@ python -m compileall -q mockdock tests
 
 验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。
 
-CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但没有附原始堆栈或 Actions 运行链接。为保留可复现证据，修复前将 96 个 CPU 争用进程固定到 CPU 0，并让 unittest 进程也固定到 CPU 0；原实现的 `tests/test_latency_error_scenarios.py` 真实 HTTP 用例稳定失败：`AssertionError: 985 not less than or equal to 446`（服务端延迟上限断言），`Ran 2 tests in 25.287s`。两处时序断言测量端到端墙钟时间，因此会把客户端、服务端线程调度延迟也计算在内。
-
-修复未删除或放宽任何断言：时序测试在 Linux 上读取在线 CPU 和 `/proc/stat` 的短窗口负载，将测试主线程固定到较空闲的单个 CPU；服务器线程随后继承该 affinity，`tearDown` 在关闭服务器后恢复原 affinity。非 Linux 或不支持 affinity 的环境保持原行为。在完全相同的 96 个 CPU0 争用命令下，修复后两项测试通过：`Ran 2 tests in 7.489s`、`OK`。低负载完整复核为 43 项测试通过（`Ran 43 tests ... OK`）。CI 保留原有安装、完整 unittest、请求历史冒烟和 compileall 四步，仅新增 `python scripts/smoke_ci_mock_response.py`，用于覆盖正式 CLI 启动后通过管理 API 创建并调用模拟响应；没有删除或替换任何检查范围。
-
-宿主系统直接执行 `pip install -e .` 可能被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，并非 unittest 失败原因。请在隔离虚拟环境中安装项目依赖后运行下列测试命令。
-
-以上命令中的 `python` 应指向 Python 3.10 或更高版本；如果当前环境使用 `python3` 命令，请将 `python` 替换为 `python3`。
-
-验证可通过真实管理接口创建模拟路由并收到预期 HTTP 响应时，运行：
-
-```sh
-python scripts/smoke_ci_mock_response.py
-```
-
-脚本会用当前 Python 解释器启动真实 Mockdock 服务，在临时目录写入启动用 OpenAPI 文件，通过 HTTP 创建 `GET /api/ci-smoke`，再核对返回的 HTTP 202 和 JSON 正文，最后关闭服务。OpenAPI 文件导入的一键实跑命令见“OpenAPI 导入端到端冒烟”；其端到端冒烟用例也可单独运行：
+OpenAPI 文件导入的一键实跑命令见“OpenAPI 导入端到端冒烟”；其端到端冒烟用例也可单独运行：
 
 ```sh
 python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v
