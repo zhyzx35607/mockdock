@@ -39,6 +39,7 @@ from mockdock.redaction import (
 )
 from mockdock.webhook import playground
 from mockdock.webhook_capture import WebhookCaptureStore
+from mockdock.workbuddy import WorkBuddyStore, build_chat_completion_response
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 REQUEST_LOG_LIMIT = 200
@@ -813,6 +814,11 @@ def _handler(
     )
     playback_store = OrderedResponsePlaybackStore(openapi_routes, playback_path)
     webhook_capture = WebhookCaptureStore(webhook_capture_path)
+    workbuddy_store = WorkBuddyStore(
+        response_variants_path.with_suffix(".workbuddy.json")
+        if response_variants_path is not None
+        else None
+    )
     playback_lock = threading.RLock()
     enabled_variants_by_route = {
         item["id"]: {variant["id"] for variant in item["variants"] if variant["enabled"]}
@@ -973,6 +979,34 @@ def _handler(
             size = int(self.headers.get("Content-Length", "0") or 0)
             body = self.rfile.read(size) if size else b"{}"
             return json.loads(body)
+
+        def _record_workbuddy_replay(
+            self,
+            method: str,
+            path: str,
+            query: dict[str, list[str]],
+            request_body: dict[str, Any],
+            scenario: str,
+            status: int,
+            response_body: dict[str, Any],
+        ) -> None:
+            replay = {
+                "id": response_body.get("id", f"workbuddy-{time.time_ns()}"),
+                "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                "method": method,
+                "path": path,
+                "url": self.path,
+                "query": query,
+                "headers": dict(self.headers.items()),
+                "body": request_body,
+                "scenario": scenario,
+                "model": response_body.get("model", request_body.get("model")),
+                "status": status,
+                "response": response_body,
+            }
+            if scenario == "timeout":
+                replay.update({"degraded": True, "fallback": True})
+            workbuddy_store.record(replay)
 
         def _stateful_collections_api(
             self, path: str, method: str, query: dict[str, list[str]]
@@ -2256,6 +2290,132 @@ def _handler(
             path = parsed.path
             query = parse_qs(parsed.query, keep_blank_values=True)
             nonlocal request_log_next_id
+            if path == "/_mockdock/workbuddy":
+                if method == "GET":
+                    self._send_json(workbuddy_store.get_state())
+                    return
+                if method != "PUT":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                    if not isinstance(payload, dict):
+                        raise ValueError("请求内容必须是 JSON 对象")
+                    scenario = payload.get("scenario")
+                    state = workbuddy_store.update(
+                        model=payload.get("model", payload.get("selected_model")),
+                        scenario=scenario,
+                    )
+                except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+                    self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+                    return
+                except OSError as error:
+                    self._send_json({"error": f"无法保存 WorkBuddy 设置：{error}"}, 500)
+                    return
+                self._send_json(state)
+                return
+            if path == "/_mockdock/workbuddy/replays":
+                if method != "GET":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                self._send_json({"replays": workbuddy_store.list_replays()})
+                return
+            if path == "/_mockdock/workbuddy/replays/export":
+                if method != "GET":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                self._send_json(json.loads(workbuddy_store.export_replays()))
+                return
+            if path == "/v1/models":
+                if method != "GET":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                models = []
+                for model in workbuddy_store.get_state()["models"]:
+                    listed_model = dict(model)
+                    listed_model["capabilities"] = {"chat_completions": True}
+                    models.append(listed_model)
+                self._send_json({"object": "list", "data": models})
+                return
+            if path == "/v1/chat/completions":
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json(
+                        {"error": {"message": "请求内容必须是有效 JSON", "type": "invalid_request_error"}},
+                        400,
+                    )
+                    return
+                if not isinstance(payload, dict):
+                    self._send_json(
+                        {"error": {"message": "请求内容必须是 JSON 对象", "type": "invalid_request_error"}},
+                        400,
+                    )
+                    return
+                messages = payload.get("messages")
+                if messages is not None and not isinstance(messages, list):
+                    self._send_json(
+                        {"error": {"message": "messages 必须是 JSON 数组", "type": "invalid_request_error"}},
+                        400,
+                    )
+                    return
+                state = workbuddy_store.get_state()
+                model = payload.get("model", state["selected_model"])
+                if not isinstance(model, str) or not model:
+                    self._send_json(
+                        {"error": {"message": "model 必须是非空文本", "type": "invalid_request_error"}},
+                        400,
+                    )
+                    return
+                scenario = state["scenario"]
+                if scenario == "rate_limit":
+                    error_body = {
+                        "error": {
+                            "message": "Rate limit exceeded. Please retry after some time.",
+                            "type": "rate_limit_error",
+                            "param": None,
+                            "code": "rate_limit_exceeded",
+                        }
+                    }
+                    try:
+                        self._record_workbuddy_replay(
+                            method, path, query, payload, scenario, 429, error_body
+                        )
+                    except OSError as error:
+                        self._send_json({"error": f"无法保存 WorkBuddy 回放：{error}"}, 500)
+                        return
+                    self._send_json(error_body, 429, {"Retry-After": "1"})
+                    return
+
+                degraded = scenario == "timeout"
+                if degraded:
+                    time.sleep(0.35)
+                response_body = build_chat_completion_response(
+                    model,
+                    messages,
+                    "Degraded fallback response from local WorkBuddy."
+                    if degraded
+                    else "Hello from local WorkBuddy.",
+                )
+                if degraded:
+                    response_body.update(
+                        {"status": "degraded", "degraded": True, "fallback": True}
+                    )
+                try:
+                    self._record_workbuddy_replay(
+                        method, path, query, payload, scenario, 200, response_body
+                    )
+                except OSError as error:
+                    self._send_json({"error": f"无法保存 WorkBuddy 回放：{error}"}, 500)
+                    return
+                try:
+                    self._send_json(response_body)
+                except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+                    return
+                return
             if path in {"/_mockdock/openapi/preview", "/_mockdock/openapi/import"}:
                 if method != "POST":
                     self._send_json({"error": "请求方法不受支持"}, 405)
