@@ -21,6 +21,17 @@ RATE_LIMIT_PATH = "/api/rate-limit-recovery"
 FIXED_PATH = "/api/fixed"
 FIXED_STATUS = 202
 FIXED_BODY = {"status": "fixed", "source": "openapi"}
+PLAYBACK_CONFLICT_ROUTE_ID = "GET /api/playback-conflict"
+PLAYBACK_CONFLICT_PATH = "/api/playback-conflict"
+PLAYBACK_CONFLICT_VARIANT_ID = "smoke_playback_conflict"
+PLAYBACK_CONFLICT_VARIANT_BODY = {"status": "playback-conflict"}
+PLAYBACK_API_PATH = "/_mockdock/ordered-response-playback"
+VARIANTS_API_PATH = "/_mockdock/response-variants"
+RECOVERY_STEPS = [
+    {"variant_id": "__mockdock_rate_limit_429", "repeat": 1},
+    {"variant_id": "__mockdock_rate_limit_429", "repeat": 1},
+    {"variant_id": "__mockdock_rate_limit_recovered", "repeat": 1},
+]
 RATE_LIMITED_BODY = {"error": "rate_limited", "message": "请求受限，请稍后重试"}
 RECOVERED_BODY = {"ok": True, "message": "请求已恢复"}
 STARTUP_TIMEOUT_SECONDS = 10
@@ -50,6 +61,17 @@ def create_spec(directory: Path) -> Path:
                         str(FIXED_STATUS): {
                             "description": "Fixed response",
                             "content": {"application/json": {"example": FIXED_BODY}},
+                        }
+                    },
+                }
+            },
+            PLAYBACK_CONFLICT_PATH: {
+                "get": {
+                    "summary": "Playback conflict protection response",
+                    "responses": {
+                        "200": {
+                            "description": "Playback conflict response",
+                            "content": {"application/json": {"example": {"status": "default"}}},
                         }
                     },
                 }
@@ -177,6 +199,73 @@ def get_route_state(base_url: str) -> dict[str, Any]:
     return route
 
 
+def get_playback_state(base_url: str, identifier: str) -> dict[str, Any]:
+    status, _, result = request_json(f"{base_url}{PLAYBACK_API_PATH}")
+    if status != 200 or not isinstance(result, dict):
+        raise AssertionError(f"读取顺序播放状态失败：HTTP {status}，正文 {result!r}")
+    routes = result.get("routes")
+    if not isinstance(routes, list):
+        raise AssertionError(f"顺序播放状态缺少 routes 列表：{result!r}")
+    route = next(
+        (item for item in routes if isinstance(item, dict) and item.get("id") == identifier),
+        None,
+    )
+    if route is None:
+        raise AssertionError(f"顺序播放状态中未找到 {identifier}：{result!r}")
+    return route
+
+
+def configure_playback(
+    base_url: str,
+    identifier: str,
+    steps: list[dict[str, Any]],
+    mode: str,
+) -> dict[str, Any]:
+    status, _, result = request_json(
+        f"{base_url}{PLAYBACK_API_PATH}",
+        "PUT",
+        {"route_id": identifier, "steps": steps, "mode": mode},
+    )
+    if status != 200 or not isinstance(result, dict):
+        raise AssertionError(f"配置顺序播放失败：HTTP {status}，正文 {result!r}")
+    return result
+
+
+def assert_recovery_disabled(route: dict[str, Any]) -> None:
+    if route.get("enabled") is not False:
+        raise AssertionError(f"非 hold 限流恢复播放不应被识别为已启用：{route!r}")
+    if route.get("completed") is not False:
+        raise AssertionError(f"未启用的限流恢复演练不应处于完成状态：{route!r}")
+    if route.get("total_requests") != 0 or route.get("current_step") != 0:
+        raise AssertionError(f"未启用的限流恢复演练不应报告播放进度：{route!r}")
+
+
+def get_variant(base_url: str, route_id: str, variant_id: str) -> dict[str, Any]:
+    status, _, result = request_json(f"{base_url}{VARIANTS_API_PATH}")
+    if status != 200 or not isinstance(result, dict):
+        raise AssertionError(f"读取响应变体失败：HTTP {status}，正文 {result!r}")
+    routes = result.get("routes")
+    if not isinstance(routes, list):
+        raise AssertionError(f"响应变体状态缺少 routes 列表：{result!r}")
+    route = next(
+        (item for item in routes if isinstance(item, dict) and item.get("id") == route_id),
+        None,
+    )
+    if route is None or not isinstance(route.get("variants"), list):
+        raise AssertionError(f"响应变体列表中未找到路由 {route_id}：{result!r}")
+    variant = next(
+        (
+            item
+            for item in route["variants"]
+            if isinstance(item, dict) and item.get("id") == variant_id
+        ),
+        None,
+    )
+    if variant is None:
+        raise AssertionError(f"响应变体列表中未找到 {variant_id}：{route!r}")
+    return variant
+
+
 def assert_steps_and_progress(
     route: dict[str, Any],
     *,
@@ -263,6 +352,71 @@ def assert_fixed_response(base_url: str) -> None:
         )
 
 
+def exercise_playback_conflict_protection(base_url: str) -> None:
+    variant = {
+        "id": PLAYBACK_CONFLICT_VARIANT_ID,
+        "name": "Smoke playback conflict variant",
+        "status": 200,
+        "body": PLAYBACK_CONFLICT_VARIANT_BODY,
+        "enabled": True,
+    }
+    status, _, result = request_json(
+        f"{base_url}{VARIANTS_API_PATH}",
+        "POST",
+        {"route_id": PLAYBACK_CONFLICT_ROUTE_ID, "variant": variant},
+    )
+    if status != 201 or not isinstance(result, dict):
+        raise AssertionError(f"创建冲突保护测试变体失败：HTTP {status}，正文 {result!r}")
+
+    expected_steps = [{"variant_id": PLAYBACK_CONFLICT_VARIANT_ID, "repeat": 1}]
+    playback = configure_playback(
+        base_url, PLAYBACK_CONFLICT_ROUTE_ID, expected_steps, "hold"
+    )
+    if playback.get("configured") is not True or playback.get("mode") != "hold":
+        raise AssertionError(f"冲突保护测试播放序列配置错误：{playback!r}")
+
+    status, _, result = request_json(
+        f"{base_url}{VARIANTS_API_PATH}",
+        "PATCH",
+        {
+            "route_id": PLAYBACK_CONFLICT_ROUTE_ID,
+            "variant_id": PLAYBACK_CONFLICT_VARIANT_ID,
+            "variant": {"enabled": False},
+        },
+    )
+    if status != 409 or not isinstance(result, dict):
+        raise AssertionError(f"停用被播放引用的变体应返回 HTTP 409：HTTP {status}，正文 {result!r}")
+    if result.get("error") != "此响应变体仍被顺序播放引用，请先修改播放序列":
+        raise AssertionError(f"停用冲突的错误消息不符合预期：{result!r}")
+    retained = get_variant(
+        base_url, PLAYBACK_CONFLICT_ROUTE_ID, PLAYBACK_CONFLICT_VARIANT_ID
+    )
+    if retained.get("enabled") is not True or retained.get("body") != PLAYBACK_CONFLICT_VARIANT_BODY:
+        raise AssertionError(f"停用冲突后原响应变体应保持不变：{retained!r}")
+
+    status, _, result = request_json(
+        f"{base_url}{VARIANTS_API_PATH}",
+        "DELETE",
+        {
+            "route_id": PLAYBACK_CONFLICT_ROUTE_ID,
+            "variant_id": PLAYBACK_CONFLICT_VARIANT_ID,
+        },
+    )
+    if status != 409 or not isinstance(result, dict):
+        raise AssertionError(f"删除被播放引用的变体应返回 HTTP 409：HTTP {status}，正文 {result!r}")
+    if result.get("error") != "此响应变体仍被顺序播放引用，请先修改播放序列":
+        raise AssertionError(f"删除冲突的错误消息不符合预期：{result!r}")
+    retained = get_variant(
+        base_url, PLAYBACK_CONFLICT_ROUTE_ID, PLAYBACK_CONFLICT_VARIANT_ID
+    )
+    if retained.get("enabled") is not True or retained.get("body") != PLAYBACK_CONFLICT_VARIANT_BODY:
+        raise AssertionError(f"删除冲突后原响应变体应保持不变：{retained!r}")
+    playback = get_playback_state(base_url, PLAYBACK_CONFLICT_ROUTE_ID)
+    if playback.get("steps") != expected_steps or playback.get("mode") != "hold":
+        raise AssertionError(f"变体冲突操作不应改变原顺序播放配置：{playback!r}")
+    print("PASS playback references prevented disabling or deleting a response variant")
+
+
 def exercise_first_server(base_url: str) -> None:
     initial = get_route_state(base_url)
     if initial.get("enabled") is not False:
@@ -275,7 +429,32 @@ def exercise_first_server(base_url: str) -> None:
         expected_current_step=1,
         expected_completed=False,
     )
+    hold_playback = get_playback_state(base_url, RATE_LIMIT_ROUTE_ID)
+    if hold_playback.get("mode") != "hold" or hold_playback.get("steps") != RECOVERY_STEPS:
+        raise AssertionError(f"限流恢复演练应配置为 hold 播放：{hold_playback!r}")
+
+    loop_playback = configure_playback(
+        base_url, RATE_LIMIT_ROUTE_ID, RECOVERY_STEPS, "loop"
+    )
+    if loop_playback.get("mode") != "loop" or loop_playback.get("steps") != RECOVERY_STEPS:
+        raise AssertionError(f"限流恢复回归测试未能配置同序列 loop 播放：{loop_playback!r}")
+    loop_recovery = get_route_state(base_url)
+    assert_recovery_disabled(loop_recovery)
+
+    hold_playback = configure_playback(
+        base_url, RATE_LIMIT_ROUTE_ID, RECOVERY_STEPS, "hold"
+    )
+    if hold_playback.get("mode") != "hold" or hold_playback.get("steps") != RECOVERY_STEPS:
+        raise AssertionError(f"限流恢复回归测试未能恢复 hold 播放：{hold_playback!r}")
+    restored_recovery = get_route_state(base_url)
+    assert_steps_and_progress(
+        restored_recovery,
+        expected_total_requests=0,
+        expected_current_step=1,
+        expected_completed=False,
+    )
     print("PASS enabled rate-limit recovery route and verified its three response steps")
+    print("PASS recovery detection distinguishes hold playback from the same loop sequence")
 
     first_body = assert_rate_limited_response(base_url, 1)
     first_state = get_route_state(base_url)
@@ -339,6 +518,8 @@ def exercise_first_server(base_url: str) -> None:
 
     assert_fixed_response(base_url)
     print("PASS ordinary fixed route retained its configured HTTP status and body")
+
+    exercise_playback_conflict_protection(base_url)
 
 
 def verify_independent_server(base_url: str, first_server_url: str) -> None:

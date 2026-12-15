@@ -552,25 +552,27 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=business-error'
 
 ## 演练限流后的恢复
 
-限流恢复演练用于验证客户端收到 `429 Too Many Requests` 后，等待 `Retry-After` 指定时间并再次请求时能否恢复。启动服务并打开管理页，在“限流恢复演练”工作区选择一个已有路由并启用演练。使用内置示例时可选择 `GET /users`。同一路由的连续普通请求前两次返回 HTTP 429 和 `Retry-After: 1`，第三次返回 HTTP 200；页面会显示当前步骤和进度。点击“重置”即可从第一步重新开始。
+限流恢复演练用于验证客户端收到 `429 Too Many Requests` 后，等待 `Retry-After` 指定时间再试时能否恢复。先按“安装与启动”启动服务，在管理页打开“限流恢复演练”，选择已有路由并启用演练。使用内置示例时选择 `GET /users`。该路由的普通请求按 `429 → 429 → 200` 的顺序返回，前两次响应带有 `Retry-After: 1`，页面会显示步骤和完成进度。
 
-启用演练后，在另一个终端连续发送以下三个请求。若之前已发送过测试请求，先在页面点击“重置”。三次请求都使用相同 URL，并省略场景或响应变体选择参数和请求头：
+启用演练后，在另一个终端执行以下请求。每次收到 `429` 后按响应中的 `Retry-After` 等待再重试。若之前已经发送过测试请求，先在页面点击“重置演练”。三次请求都使用相同 URL，且不要添加用于选择响应内容的查询参数（`__scenario`、`__variant` 或 `__mockdock_variant`）或请求头（`X-Mockdock-Scenario` 或 `X-Mockdock-Variant`），这样每次普通请求都会推进演练：
 
 ```sh
 curl -i http://127.0.0.1:8000/users
-sleep 1
+sleep 1  # 按 Retry-After 等待 1 秒后重试
 curl -i http://127.0.0.1:8000/users
-sleep 1
+sleep 1  # 再次按 Retry-After 等待 1 秒
 curl -i http://127.0.0.1:8000/users
 ```
 
-前两次响应应为 HTTP 429，并包含 `Retry-After: 1`；第三次响应应为 HTTP 200。不要传 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或 `__mockdock_variant`，这样每个请求都会推进普通请求的演练进度。
+前两次响应应为 HTTP 429，并包含 `Retry-After: 1`；第三次响应应为 HTTP 200。管理页会同步显示完成状态。点击“重置演练”后，再发送相同请求，就会从第一个 429 步骤重新开始。
 
-也可运行冒烟脚本验证限流响应、恢复响应和重置行为：
+也可运行端到端冒烟脚本。脚本会启动临时服务，通过真实 HTTP 请求检查 `429 → 429 → 200`、`Retry-After` 响应头和重置后的进度，也会验证普通接口响应不受影响，以及两个服务实例的演练进度互相独立：
 
 ```sh
-python scripts/smoke_rate_limit_recovery.py
+python3 scripts/smoke_rate_limit_recovery.py
 ```
+
+脚本会自动关闭临时服务并清理测试文件，不需要预先启动 Mockdock。
 
 ## 从路由详情生成调用代码
 

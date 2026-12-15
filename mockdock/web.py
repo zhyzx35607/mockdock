@@ -823,6 +823,8 @@ def index_html():
       let rateLimitRecoveryRoutes = [];
       let selectedRateLimitRecoveryRouteId = '';
       let rateLimitRecoveryBusy = false;
+      let rateLimitRecoveryLoadPromise = null;
+      let rateLimitRecoveryRefreshTimer = null;
       const importPage = document.querySelector('#import-page');
       const curlImportPage = document.querySelector('#curl-import-page');
       const routesTab = document.querySelector('#routes-tab');
@@ -1564,6 +1566,18 @@ def index_html():
         playgroundTab.classList.toggle('active', page === 'playground');
         requestLogTab.classList.toggle('active', page === 'request-log');
         webhookCaptureTab.classList.toggle('active', page === 'webhook-capture');
+        if (page === 'rate-limit-recovery') {
+          if (rateLimitRecoveryRefreshTimer === null) {
+            rateLimitRecoveryRefreshTimer = setInterval(() => {
+              if (!rateLimitRecoveryBusy && !rateLimitRecoveryLoadPromise) {
+                loadRateLimitRecovery({ showLoading: false, reportStatus: false });
+              }
+            }, 1500);
+          }
+        } else if (rateLimitRecoveryRefreshTimer !== null) {
+          clearInterval(rateLimitRecoveryRefreshTimer);
+          rateLimitRecoveryRefreshTimer = null;
+        }
       }
 
       routesTab.addEventListener('click', () => showPage('routes'));
@@ -2873,18 +2887,10 @@ def index_html():
         return result;
       }
 
-      function rateLimitRecoveryStepState(step, route, index, currentStepIndex) {
-        if (route.completed === true) return 'completed';
-        const status = String(step && step.status || '').trim().toLocaleLowerCase().replace(/[\s-]+/g, '_');
-        const completedStatuses = ['complete', 'completed', 'done', 'success', 'succeeded', 'passed'];
-        const currentStatuses = ['active', 'current', 'in_progress', 'running', 'retrying'];
-        const failedStatuses = ['error', 'errored', 'failed', 'failure'];
-        const skippedStatuses = ['skip', 'skipped'];
-        if (completedStatuses.includes(status)) return 'completed';
-        if (failedStatuses.includes(status)) return 'failed';
-        if (skippedStatuses.includes(status)) return 'skipped';
-        if (currentStatuses.includes(status)) return 'current';
-        if (route.enabled === true && index === currentStepIndex) return 'current';
+      function rateLimitRecoveryStepState(route, index, completedRequestCount) {
+        if (route.enabled !== true) return 'pending';
+        if (route.completed === true || index < completedRequestCount) return 'completed';
+        if (index === completedRequestCount) return 'current';
         return 'pending';
       }
 
@@ -2938,12 +2944,12 @@ def index_html():
 
         const rawSteps = Array.isArray(route.steps) ? route.steps.slice(0, 3) : [];
         while (rawSteps.length < 3) rawSteps.push({ name: '步骤 ' + (rawSteps.length + 1), status: 'pending' });
-        const currentStep = Number(route.current_step);
-        const currentStepIndex = Number.isInteger(currentStep) && currentStep >= 1 && currentStep <= rawSteps.length
-          ? currentStep - 1
-          : (currentStep === 0 ? 0 : -1);
-        const states = rawSteps.map((step, index) => rateLimitRecoveryStepState(step, route, index, currentStepIndex));
-        const completedCount = route.completed === true ? rawSteps.length : states.filter(state => state === 'completed').length;
+        const totalRequests = Number(route.total_requests);
+        const completedRequestCount = Number.isFinite(totalRequests)
+          ? Math.min(rawSteps.length, Math.max(0, Math.floor(totalRequests)))
+          : 0;
+        const states = rawSteps.map((step, index) => rateLimitRecoveryStepState(route, index, completedRequestCount));
+        const completedCount = states.filter(state => state === 'completed').length;
         const progress = el('div', undefined, 'rate-limit-recovery-progress');
         const progressLabel = el('div', undefined, 'rate-limit-recovery-progress-label');
         progressLabel.append(el('strong', '恢复进度'), el('span', completedCount + ' / ' + rawSteps.length + ' 步已完成'));
@@ -2973,32 +2979,39 @@ def index_html():
         rateLimitRecoveryDetail.append(steps);
       }
 
-      async function loadRateLimitRecovery(options) {
+      function loadRateLimitRecovery(options) {
+        if (rateLimitRecoveryLoadPromise) return rateLimitRecoveryLoadPromise;
         const settings = options || {};
         if (settings.showLoading !== false) {
           rateLimitRecoveryStatus.textContent = '正在读取限流恢复演练状态…';
           rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
         }
-        try {
-          const result = await rateLimitRecoveryApi('/_mockdock/rate-limit-recovery');
-          rateLimitRecoveryRoutes = Array.isArray(result.routes) ? result.routes : [];
-          if (!rateLimitRecoveryRoutes.some(route => String(route.id) === String(selectedRateLimitRecoveryRouteId))) {
-            selectedRateLimitRecoveryRouteId = rateLimitRecoveryRoutes.length ? String(rateLimitRecoveryRoutes[0].id) : '';
+        const loadPromise = (async () => {
+          try {
+            const result = await rateLimitRecoveryApi('/_mockdock/rate-limit-recovery');
+            rateLimitRecoveryRoutes = Array.isArray(result.routes) ? result.routes : [];
+            if (!rateLimitRecoveryRoutes.some(route => String(route.id) === String(selectedRateLimitRecoveryRouteId))) {
+              selectedRateLimitRecoveryRouteId = rateLimitRecoveryRoutes.length ? String(rateLimitRecoveryRoutes[0].id) : '';
+            }
+            renderRateLimitRecovery();
+            if (settings.reportStatus !== false) {
+              rateLimitRecoveryStatus.textContent = rateLimitRecoveryRoutes.length ? '演练状态已更新。' : '没有可用接口可供演练。';
+              rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
+            }
+            return true;
+          } catch (error) {
+            renderRateLimitRecovery();
+            if (settings.reportStatus !== false) {
+              rateLimitRecoveryStatus.textContent = '读取演练状态失败：' + error.message;
+              rateLimitRecoveryStatus.className = 'rate-limit-recovery-status error';
+            }
+            return false;
           }
-          renderRateLimitRecovery();
-          if (settings.reportStatus !== false) {
-            rateLimitRecoveryStatus.textContent = rateLimitRecoveryRoutes.length ? '演练状态已更新。' : '没有可用接口可供演练。';
-            rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
-          }
-          return true;
-        } catch (error) {
-          renderRateLimitRecovery();
-          if (settings.reportStatus !== false) {
-            rateLimitRecoveryStatus.textContent = '读取演练状态失败：' + error.message;
-            rateLimitRecoveryStatus.className = 'rate-limit-recovery-status error';
-          }
-          return false;
-        }
+        })();
+        rateLimitRecoveryLoadPromise = loadPromise.finally(() => {
+          rateLimitRecoveryLoadPromise = null;
+        });
+        return rateLimitRecoveryLoadPromise;
       }
 
       async function updateRateLimitRecovery(action) {
@@ -3010,6 +3023,7 @@ def index_html():
         rateLimitRecoveryStatus.className = 'rate-limit-recovery-status';
         renderRateLimitRecovery();
         try {
+          if (rateLimitRecoveryLoadPromise) await rateLimitRecoveryLoadPromise;
           const path = action === 'enable' ? '/_mockdock/rate-limit-recovery' : '/_mockdock/rate-limit-recovery/reset';
           await rateLimitRecoveryApi(path, {
             method: 'POST',

@@ -1334,6 +1334,185 @@ def _handler(
             self._send_json(state)
             return True
 
+        def _rate_limit_recovery_state(self, route: dict[str, Any]) -> dict[str, Any]:
+            identifier = route_id(route)
+            configured = playback_store.get(identifier)
+            recovery_steps = [
+                {"variant_id": "__mockdock_rate_limit_429", "repeat": 1},
+                {"variant_id": "__mockdock_rate_limit_429", "repeat": 1},
+                {"variant_id": "__mockdock_rate_limit_recovered", "repeat": 1},
+            ]
+            enabled = (
+                configured["configured"]
+                and configured["mode"] == "hold"
+                and configured["steps"] == recovery_steps
+            )
+            steps = [
+                {"name": "请求受限（HTTP 429）", "status": 429},
+                {"name": "继续限流（HTTP 429）", "status": 429},
+                {"name": "请求恢复（HTTP 200）", "status": 200},
+            ]
+            return {
+                "id": identifier,
+                "method": route["method"],
+                "path": route["path"],
+                "summary": route["summary"],
+                "enabled": enabled,
+                "completed": configured["completed"] if enabled else False,
+                "total_requests": configured["total_requests"] if enabled else 0,
+                "current_step": configured["current_step"] if enabled else 0,
+                "steps": steps,
+            }
+
+        def _rate_limit_recovery_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/rate-limit-recovery"
+            reset_path = base_path + "/reset"
+            if path not in {base_path, reset_path}:
+                return False
+            if method == "GET" and path == base_path:
+                with playback_lock:
+                    recovery_routes = [
+                        self._rate_limit_recovery_state(route)
+                        for route in openapi_routes
+                        if route["method"] == "GET"
+                    ]
+                self._send_json({"routes": recovery_routes})
+                return True
+            if (method, path) not in {
+                ("POST", base_path),
+                ("POST", reset_path),
+            }:
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            identifier = payload.get("route_id")
+            if not isinstance(identifier, str) or not identifier.strip():
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            identifier = identifier.strip()
+            route = next(
+                (
+                    item
+                    for item in openapi_routes
+                    if item["method"] == "GET" and route_id(item) == identifier
+                ),
+                None,
+            )
+            if route is None:
+                self._send_json({"error": f"未找到路由：{identifier}"}, 404)
+                return True
+
+            recovery_variants = [
+                {
+                    "id": "__mockdock_rate_limit_429",
+                    "name": "请求受限（429）",
+                    "description": "限流恢复演练中的限流响应",
+                    "status": 429,
+                    "headers": {"Retry-After": "1"},
+                    "body": {
+                        "error": "rate_limited",
+                        "message": "请求受限，请稍后重试",
+                    },
+                    "latency_ms": 0,
+                    "latency_mode": "fixed",
+                    "latency_min_ms": 0,
+                    "latency_max_ms": 0,
+                    "body_type": "json",
+                    "enabled": True,
+                },
+                {
+                    "id": "__mockdock_rate_limit_recovered",
+                    "name": "请求恢复（200）",
+                    "description": "限流恢复演练中的恢复响应",
+                    "status": 200,
+                    "headers": {},
+                    "body": {"ok": True, "message": "请求已恢复"},
+                    "latency_ms": 0,
+                    "latency_mode": "fixed",
+                    "latency_min_ms": 0,
+                    "latency_max_ms": 0,
+                    "body_type": "json",
+                    "enabled": True,
+                },
+            ]
+            sequence = [
+                {"variant_id": "__mockdock_rate_limit_429", "repeat": 1},
+                {"variant_id": "__mockdock_rate_limit_429", "repeat": 1},
+                {"variant_id": "__mockdock_rate_limit_recovered", "repeat": 1},
+            ]
+            with playback_lock:
+                try:
+                    if path == reset_path:
+                        state = playback_store.get(identifier)
+                        expected_steps = sequence
+                        if (
+                            state["configured"]
+                            and state["mode"] == "hold"
+                            and state["steps"] == expected_steps
+                        ):
+                            playback_store.reset(identifier)
+                    else:
+                        current_routes = variant_store.list_routes(openapi_routes)
+                        current_route = next(
+                            item for item in current_routes if item["id"] == identifier
+                        )
+                        existing_variants = {
+                            item["id"]: item for item in current_route["variants"]
+                        }
+                        conflicting_variant = next(
+                            (
+                                variant["id"]
+                                for variant in recovery_variants
+                                if variant["id"] in existing_variants
+                                and json.dumps(
+                                    existing_variants[variant["id"]], sort_keys=True
+                                )
+                                != json.dumps(variant, sort_keys=True)
+                            ),
+                            None,
+                        )
+                        if conflicting_variant is not None:
+                            raise VariantConflictError(
+                                f"保留变体 ID 已用于其他内容：{conflicting_variant}"
+                            )
+                        created_variants: list[str] = []
+                        try:
+                            for variant in recovery_variants:
+                                previous = existing_variants.get(variant["id"])
+                                if previous is None:
+                                    variant_store.create(identifier, variant)
+                                    created_variants.append(variant["id"])
+                            playback_store.configure(identifier, sequence, "hold")
+                        except BaseException:
+                            for variant_id in reversed(created_variants):
+                                try:
+                                    variant_store.delete(identifier, variant_id)
+                                except (KeyError, OSError, ValueError):
+                                    pass
+                            raise
+                    result = self._rate_limit_recovery_state(route)
+                except KeyError as error:
+                    self._send_json({"error": str(error).strip("'")}, 404)
+                    return True
+                except VariantConflictError as error:
+                    self._send_json({"error": str(error)}, 409)
+                    return True
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, 400)
+                    return True
+                except OSError as error:
+                    self._send_json({"error": f"无法保存限流恢复演练：{error}"}, 500)
+                    return True
+            self._send_json(result)
+            return True
+
         def _response_templates_api(self, path: str, method: str) -> bool:
             base_path = "/_mockdock/response-templates"
             if path != base_path:
@@ -1560,7 +1739,8 @@ def _handler(
                 return True
             try:
                 if method == "POST" and path == base_path:
-                    result = variant_store.create(identifier, payload.get("variant"))
+                    with playback_lock:
+                        result = variant_store.create(identifier, payload.get("variant"))
                     self._send_json({"variant": result}, 201)
                 elif method == "PUT" and path == base_path + "/selected":
                     result = variant_store.select(identifier, payload.get("variant_id"))
@@ -2301,6 +2481,8 @@ def _handler(
             if self._request_response_rules_api(path, method):
                 return
             if self._stateful_scenarios_api(path, method):
+                return
+            if self._rate_limit_recovery_api(path, method):
                 return
             if self._ordered_response_playback_api(path, method):
                 return
