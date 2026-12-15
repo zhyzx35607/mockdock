@@ -148,6 +148,39 @@ def start_server(spec_path: Path) -> tuple[subprocess.Popen[bytes], str]:
     return process, base_url
 
 
+def run_cli_management(base_url: str, *arguments: str) -> dict[str, Any]:
+    command = [
+        sys.executable,
+        "-m",
+        "mockdock",
+        "--管理地址",
+        base_url,
+        *arguments,
+    ]
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise AssertionError(
+            f"CLI 管理命令失败，退出码 {result.returncode}："
+            f"{result.stderr.strip()}"
+        )
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise AssertionError(
+            f"CLI 管理命令未返回有效 JSON：{result.stdout!r}"
+        ) from error
+    if not isinstance(payload, dict):
+        raise AssertionError(f"CLI 管理命令返回的 JSON 不是对象：{payload!r}")
+    return payload
+
+
 def stop_server(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is None:
         process.terminate()
@@ -280,14 +313,31 @@ def verify_sequential_responses(base_url: str) -> None:
     create_variant(base_url, payments_route, "payment-processing", 202, payment_waiting)
     create_variant(base_url, payments_route, "payment-settled", 200, payment_success)
 
-    configure_sequence(
+    cli_config = run_cli_management(
         base_url,
+        "--配置-顺序播放",
         jobs_route,
-        [
-            {"variant_id": "job-failure", "repeat": 1},
-            {"variant_id": "job-success", "repeat": 1},
-        ],
+        json.dumps(
+            {
+                "steps": [
+                    {"variant_id": "job-failure", "repeat": 1},
+                    {"variant_id": "job-success", "repeat": 1},
+                ],
+                "mode": "hold",
+            }
+        ),
     )
+    if cli_config.get("configured") is not True:
+        raise AssertionError(f"CLI 未能配置任务响应序列：{cli_config!r}")
+    cli_list = run_cli_management(base_url, "--查看-顺序播放")
+    cli_routes = cli_list.get("routes")
+    if not isinstance(cli_routes, list) or not any(
+        isinstance(route, dict)
+        and route.get("id") == jobs_route
+        and route.get("configured") is True
+        for route in cli_routes
+    ):
+        raise AssertionError(f"CLI 未能查看已配置的任务响应序列：{cli_list!r}")
     configure_sequence(
         base_url,
         payments_route,
@@ -383,12 +433,11 @@ def verify_sequential_responses(base_url: str) -> None:
     )
     print("通过：付款路由按自己的序列推进，未改变任务路由进度")
 
-    status, _, result = http_json(
-        f"{base_url}/_mockdock/ordered-response-playback/reset",
-        "POST",
-        {"route_id": jobs_route},
+    result = run_cli_management(
+        base_url,
+        "--复位-顺序播放",
+        jobs_route,
     )
-    require_status(status, 200, "重置任务路由序列", result)
     if not isinstance(result, dict) or result.get("current_step") != 1:
         raise AssertionError(f"重置后任务序列未回到第一步：{result!r}")
     if result.get("total_requests") != 0 or result.get("completed"):
@@ -446,6 +495,28 @@ def verify_sequential_responses(base_url: str) -> None:
         {"configured": False, "current_step": None, "total_requests": 0},
     )
     print("通过：未配置序列的路由返回 OpenAPI 默认响应且没有播放进度")
+
+    result = run_cli_management(
+        base_url,
+        "--清除-顺序播放",
+        jobs_route,
+    )
+    if result.get("configured") is not False:
+        raise AssertionError(f"CLI 未能清除任务响应序列：{result!r}")
+    assert_state(
+        base_url,
+        jobs_route,
+        {"configured": False, "current_step": None, "total_requests": 0},
+    )
+    assert_route_response(
+        base_url,
+        "/jobs/job-100",
+        200,
+        {"status": "default-job"},
+        "openapi-default",
+        expected_match_source="default",
+    )
+    print("通过：CLI 清除序列后恢复 OpenAPI 默认响应")
 
 
 def main() -> int:

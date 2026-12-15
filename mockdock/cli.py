@@ -39,6 +39,12 @@ def build_parser() -> argparse.ArgumentParser:
             "  mockdock --管理地址 http://127.0.0.1:8000 --查看-workbuddy\n"
             "  mockdock --管理地址 http://127.0.0.1:8000 --选择模型 workbuddy-local --选择-workbuddy-场景 success\n"
             "  mockdock --管理地址 http://127.0.0.1:8000 --导出-workbuddy-replays replays.json\n"
+            "管理已运行服务中的顺序响应播放：\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --查看-顺序播放\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --配置-顺序播放 "
+            "'GET /orders/{order_id}' '{\"steps\":[...],\"mode\":\"hold\"}'\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --复位-顺序播放 'GET /orders/{order_id}'\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --清除-顺序播放 'GET /orders/{order_id}'\n"
             "从浏览器 HAR 导入：启动服务后打开管理页，选择“导入 HAR”，上传 HAR 并勾选接口。\n"
             "导出 Postman 集合：\n"
             "  mockdock --文档 openapi.yaml --导出-postman mock.postman_collection.json "
@@ -82,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--management-url",
         dest="management_url",
         metavar="URL",
-        help="已运行 Mockdock 服务的地址，用于 WorkBuddy 管理操作",
+        help="已运行 Mockdock 服务的地址，用于 WorkBuddy 和顺序响应管理操作",
     )
     parser.add_argument(
         "--查看-workbuddy",
@@ -112,6 +118,72 @@ def build_parser() -> argparse.ArgumentParser:
         dest="workbuddy_replays_output",
         metavar="文件",
         help="导出服务端脱敏重放 JSON；使用 - 输出到终端",
+    )
+    parser.add_argument(
+        "--查看-顺序播放",
+        "--查看顺序播放",
+        "--查看顺序",
+        "--list-ordered-response-playback",
+        "--list-ordered-playback",
+        "--list-sequential-responses",
+        dest="ordered_playback_list",
+        action="store_true",
+        help="列出服务端路由的顺序响应播放配置和进度",
+    )
+    parser.add_argument(
+        "--配置-顺序播放",
+        "--configure-ordered-response-playback",
+        dest="ordered_playback_config_args",
+        nargs="+",
+        metavar="参数",
+        help="配置顺序响应播放；可传入配置文件，或依次传入路由和 JSON 配置",
+    )
+    parser.add_argument(
+        "--复位-顺序播放",
+        "--reset-ordered-response-playback",
+        dest="ordered_playback_reset",
+        nargs="?",
+        const="",
+        metavar="路由",
+        help="复位指定路由的顺序响应播放进度",
+    )
+    parser.add_argument(
+        "--清除-顺序播放",
+        "--clear-ordered-response-playback",
+        dest="ordered_playback_clear",
+        nargs="?",
+        const="",
+        metavar="路由",
+        help="清除指定路由的顺序响应播放配置",
+    )
+    parser.add_argument(
+        "--顺序播放路由",
+        "--ordered-response-playback-route",
+        dest="ordered_playback_route",
+        metavar="路由",
+        help="顺序响应播放操作使用的路由 ID，例如 GET /orders/{order_id}",
+    )
+    parser.add_argument(
+        "--顺序播放配置",
+        "--ordered-response-playback-config",
+        dest="ordered_playback_config",
+        metavar="JSON或文件",
+        help="顺序响应播放的完整 JSON 配置或配置文件",
+    )
+    parser.add_argument(
+        "--顺序播放步骤",
+        "--ordered-response-playback-steps",
+        dest="ordered_playback_steps",
+        metavar="JSON或文件",
+        help="顺序响应播放步骤数组的 JSON 或文件",
+    )
+    parser.add_argument(
+        "--顺序播放结束模式",
+        "--ordered-response-playback-mode",
+        dest="ordered_playback_mode",
+        choices=("hold", "loop"),
+        metavar="模式",
+        help="顺序播放结束方式：hold（保持末步）或 loop（循环）",
     )
     parser.add_argument("--主机", "--host", dest="host", default="127.0.0.1", metavar="地址", help="监听地址，默认 127.0.0.1")
     parser.add_argument("-p", "--端口", "--port", dest="port", type=int, default=8000, metavar="端口", help="监听端口，默认 8000")
@@ -183,8 +255,100 @@ def main(argv: list[str] | None = None) -> int:
             args.workbuddy_replays_output is not None,
         )
     )
-    if args.management_url and not has_workbuddy_action:
+    has_ordered_configuration = any(
+        (
+            args.ordered_playback_config_args is not None,
+            args.ordered_playback_config is not None,
+            args.ordered_playback_steps is not None,
+            args.ordered_playback_mode is not None,
+        )
+    )
+    has_ordered_action = any(
+        (
+            args.ordered_playback_list,
+            has_ordered_configuration,
+            args.ordered_playback_reset is not None,
+            args.ordered_playback_clear is not None,
+            args.ordered_playback_route is not None,
+        )
+    )
+    if args.management_url and not has_workbuddy_action and not has_ordered_action:
         parser.error("--管理地址 需要搭配一个 WorkBuddy 管理操作")
+    if has_workbuddy_action and has_ordered_action:
+        parser.error("WorkBuddy 管理操作不能与顺序播放管理操作同时使用")
+    if has_ordered_action:
+        if not args.management_url:
+            parser.error("顺序播放管理操作需要同时指定 --管理地址")
+        if args.spec is not None or args.acceptance_cases is not None:
+            parser.error("顺序播放管理操作不能与 --文档 或 --运行验收用例 同时使用")
+        if args.target_url:
+            parser.error("顺序播放管理操作不能与 --目标地址 同时使用")
+        if args.postman_output or args.openapi_output:
+            parser.error("顺序播放管理操作不能与文档导出选项同时使用")
+
+        ordered_operations = sum(
+            (
+                bool(args.ordered_playback_list),
+                has_ordered_configuration,
+                args.ordered_playback_reset is not None,
+                args.ordered_playback_clear is not None,
+            )
+        )
+        if ordered_operations == 0:
+            parser.error("顺序播放路由参数需要搭配一个顺序播放管理操作")
+        if ordered_operations > 1:
+            parser.error("查看、配置、复位、清除顺序播放操作不能同时使用")
+        if args.ordered_playback_list and args.ordered_playback_route is not None:
+            parser.error("查看顺序播放不能与路由参数同时使用")
+        if has_ordered_configuration and (
+            args.ordered_playback_reset is not None or args.ordered_playback_clear is not None
+        ):
+            parser.error("配置顺序播放不能与复位或清除同时使用")
+
+        try:
+            if args.ordered_playback_list:
+                result = _workbuddy_request(
+                    args.management_url,
+                    "GET",
+                    "/_mockdock/ordered-response-playback",
+                )
+                print(_format_json(result))
+            elif has_ordered_configuration:
+                payload = _build_ordered_playback_payload(args)
+                result = _workbuddy_request(
+                    args.management_url,
+                    "PUT",
+                    "/_mockdock/ordered-response-playback",
+                    payload,
+                )
+                print(_format_json(result))
+            elif args.ordered_playback_reset is not None:
+                route_id = _resolve_ordered_playback_route(
+                    args.ordered_playback_reset,
+                    args.ordered_playback_route,
+                )
+                result = _workbuddy_request(
+                    args.management_url,
+                    "POST",
+                    "/_mockdock/ordered-response-playback/reset",
+                    {"route_id": route_id},
+                )
+                print(_format_json(result))
+            else:
+                route_id = _resolve_ordered_playback_route(
+                    args.ordered_playback_clear,
+                    args.ordered_playback_route,
+                )
+                result = _workbuddy_request(
+                    args.management_url,
+                    "DELETE",
+                    "/_mockdock/ordered-response-playback",
+                    {"route_id": route_id},
+                )
+                print(_format_json(result))
+        except (OSError, ValueError, UnicodeError, urllib.error.URLError) as exc:
+            parser.error(f"顺序播放管理操作失败：{exc}")
+        return 0
     if has_workbuddy_action:
         if not args.management_url:
             parser.error("WorkBuddy 管理操作需要同时指定 --管理地址")
@@ -346,11 +510,86 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _read_json_input(value: str, label: str) -> object:
+    text = value.strip()
+    if not text:
+        raise ValueError(f"{label} 不能为空")
+    if text.startswith("{") or text.startswith("["):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{label} 不是有效 JSON：{exc}") from exc
+
+    path = Path(value).expanduser()
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"无法读取{label}文件 {path}：{exc}") from exc
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{label}文件不是有效 JSON：{exc}") from exc
+
+
+def _build_ordered_playback_payload(args: argparse.Namespace) -> dict[str, object]:
+    payload: dict[str, object] = {}
+    config_args = args.ordered_playback_config_args
+    route_id = args.ordered_playback_route
+
+    if config_args is not None:
+        if len(config_args) > 2:
+            raise ValueError("--配置-顺序播放 最多接收路由和一个 JSON 配置")
+        if len(config_args) == 2:
+            route_id = route_id or config_args[0]
+            config_value = config_args[1]
+        else:
+            config_value = config_args[0]
+        parsed = _read_json_input(config_value, "顺序播放配置")
+        if not isinstance(parsed, dict):
+            raise ValueError("顺序播放配置必须是 JSON 对象")
+        payload.update(parsed)
+
+    if args.ordered_playback_config is not None:
+        parsed = _read_json_input(args.ordered_playback_config, "顺序播放配置")
+        if not isinstance(parsed, dict):
+            raise ValueError("顺序播放配置必须是 JSON 对象")
+        payload.update(parsed)
+
+    if args.ordered_playback_steps is not None:
+        steps = _read_json_input(args.ordered_playback_steps, "顺序播放步骤")
+        if not isinstance(steps, list):
+            raise ValueError("顺序播放步骤必须是 JSON 数组")
+        payload["steps"] = steps
+    if args.ordered_playback_mode is not None:
+        payload["mode"] = args.ordered_playback_mode
+
+    configured_route = payload.get("route_id")
+    if route_id is not None:
+        if not isinstance(route_id, str) or not route_id.strip():
+            raise ValueError("顺序播放路由必须是非空字符串")
+        if configured_route is not None and configured_route != route_id:
+            raise ValueError("顺序播放路由参数与配置中的 route_id 不一致")
+        payload["route_id"] = route_id.strip()
+    elif not isinstance(configured_route, str) or not configured_route.strip():
+        raise ValueError("配置顺序播放需要指定路由 ID")
+    else:
+        payload["route_id"] = configured_route.strip()
+
+    return payload
+
+
+def _resolve_ordered_playback_route(value: str | None, route_id: str | None) -> str:
+    selected = value or route_id
+    if not isinstance(selected, str) or not selected.strip():
+        raise ValueError("顺序播放操作需要指定路由 ID")
+    return selected.strip()
+
+
 def _workbuddy_request(
     management_url: str,
     method: str,
     endpoint: str,
-    payload: dict[str, str] | None = None,
+    payload: dict[str, object] | None = None,
 ) -> object:
     parsed_url = urllib.parse.urlsplit(management_url)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
