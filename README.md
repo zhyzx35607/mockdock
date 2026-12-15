@@ -330,6 +330,60 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 脚本默认访问 `http://127.0.0.1:8000`，也可通过 `MOCKDOCK_URL` 指定服务地址。它会短暂切换此路由的结束方式以验证循环，并在结束前恢复为保持最后一步。按顺序播放是路由级演示序列，普通真实请求按请求次数推进步骤，并优先于“按请求参数匹配规则”；后者根据查询参数、请求头或 JSON 字段选择响应，不推进序列。请求显式指定 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或变体查询参数时，会直接选择该响应，不推进顺序序列。两种配置在路由详情中分别管理。
 
+### 演示客户端失败后重试成功
+
+下面在订单路由上设置一次 HTTP 503，再返回 HTTP 200。先按上一节启动 `examples/order-polling.yaml` 服务，在另一个终端创建错误响应并配置顺序播放。`hold` 表示序列结束后保持最后一步，后续普通请求仍返回成功响应：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/_mockdock/response-variants \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}","variant":{"id":"temporary-unavailable","name":"暂时不可用","status":503,"enabled":true,"headers":{"Retry-After":"1"},"body_type":"text","body":"订单服务暂时不可用"}}'
+curl -i -X PUT http://127.0.0.1:8000/_mockdock/ordered-response-playback \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}","steps":[{"variant_id":"temporary-unavailable","repeat":1},{"variant_id":"succeeded","repeat":1}],"mode":"hold"}'
+curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}"}'
+```
+
+运行下面的 Python 客户端命令。它把 HTTP 503 作为可重试失败，读取 `Retry-After` 后重试一次，预期第一次收到 503，第二次收到 200 和 `succeeded`：
+
+```sh
+python3 - <<'PY'
+import json
+import time
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+url = "http://127.0.0.1:8000/api/orders/order-1001"
+for attempt in range(1, 4):
+    try:
+        with urlopen(url, timeout=5) as response:
+            status = response.status
+            body = response.read().decode("utf-8")
+            retry_after = 0
+    except HTTPError as error:
+        status = error.code
+        body = error.read().decode("utf-8")
+        retry_after = int(error.headers.get("Retry-After", "0"))
+
+    print(f"第 {attempt} 次请求：HTTP {status}，{body}")
+    if status == 200:
+        break
+    if status != 503 or attempt == 3:
+        raise SystemExit("请求失败，停止重试")
+    time.sleep(retry_after)
+PY
+```
+
+序列完成后，后续请求继续命中 `succeeded`。要重新演示失败后重试，在管理页“按顺序播放”面板点击“重置播放进度”，或运行下面的命令；复位只将进度移回第一步，已保存的序列配置保持不变：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}"}'
+```
+
 ## 查看与重放模拟请求
 
 Mockdock 会记录近期真实请求，包括已匹配模拟路由的请求，以及路径相同但查询参数或 HTTP 方法不匹配的请求。每个运行中的服务最多保留最近 200 条；管理页面自身的轮询不会记入记录。
