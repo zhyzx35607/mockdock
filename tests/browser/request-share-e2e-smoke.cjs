@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
@@ -178,16 +178,27 @@ async function readApi(page, endpoint, options) {
     assert.match(curlText, /真实浏览器调用/);
     await sharePage.locator('#share-copy-curl').click();
     await sharePage.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('curl '));
-    assert.equal(await sharePage.evaluate(() => navigator.clipboard.readText()), curlText);
+    const copiedCurlText = await sharePage.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copiedCurlText, curlText);
+    const curlOutput = execFileSync('sh', ['-c', copiedCurlText], { encoding: 'utf8', timeout: 10000 });
+    assert.deepEqual(JSON.parse(curlOutput), responseBody, 'the copied curl command replays the share-page request');
 
     const log = await readApi(page, '/_mockdock/request-log');
-    const record = log.requests.find(item => item.method === 'POST' && item.path === routePath);
-    assert(record, 'the real Mockdock request log contains the share page call');
+    const shareRequests = log.requests
+      .filter(item => item.method === 'POST' && item.path === routePath)
+      .sort((left, right) => left.id - right.id);
+    assert.equal(shareRequests.length, 2, 'the share-page call and copied curl replay are both logged');
+    const [record, curlRecord] = shareRequests;
     assert.deepEqual(record.query, { q: [query.q], repeated: query.repeated });
     assert.equal(Object.entries(record.headers).find(([name]) => name.toLowerCase() === 'x-share-smoke')?.[1], headers['X-Share-Smoke']);
     assert(!JSON.stringify(record).includes(authorizationSentinel), 'the request log does not expose authorization secrets');
     assert.deepEqual(record.body, requestBody);
-    console.log('Request-share E2E smoke passed: create route, open share page, call real mock, inspect response and request log.');
+    assert.equal(curlRecord.status, 201, 'the copied curl replay receives the configured response status');
+    assert.deepEqual(curlRecord.query, { q: [query.q], repeated: query.repeated });
+    assert.equal(Object.entries(curlRecord.headers).find(([name]) => name.toLowerCase() === 'x-share-smoke')?.[1], headers['X-Share-Smoke']);
+    assert(!JSON.stringify(curlRecord).includes(authorizationSentinel), 'the curl replay log does not expose authorization secrets');
+    assert.deepEqual(curlRecord.body, requestBody);
+    console.log('Request-share E2E smoke passed: copy and replay curl, verify response and request log.');
   } finally {
     if (browser) await browser.close();
     await stopMockServer(child);

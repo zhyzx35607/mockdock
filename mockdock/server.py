@@ -8,6 +8,7 @@ import re
 import tempfile
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,7 +35,6 @@ from mockdock.code_snippets import generate_code_examples
 from mockdock.redaction import (
     REDACTED_VALUE,
     is_sensitive_name as _is_sensitive_example_name,
-    redact_request_body as _redact_request_log_body,
     redact_sensitive_fields as _redact_curl_example,
 )
 from mockdock.webhook import playground
@@ -42,6 +42,119 @@ from mockdock.webhook_capture import WebhookCaptureStore
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 REQUEST_LOG_LIMIT = 200
+REQUEST_LOG_BODY_LIMIT = 64 * 1024
+_BINARY_REQUEST_MIME_TYPES = {
+    "application/octet-stream",
+    "application/pdf",
+    "application/zip",
+    "application/gzip",
+    "application/x-gzip",
+    "application/x-tar",
+    "application/x-bzip",
+    "application/x-bzip2",
+    "application/x-7z-compressed",
+    "application/x-rar-compressed",
+    "application/x-protobuf",
+    "application/protobuf",
+    "application/msgpack",
+    "application/cbor",
+    "application/wasm",
+}
+_SENSITIVE_TEXT_LINE = re.compile(
+    r"^(?P<prefix>\s*['\"]?(?P<key>[\w.-]+)['\"]?\s*[:=]\s*)(?P<value>[^\r\n]*)$",
+    re.MULTILINE,
+)
+
+
+def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
+    def unavailable(reason: str) -> dict[str, Any]:
+        return {
+            "body": None,
+            "body_replayable": False,
+            "body_replay_reason": reason,
+        }
+
+    if not raw:
+        return {"body": None, "body_replayable": True, "body_replay_reason": None}
+    if len(raw) > REQUEST_LOG_BODY_LIMIT:
+        return unavailable("请求体超过日志保存上限，无法安全重放")
+
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if (
+        media_type in _BINARY_REQUEST_MIME_TYPES
+        or media_type.startswith(("image/", "audio/", "video/", "font/", "multipart/"))
+    ):
+        return unavailable("请求体属于二进制或多部分内容，无法安全重放")
+
+    is_json = media_type == "application/json" or media_type.endswith("+json")
+    is_text = media_type.startswith("text/") or media_type in {
+        "application/xml",
+        "application/x-www-form-urlencoded",
+    } or media_type.endswith("+xml")
+    if media_type.startswith("application/") and not (is_json or is_text):
+        return unavailable("未知的 application 请求体类型，无法确认其文本编码，无法安全重放")
+
+    if media_type == "application/x-www-form-urlencoded":
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return unavailable("请求体不是有效的 UTF-8 文本，无法安全重放")
+        if _contains_request_log_control_characters(text):
+            return unavailable("请求体包含控制字符，无法安全重放")
+        try:
+            fields = parse_qsl(text, keep_blank_values=True)
+        except (UnicodeDecodeError, ValueError):
+            return unavailable("表单请求体无法安全解析，无法安全重放")
+        safe_fields = [
+            (name, REDACTED_VALUE if _is_sensitive_example_name(name) else value)
+            for name, value in fields
+        ]
+        return {
+            "body": urlencode(safe_fields),
+            "body_replayable": True,
+            "body_replay_reason": None,
+        }
+
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        parsed = None
+        parsed_as_json = False
+    else:
+        parsed_as_json = is_json or not media_type
+    if parsed_as_json:
+        if isinstance(parsed, str):
+            return unavailable("JSON 字符串正文没有字段名，无法安全识别并脱敏敏感值")
+        return {
+            "body": _redact_curl_example(parsed),
+            "body_replayable": True,
+            "body_replay_reason": None,
+        }
+
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return unavailable("请求体不是有效的 UTF-8 文本，无法安全重放")
+    if _contains_request_log_control_characters(text):
+        return unavailable("请求体包含控制字符，无法安全重放")
+
+    def redact_sensitive_line(match: re.Match[str]) -> str:
+        if not _is_sensitive_example_name(match.group("key")):
+            return match.group(0)
+        return match.group("prefix") + REDACTED_VALUE
+
+    return {
+        "body": _SENSITIVE_TEXT_LINE.sub(redact_sensitive_line, text),
+        "body_replayable": True,
+        "body_replay_reason": None,
+    }
+
+
+def _contains_request_log_control_characters(text: str) -> bool:
+    return any(
+        unicodedata.category(character) == "Cc" and character not in "\r\n\t"
+        for character in text
+    )
 
 
 def _redact_rule_conditions(conditions: Any) -> Any:
@@ -1646,6 +1759,22 @@ def _handler(
         def _request_body(self) -> Any:
             size = int(self.headers.get("Content-Length", "0") or 0)
             raw = self.rfile.read(size) if size else b""
+            if len(raw) != size:
+                self._request_log_body = {
+                    "body": None,
+                    "body_replayable": False,
+                    "body_replay_reason": "请求体未完整接收，无法安全重放",
+                }
+            elif self.headers.get("Content-Encoding", "identity").lower() not in {"", "identity"}:
+                self._request_log_body = {
+                    "body": None,
+                    "body_replayable": False,
+                    "body_replay_reason": "经过压缩或编码的请求体无法安全重放",
+                }
+            else:
+                self._request_log_body = _request_log_body_capture(
+                    raw, self.headers.get("Content-Type", "")
+                )
             if not raw:
                 return None
             try:
@@ -1673,7 +1802,15 @@ def _handler(
                     "route": route["path"],
                     "query": _redact_curl_example(query),
                     "headers": _redact_curl_example(dict(self.headers.items())),
-                    "body": _redact_request_log_body(body),
+                    **getattr(
+                        self,
+                        "_request_log_body",
+                        {
+                            "body": None,
+                            "body_replayable": False,
+                            "body_replay_reason": "无法读取请求体重放信息",
+                        },
+                    ),
                 }
                 if status is not None:
                     entry["status"] = status

@@ -177,7 +177,8 @@ def index_html():
     .request-log-detail h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
     .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
     .request-log-copy { margin-top: 12px; }
-    .request-log-replay { margin: 12px 8px 0 0; }
+    .request-log-replay, .request-log-curl-copy { margin: 12px 8px 0 0; }
+    .request-log-curl-warning { margin: 6px 0 0; color: #8a5c1a; font-size: 12px; line-height: 1.5; }
     .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
     .route-request-history h2 { margin: 0 0 10px; }
     .route-request-history .request-record { margin-top: 8px; }
@@ -1066,7 +1067,9 @@ def index_html():
           replayButton.disabled = !replayAvailable;
           if (!replayAvailable) replayButton.title = '没有相同方法和路径的接口定义';
           replayButton.addEventListener('click', () => replayRequestInTryIt(request));
-          content.append(copyButton, replayButton);
+          content.append(copyButton);
+          appendRequestCurlPreview(content, request);
+          content.append(replayButton);
           record.append(content);
           requestLogList.append(record);
         });
@@ -2578,6 +2581,145 @@ def index_html():
 
       function shellQuote(value) {
         return "'" + String(value).replace(/'/g, "'\\''") + "'";
+      }
+
+      function requestCurlSensitiveName(name) {
+        const normalized = String(name).replace(/([a-z0-9])([A-Z])/g, '$1_$2');
+        return /(?:^|[^a-z0-9])(?:auth|authorization|authentication|token|secret|password|passwd|credential|api[-_]?key|access[-_]?key|cookie|session|signature|private[-_]?key)(?:$|[^a-z0-9])/i.test(normalized);
+      }
+
+      function requestCurlSanitizeValue(value) {
+        if (value === '[已脱敏]') return { included: true, omitted: true, value };
+        if (Array.isArray(value)) {
+          let omitted = false;
+          const safeItems = [];
+          value.forEach(item => {
+            const safeItem = requestCurlSanitizeValue(item);
+            omitted = omitted || safeItem.omitted;
+            if (safeItem.included) safeItems.push(safeItem.value);
+          });
+          return {
+            included: safeItems.length > 0 || value.length === 0,
+            omitted: omitted || safeItems.length !== value.length,
+            value: safeItems
+          };
+        }
+        if (value && typeof value === 'object') {
+          let omitted = false;
+          const safeObject = Object.create(null);
+          Object.entries(value).forEach(([name, item]) => {
+            if (requestCurlSensitiveName(name)) {
+              omitted = true;
+              safeObject[name] = '[已脱敏]';
+              return;
+            }
+            const safeItem = requestCurlSanitizeValue(item);
+            omitted = omitted || safeItem.omitted;
+            if (safeItem.included) safeObject[name] = safeItem.value;
+          });
+          return {
+            included: Object.keys(safeObject).length > 0 || Object.keys(value).length === 0,
+            omitted: omitted || Object.keys(safeObject).length !== Object.keys(value).length,
+            value: safeObject
+          };
+        }
+        return { included: true, omitted: false, value };
+      }
+
+      function requestCurlPayload(request) {
+        let omittedSensitiveValues = false;
+        const query = [];
+        Object.entries(request.query || {}).forEach(([name, values]) => {
+          const queryValues = Array.isArray(values) ? values : [values];
+          const sensitiveName = requestCurlSensitiveName(name);
+          const safeValues = sensitiveName ? queryValues.map(() => '[已脱敏]') : [];
+          if (sensitiveName) omittedSensitiveValues = true;
+          queryValues.forEach(value => {
+            if (sensitiveName) return;
+            const safeValue = requestCurlSanitizeValue(value);
+            omittedSensitiveValues = omittedSensitiveValues || safeValue.omitted || !safeValue.included;
+            if (safeValue.included) safeValues.push(safeValue.value);
+          });
+          safeValues.forEach(value => query.push([name, value]));
+        });
+
+        const headers = [];
+        Object.entries(request.headers || {}).forEach(([name, value]) => {
+          if (['host', 'content-length', 'connection', 'transfer-encoding'].includes(name.toLowerCase())) return;
+          if (requestCurlSensitiveName(name)) {
+            omittedSensitiveValues = true;
+            headers.push([name, '[已脱敏]']);
+            return;
+          }
+          const safeValue = requestCurlSanitizeValue(value);
+          omittedSensitiveValues = omittedSensitiveValues || safeValue.omitted || !safeValue.included;
+          if (safeValue.included) headers.push([name, safeValue.value]);
+        });
+
+        let body;
+        let hasBody = request.body !== null && request.body !== undefined;
+        let hiddenBody = request.body === '[非 JSON 请求体已隐藏]';
+        let bodyUnavailableReason = '';
+        if (request.body_replayable === false) {
+          hasBody = false;
+          bodyUnavailableReason = request.body_replay_reason || '请求体无法完整重放';
+        } else if (hiddenBody) {
+          hasBody = false;
+        } else if (hasBody) {
+          const safeBody = requestCurlSanitizeValue(request.body);
+          omittedSensitiveValues = omittedSensitiveValues || safeBody.omitted || !safeBody.included;
+          hasBody = safeBody.included;
+          body = safeBody.value;
+        }
+
+        const warnings = [];
+        if (omittedSensitiveValues) warnings.push('敏感字段值已替换为“[已脱敏]”占位符，此命令可能无法完整重现原请求。若要重放，请从可信来源核实后替换占位符，并在执行前检查命令。');
+        if (hiddenBody || bodyUnavailableReason) warnings.push((bodyUnavailableReason || '原始非 JSON 请求体已隐藏') + '；复制的命令不包含请求体，因此不完整。请从可信来源安全补充请求体，并在执行前检查命令。');
+        return { query, headers, body, hasBody, warnings, omittedSensitiveValues };
+      }
+
+      function requestCurlWarnings(request) {
+        return requestCurlPayload(request).warnings;
+      }
+
+      function requestCurlCommand(request) {
+        const payload = requestCurlPayload(request);
+        const url = new URL(window.location.origin);
+        url.pathname = request.path || '/';
+        payload.query.forEach(([name, value]) => url.searchParams.append(name, String(value)));
+        const lines = ['curl -X ' + shellQuote(request.method || 'GET') + ' ' + shellQuote(url.toString())];
+        payload.headers.forEach(([name, value]) => lines.push('  -H ' + shellQuote(name + ': ' + value)));
+        if (payload.hasBody) {
+          const body = typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body);
+          lines.push('  --data-raw ' + shellQuote(body));
+        }
+        return lines.join(' \\\n');
+      }
+
+      function appendRequestCurlPreview(content, request) {
+        const payload = requestCurlPayload(request);
+        const command = requestCurlCommand(request);
+        const warnings = payload.warnings;
+        const section = el('section', undefined, 'request-log-detail request-log-curl-preview');
+        section.append(el('h3', 'cURL 命令预览'), el('pre', command));
+        if (warnings.length) section.append(el('p', warnings.join(' '), 'request-log-curl-warning'));
+
+        const buttonLabel = payload.omittedSensitiveValues
+          ? '复制 cURL（含脱敏，可能不完整）'
+          : warnings.length ? '复制 cURL（可能不完整）' : '复制 cURL';
+        const copyButton = el('button', buttonLabel, 'secondary request-log-curl-copy');
+        copyButton.type = 'button';
+        copyButton.title = warnings.length ? warnings.join(' ') : '使用当前 MockDock 地址生成 cURL 命令';
+        copyButton.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(command);
+            copyButton.textContent = '已复制';
+            setTimeout(() => { copyButton.textContent = buttonLabel; }, 1200);
+          } catch (error) {
+            copyButton.textContent = '复制失败';
+          }
+        });
+        content.append(section, copyButton);
       }
 
       function renderRoutes() {
@@ -4662,6 +4804,7 @@ def index_html():
             replayButton.disabled = !replayAvailable;
             if (!replayAvailable) replayButton.title = '没有相同方法和路径的接口定义';
             replayButton.addEventListener('click', () => replayRequestInTryIt(request));
+            appendRequestCurlPreview(content, request);
             content.append(replayButton);
             record.append(content);
             routeHistoryList.append(record);
