@@ -1,6 +1,6 @@
 # Mockdock
 
-Mockdock 可以根据 OpenAPI 文档启动本地模拟 API，也可以从浏览器导出的 HAR 文件生成可回放接口。通过网页可以编辑路由和响应、发送真实 HTTP 请求、查看请求日志并修改后重放。还可以设置响应场景、请求规则和业务状态，演练多步流程与 Webhook，并将路由导出为 OpenAPI 3.x 或 Postman 集合。
+Mockdock 可以根据 OpenAPI 文档启动本地模拟 API，也可以从浏览器导出的 HAR 文件生成可回放接口。通过网页可以编辑路由和响应、发送真实 HTTP 请求、查看请求日志并修改后重放。还可以设置响应场景、请求规则和业务状态，按请求次数连续播放多个响应以演练客户端重试，并运行多步流程与 Webhook；路由也可导出为 OpenAPI 3.x 或 Postman 集合。
 
 ## 安装并启动示例服务
 
@@ -43,7 +43,7 @@ python scripts/smoke_request_edit_replay.py
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：在历史记录详情中编辑请求并直接重放，对比原始响应和重放响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
-- [配置响应场景](#在路由详情管理响应场景)、[请求规则](#按请求内容返回不同订单结果) 与 [响应顺序播放](#演示订单状态轮询)。
+- [配置响应场景](#在路由详情管理响应场景)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
 - [导出 Postman 集合](#导出-postman-集合) 或 [导出 OpenAPI 文档](#导出-openapi-文档)。
 - [检查与测试](#检查与测试)。
 
@@ -312,7 +312,7 @@ curl -i http://127.0.0.1:8000/api/books/book-demo
 
 创建后查询响应会包含刚发送的书名和作者；状态接口可查看本次写入的键值。重置后再次查询会恢复 `examples/openapi.yaml` 中的 `book-001` 示例响应。也可以在管理页的“项目状态”中编辑值并保存；管理接口的 `GET /_mockdock/state` 返回 `{ "values": {...} }`，`PUT /_mockdock/state` 使用 `{ "values": {...} }` 整体替换状态，`POST /_mockdock/state/reset` 清空状态。重启服务后状态会从同目录文件重新载入。
 
-## 演示订单状态轮询
+## 演示订单状态轮询与连续响应
 
 项目附带 [订单轮询 OpenAPI 示例](examples/order-polling.yaml) 和可运行的 [请求脚本](examples/poll-order.sh)。启动示例服务：
 
@@ -322,6 +322,8 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 示例已预先配置三个响应变体和路由级播放序列。在网页中打开 `GET /api/orders/{orderId}` 路由详情，可在“按顺序播放”面板查看和编辑这三个步骤：`queued`（排队）、`processing`（处理中）、`succeeded`（已完成），每步返回一次。普通请求严格按该路由收到的请求次数推进；同一路由的不同路径参数值共享进度，其他路由独立计数。面板会显示当前步骤、本步进度和累计请求次数。
 
+连续响应播放按路由记录请求次数，并依次返回配置步骤中的响应变体；它不要求客户端传入场景名称，也不依赖请求正文。每个步骤可重复多次，结束后可选择保持最后一步或循环播放，也可随时重置进度。适合验证轮询状态变化、临时失败后重试、以及成功后保持稳定响应等客户端行为。
+
 保持最后一步模式下，前四次真实请求依次返回排队、处理中、完成、完成；之后的请求继续返回最后一步。循环模式下，完成后下一次请求会回到排队。点击“重置播放进度”后，下一次请求从排队开始。可运行脚本验证保持末步、重置、循环和恢复保持末步：
 
 ```sh
@@ -329,6 +331,83 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 ```
 
 脚本默认访问 `http://127.0.0.1:8000`，也可通过 `MOCKDOCK_URL` 指定服务地址。它会短暂切换此路由的结束方式以验证循环，并在结束前恢复为保持最后一步。按顺序播放是路由级演示序列，普通真实请求按请求次数推进步骤，并优先于“按请求参数匹配规则”；后者根据查询参数、请求头或 JSON 字段选择响应，不推进序列。请求显式指定 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或变体查询参数时，会直接选择该响应，不推进顺序序列。两种配置在路由详情中分别管理。
+
+### 演示客户端失败后重试成功
+
+下面在订单路由上设置一次 HTTP 503，再返回 HTTP 200。先按上一节启动 `examples/order-polling.yaml` 服务，在另一个终端创建错误响应并配置顺序播放。`hold` 表示序列结束后保持最后一步，后续普通请求仍返回成功响应：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/_mockdock/response-variants \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}","variant":{"id":"temporary-unavailable","name":"暂时不可用","status":503,"enabled":true,"headers":{"Retry-After":"1"},"body_type":"text","body":"订单服务暂时不可用"}}'
+curl -i -X PUT http://127.0.0.1:8000/_mockdock/ordered-response-playback \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}","steps":[{"variant_id":"temporary-unavailable","repeat":1},{"variant_id":"succeeded","repeat":1}],"mode":"hold"}'
+curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}"}'
+```
+
+也可以通过 CLI 管理同一服务中的播放配置、查看当前进度和复位序列：
+
+```sh
+python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
+  --配置-顺序播放 'GET /api/orders/{orderId}' \
+  '{"steps":[{"variant_id":"temporary-unavailable","repeat":1},{"variant_id":"succeeded","repeat":1}],"mode":"hold"}'
+python3 -m mockdock --管理地址 http://127.0.0.1:8000 --查看-顺序播放
+python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
+  --复位-顺序播放 'GET /api/orders/{orderId}'
+```
+
+再次运行上面的客户端代码，即可重演一次失败后恢复成功的过程。若要移除序列并恢复 OpenAPI 默认响应，可运行 `python3 -m mockdock --管理地址 http://127.0.0.1:8000 --清除-顺序播放 'GET /api/orders/{orderId}'`。
+
+运行下面的 Python 客户端命令。它把 HTTP 503 作为可重试失败，读取 `Retry-After` 后重试一次，预期第一次收到 503，第二次收到 200 和 `succeeded`：
+
+```sh
+python3 - <<'PY'
+import json
+import time
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+url = "http://127.0.0.1:8000/api/orders/order-1001"
+for attempt in range(1, 4):
+    try:
+        with urlopen(url, timeout=5) as response:
+            status = response.status
+            body = response.read().decode("utf-8")
+            retry_after = 0
+    except HTTPError as error:
+        status = error.code
+        body = error.read().decode("utf-8")
+        retry_after = int(error.headers.get("Retry-After", "0"))
+
+    print(f"第 {attempt} 次请求：HTTP {status}，{body}")
+    if status == 200:
+        break
+    if status != 503 or attempt == 3:
+        raise SystemExit("请求失败，停止重试")
+    time.sleep(retry_after)
+PY
+```
+
+序列完成后，后续请求继续命中 `succeeded`。要重新演示失败后重试，在管理页“按顺序播放”面板点击“重置播放进度”，或运行下面的命令；复位只将进度移回第一步，已保存的序列配置保持不变：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /api/orders/{orderId}"}'
+```
+
+### 自动验证连续响应
+
+按上面的安装步骤安装项目依赖后，在仓库根目录运行：
+
+```sh
+python3 scripts/smoke_sequential_responses.py
+```
+
+脚本会使用临时 OpenAPI 文件和本地可用端口自动启动 Mockdock，无需另行启动服务。它会验证首个任务请求返回 HTTP 503、后续请求返回 HTTP 200、完成后保持末步响应，并检查不同路由的播放进度互不影响、重置后从首步重新开始，以及未配置序列时仍使用默认响应。脚本结束时会关闭临时服务并清理文件。
 
 ## 查看与重放模拟请求
 

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
@@ -114,7 +115,7 @@ async function waitForProgress(page, parts) {
 }
 
 (async () => {
-  const smokeDirectory = fs.mkdtempSync(path.join(root, '.ordered-playback-smoke-'));
+  const smokeDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'mockdock-ordered-playback-smoke-'));
   const specPath = path.join(smokeDirectory, 'openapi.yaml');
   fs.writeFileSync(specPath, [
     'openapi: 3.0.3',
