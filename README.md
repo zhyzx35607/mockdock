@@ -348,7 +348,7 @@ curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset 
   -d '{"route_id":"GET /api/orders/{orderId}"}'
 ```
 
-也可以通过 CLI 管理同一服务中的播放配置、查看当前进度和复位序列：
+创建 `temporary-unavailable` 响应变体后，也可以通过 CLI 配置同一服务中的播放序列、查看当前进度并复位：
 
 ```sh
 python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
@@ -359,19 +359,16 @@ python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
   --复位-顺序播放 'GET /api/orders/{orderId}'
 ```
 
-再次运行上面的客户端代码，即可重演一次失败后恢复成功的过程。若要移除序列并恢复 OpenAPI 默认响应，可运行 `python3 -m mockdock --管理地址 http://127.0.0.1:8000 --清除-顺序播放 'GET /api/orders/{orderId}'`。
-
 运行下面的 Python 客户端命令。它把 HTTP 503 作为可重试失败，读取 `Retry-After` 后重试一次，预期第一次收到 503，第二次收到 200 和 `succeeded`：
 
 ```sh
 python3 - <<'PY'
-import json
 import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 url = "http://127.0.0.1:8000/api/orders/order-1001"
-for attempt in range(1, 4):
+for attempt in range(1, 3):
     try:
         with urlopen(url, timeout=5) as response:
             status = response.status
@@ -385,7 +382,7 @@ for attempt in range(1, 4):
     print(f"第 {attempt} 次请求：HTTP {status}，{body}")
     if status == 200:
         break
-    if status != 503 or attempt == 3:
+    if status != 503 or attempt == 2:
         raise SystemExit("请求失败，停止重试")
     time.sleep(retry_after)
 PY
@@ -397,6 +394,13 @@ PY
 curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
   -H 'Content-Type: application/json' \
   -d '{"route_id":"GET /api/orders/{orderId}"}'
+```
+
+复位后再次运行上面的 Python 客户端命令，即可重演一次失败后恢复成功的过程。不再需要演示时，才清除序列并恢复 OpenAPI 默认响应：
+
+```sh
+python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
+  --清除-顺序播放 'GET /api/orders/{orderId}'
 ```
 
 ### 自动验证连续响应
@@ -960,22 +964,26 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-安装项目依赖后，在仓库根目录运行完整 Python 单元测试并检查代码语法：
+GitHub Actions 的“Python 检查”工作流使用 Python 3.12。激活安装章节中的虚拟环境后，在仓库根目录依次运行与 `.github/workflows/ci.yml` 相同的完整检查：
 
 ```sh
-python3 -m pip install -e .
+python -m pip install -e .
 python -m unittest discover -s tests -v
-python3 scripts/smoke_request_history.py
+python scripts/smoke_request_history.py
+python scripts/smoke_response_scenarios.py
+python scripts/smoke_response_latency.py
+python scripts/smoke_response_delay_preview.py
+python scripts/smoke_ci_mock_response.py
+python scripts/smoke_sequential_responses.py
+python scripts/smoke_openapi_import.py
+python scripts/smoke_openapi_export.py
+python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
 
-验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。
+这些冒烟脚本通过真实 CLI 或 HTTP 请求验证功能，并在结束时关闭临时服务、清理临时文件。工作流以外，验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，还可运行 `python scripts/smoke_latency_fault_scenarios.py`。
 
-CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但没有附原始堆栈或 Actions 运行链接。为保留可复现证据，修复前将 96 个 CPU 争用进程固定到 CPU 0，并让 unittest 进程也固定到 CPU 0；原实现的 `tests/test_latency_error_scenarios.py` 真实 HTTP 用例稳定失败：`AssertionError: 985 not less than or equal to 446`（服务端延迟上限断言），`Ran 2 tests in 25.287s`。两处时序断言测量端到端墙钟时间，因此会把客户端、服务端线程调度延迟也计算在内。
-
-修复未删除或放宽任何断言：时序测试在 Linux 上读取在线 CPU 和 `/proc/stat` 的短窗口负载，将测试主线程固定到较空闲的单个 CPU；服务器线程随后继承该 affinity，`tearDown` 在关闭服务器后恢复原 affinity。非 Linux 或不支持 affinity 的环境保持原行为。在完全相同的 96 个 CPU0 争用命令下，修复后两项测试通过：`Ran 2 tests in 7.489s`、`OK`。低负载完整复核为 43 项测试通过（`Ran 43 tests ... OK`）。CI 保留原有安装、完整 unittest、请求历史冒烟和 compileall 四步，仅新增 `python scripts/smoke_ci_mock_response.py`，用于覆盖正式 CLI 启动后通过管理 API 创建并调用模拟响应；没有删除或替换任何检查范围。
-
-宿主系统直接执行 `pip install -e .` 可能被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，并非 unittest 失败原因。请在隔离虚拟环境中安装项目依赖后运行下列测试命令。
+宿主系统直接执行 `pip install -e .` 可能被 PEP 668 的外部管理环境限制拒绝；请在隔离虚拟环境中安装项目依赖，不要修改系统 Python 环境。
 
 以上命令中的 `python` 应指向 Python 3.10 或更高版本；如果当前环境使用 `python3` 命令，请将 `python` 替换为 `python3`。
 
