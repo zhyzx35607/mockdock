@@ -153,6 +153,9 @@ def _normalize_headers(value: Any) -> dict[str, str]:
 
 def _body_type_from_source(source: Mapping[str, Any], body: Any) -> str:
     if body is None:
+        source_body_type = source.get("body_type")
+        if source_body_type in {"json", "text", "none"}:
+            return source_body_type
         return "none"
     if not isinstance(body, str):
         return "json"

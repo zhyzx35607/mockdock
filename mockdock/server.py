@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import yaml
 from mockdock.scenario_sequences import interpolate, validate_sequence
@@ -75,33 +75,59 @@ _SENSITIVE_TEXT_LINE = re.compile(
 )
 
 
+class _LocalReplayRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request, file, code, message, headers, new_url):
+        return None
+
+
 def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    is_json = media_type == "application/json" or media_type.endswith("+json")
+
     def unavailable(reason: str) -> dict[str, Any]:
         return {
             "body": None,
+            "body_type": "json" if is_json else "text",
             "body_replayable": False,
             "body_replay_reason": reason,
         }
 
     if not raw:
-        return {"body": None, "body_replayable": True, "body_replay_reason": None}
+        return {
+            "body": None,
+            "body_type": "none",
+            "body_replayable": True,
+            "body_replay_reason": None,
+        }
     if len(raw) > REQUEST_LOG_BODY_LIMIT:
         return unavailable("请求体超过日志保存上限，无法安全重放")
 
-    media_type = content_type.split(";", 1)[0].strip().lower()
     if (
         media_type in _BINARY_REQUEST_MIME_TYPES
         or media_type.startswith(("image/", "audio/", "video/", "font/", "multipart/"))
     ):
         return unavailable("请求体属于二进制或多部分内容，无法安全重放")
 
-    is_json = media_type == "application/json" or media_type.endswith("+json")
     is_text = media_type.startswith("text/") or media_type in {
         "application/xml",
         "application/x-www-form-urlencoded",
     } or media_type.endswith("+xml")
     if media_type.startswith("application/") and not (is_json or is_text):
         return unavailable("未知的 application 请求体类型，无法确认其文本编码，无法安全重放")
+
+    if is_json:
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return unavailable("请求体不是有效 JSON，无法安全重放")
+        if isinstance(parsed, str):
+            return unavailable("JSON 字符串正文没有字段名，无法安全识别并脱敏敏感值")
+        return {
+            "body": _redact_curl_example(parsed),
+            "body_type": "json",
+            "body_replayable": True,
+            "body_replay_reason": None,
+        }
 
     if media_type == "application/x-www-form-urlencoded":
         try:
@@ -120,6 +146,7 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
         ]
         return {
             "body": urlencode(safe_fields),
+            "body_type": "text",
             "body_replayable": True,
             "body_replay_reason": None,
         }
@@ -127,15 +154,15 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
     try:
         parsed = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        parsed = None
         parsed_as_json = False
     else:
-        parsed_as_json = is_json or not media_type
+        parsed_as_json = not media_type
     if parsed_as_json:
         if isinstance(parsed, str):
             return unavailable("JSON 字符串正文没有字段名，无法安全识别并脱敏敏感值")
         return {
             "body": _redact_curl_example(parsed),
+            "body_type": "json",
             "body_replayable": True,
             "body_replay_reason": None,
         }
@@ -154,6 +181,7 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
 
     return {
         "body": _SENSITIVE_TEXT_LINE.sub(redact_sensitive_line, text),
+        "body_type": "text",
         "body_replayable": True,
         "body_replay_reason": None,
     }
@@ -1842,18 +1870,29 @@ def _handler(
                     for name, value in self.headers.items()
                     if name.lower() != "x-mockdock-replay-token"
                 }
-                content_type = self.headers.get("Content-Type", "")
-                media_type = content_type.split(";", 1)[0].strip().lower()
-                if body is None:
-                    body_type = "none"
-                elif (
-                    isinstance(body, (dict, list, bool, int, float))
-                    or media_type == "application/json"
-                    or media_type.endswith("+json")
-                ):
-                    body_type = "json"
-                else:
-                    body_type = "text"
+                body_capture = getattr(
+                    self,
+                    "_request_log_body",
+                    {
+                        "body": None,
+                        "body_replayable": False,
+                        "body_replay_reason": "无法读取请求体重放信息",
+                    },
+                )
+                body_type = body_capture.get("body_type")
+                if body_type not in {"json", "text", "none"}:
+                    content_type = self.headers.get("Content-Type", "")
+                    media_type = content_type.split(";", 1)[0].strip().lower()
+                    if body is None:
+                        body_type = "none"
+                    elif (
+                        isinstance(body, (dict, list, bool, int, float))
+                        or media_type == "application/json"
+                        or media_type.endswith("+json")
+                    ):
+                        body_type = "json"
+                    else:
+                        body_type = "text"
                 entry = {
                     "id": logged_request_id,
                     "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -1863,15 +1902,7 @@ def _handler(
                     "query": _redact_curl_example(query),
                     "headers": _redact_curl_example(request_headers),
                     "body_type": body_type,
-                    **getattr(
-                        self,
-                        "_request_log_body",
-                        {
-                            "body": None,
-                            "body_replayable": False,
-                            "body_replay_reason": "无法读取请求体重放信息",
-                        },
-                    ),
+                    **body_capture,
                 }
                 if status is not None:
                     entry["status"] = status
@@ -2319,6 +2350,7 @@ def _handler(
             parsed = urlsplit(self.path)
             path = parsed.path
             query = parse_qs(parsed.query, keep_blank_values=True)
+            self._mockdock_replay_token = self.headers.get("X-Mockdock-Replay-Token")
             nonlocal request_log_next_id
             if path == "/_mockdock/workbuddy":
                 if method == "GET":
@@ -2572,6 +2604,139 @@ def _handler(
                     for route in new_routes
                 ]
                 self._send_json({"routes": visible_routes, "saved_to": saved_to})
+                return
+            replay_match = re.fullmatch(r"/_mockdock/request-log/([^/]+)/replay", path)
+            if replay_match:
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    source_request_id = int(replay_match.group(1))
+                except ValueError:
+                    self._send_json({"error": "未找到请求历史记录"}, 404)
+                    return
+                with request_log_lock:
+                    source_entry = next(
+                        (
+                            deepcopy(entry)
+                            for entry in request_log
+                            if entry.get("id") == source_request_id
+                        ),
+                        None,
+                    )
+                if source_entry is None:
+                    self._send_json({"error": "未找到请求历史记录"}, 404)
+                    return
+                try:
+                    edits = self._read_json()
+                    replay = prepare_request_replay(source_entry, edits)
+                except (RequestReplayError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as error:
+                    self._send_json({"error": str(error) or "请求内容必须是有效 JSON"}, 400)
+                    return
+                if self._matching_route(
+                    replay["method"], replay["path"], replay["query"]
+                ) is None:
+                    self._send_json({"error": "重放目标必须匹配已配置的模拟路由"}, 400)
+                    return
+
+                replay_token = secrets.token_urlsafe(32)
+                request_url = (
+                    self._sequence_base_url()
+                    + replay["path"]
+                    + ("?" + urlencode(replay["query"], doseq=True) if replay["query"] else "")
+                )
+                request = Request(
+                    request_url,
+                    data=replay["body_bytes"] or None,
+                    headers={
+                        **replay["headers"],
+                        "X-Mockdock-Replay-Token": replay_token,
+                    },
+                    method=replay["method"],
+                )
+                with request_log_lock:
+                    pending_replay_tokens[replay_token] = None
+                try:
+                    try:
+                        response = build_opener(_LocalReplayRedirectHandler).open(
+                            request, timeout=10
+                        )
+                    except HTTPError as error:
+                        response = error
+                    with response:
+                        response_status = response.status
+                        response_headers = dict(response.headers.items())
+                        response_body_bytes = response.read()
+                    content_type = next(
+                        (
+                            value
+                            for name, value in response_headers.items()
+                            if name.lower() == "content-type"
+                        ),
+                        "",
+                    )
+                    media_type = content_type.split(";", 1)[0].strip().lower()
+                    if not response_body_bytes:
+                        response_body_type = "none"
+                        response_body = None
+                    else:
+                        try:
+                            response_text = response_body_bytes.decode("utf-8")
+                        except UnicodeDecodeError:
+                            response_text = response_body_bytes.decode("utf-8", errors="replace")
+                            response_body_type = "text"
+                            response_body = response_text
+                        else:
+                            if media_type == "application/json" or media_type.endswith("+json"):
+                                try:
+                                    response_body = json.loads(response_text)
+                                    response_body_type = "json"
+                                except json.JSONDecodeError:
+                                    response_body = response_text
+                                    response_body_type = "text"
+                            else:
+                                response_body = response_text
+                                response_body_type = "text"
+                    safe_response_headers = _redact_curl_example(response_headers)
+                    response_body = redact_replay_body(
+                        response_body,
+                        response_body_type,
+                        response_headers,
+                    )
+                    response_snapshot = {
+                        "status": response_status,
+                        "body_type": response_body_type,
+                        "body_exists": bool(response_body_bytes),
+                        "headers": safe_response_headers,
+                        "body": response_body,
+                    }
+                    with request_log_lock:
+                        replay_request_id = pending_replay_tokens.get(replay_token)
+                        replay_entry = next(
+                            (
+                                entry
+                                for entry in request_log
+                                if entry.get("id") == replay_request_id
+                            ),
+                            None,
+                        )
+                        if replay_entry is not None:
+                            replay_entry["response_details"] = deepcopy(response_snapshot)
+                    if replay_request_id is None:
+                        self._send_json({"error": "无法记录重放请求"}, 502)
+                        return
+                    self._send_json(
+                        {
+                            "source_request_id": source_request_id,
+                            "replay_request_id": replay_request_id,
+                            "response": response_snapshot,
+                        }
+                    )
+                except (OSError, URLError, TimeoutError):
+                    self._send_json({"error": "无法完成本地请求重放"}, 502)
+                finally:
+                    with request_log_lock:
+                        pending_replay_tokens.pop(replay_token, None)
                 return
             if path == "/_mockdock/request-log":
                 if method == "GET":
@@ -3237,6 +3402,52 @@ def _handler(
                 }
                 response_headers["X-Mockdock-Response-Time-Ms"] = str(elapsed_ms)
                 response["headers"] = response_headers
+                response_body_type = response.get("body_type", "json")
+                if response_body_type != "text":
+                    response_body_type = "json"
+                response_body = response["body"]
+                response_body_exists = (
+                    method != "HEAD"
+                    and response["status"] not in {204, 205, 304}
+                    and bool(
+                        response_body.encode("utf-8")
+                        if response_body_type == "text"
+                        else _json_bytes(response_body)
+                    )
+                )
+                snapshot_body_type = (
+                    response_body_type if response_body_exists else "none"
+                )
+                safe_response_body = redact_replay_body(
+                    response_body if response_body_exists else None,
+                    snapshot_body_type,
+                    response_headers,
+                )
+                with request_log_lock:
+                    logged_request = next(
+                        (entry for entry in request_log if entry["id"] == logged_request_id),
+                        None,
+                    )
+                    if logged_request is not None:
+                        logged_response = logged_request.get("response_details")
+                        if isinstance(logged_response, dict):
+                            logged_response.update(
+                                {
+                                    "status": response["status"],
+                                    "headers": _redact_curl_example(response_headers),
+                                    "body": safe_response_body,
+                                    "body_type": snapshot_body_type,
+                                    "body_exists": response_body_exists,
+                                }
+                            )
+                        else:
+                            logged_request["response_details"] = {
+                                "status": response["status"],
+                                "headers": _redact_curl_example(response_headers),
+                                "body": safe_response_body,
+                                "body_type": snapshot_body_type,
+                                "body_exists": response_body_exists,
+                            }
                 self._send_mock_response(
                     response["body"],
                     response["status"],

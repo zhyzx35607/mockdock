@@ -23,6 +23,7 @@ jobs:
       - run: python scripts/smoke_request_body_scenarios.py
       - run: python scripts/smoke_request_header_scenarios.py
       - run: python scripts/smoke_request_history.py
+      - run: python scripts/smoke_request_history_replay.py
       - run: python scripts/smoke_response_scenarios.py
       - run: python scripts/smoke_response_latency.py
       - run: python scripts/smoke_response_delay_preview.py
