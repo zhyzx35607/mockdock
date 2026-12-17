@@ -1362,6 +1362,8 @@ def _handler(
             request_body: Any = None,
             ordered_variant: str | None = None,
             request_headers: dict[str, Any] | None = None,
+            *,
+            request_method: str,
         ) -> dict[str, Any]:
             if route.get("har_imported"):
                 return {
@@ -1411,6 +1413,7 @@ def _handler(
                 query,
                 headers,
                 request_body,
+                method=request_method,
             )
             if matched_rule is not None:
                 response = variant_store.response(
@@ -3352,6 +3355,7 @@ def _handler(
                     return
                 request_target = urlsplit(str(request.get("path", "/")))
                 request_path = request_target.path or "/"
+                request_method = str(request.get("method", "GET")).upper()
                 request_query = parse_qs(request_target.query, keep_blank_values=True)
                 supplied_query = request.get("query")
                 if isinstance(supplied_query, dict):
@@ -3369,7 +3373,7 @@ def _handler(
                     self._send_json({"error": "请求头必须是 JSON 对象"}, 400)
                     return
                 route = self._matching_route(
-                    str(request.get("method", "GET")).upper(),
+                    request_method,
                     request_path,
                     request_query,
                 )
@@ -3391,6 +3395,7 @@ def _handler(
                             request_query=request_query,
                             request_body=request_body,
                             request_headers=request_headers,
+                            request_method=request_method,
                         )
                     response = self._apply_response_template(
                         route, response, request_path, request_query, request_body
@@ -3574,6 +3579,7 @@ def _handler(
                         selected,
                         request_query=query,
                         request_body=request_body,
+                        request_method=method,
                     )
                 response["body"] = stateful_store.apply(
                     route_id(route), request_body, response["body"]

@@ -5265,7 +5265,7 @@ def index_html():
         const panel = el('section', undefined, 'variant-panel');
         panel.id = 'request-response-rules';
         panel.append(el('h2', '请求响应规则', 'section-title'));
-        panel.append(el('p', '规则按列表从上到下检查，返回首条匹配规则选择的响应；同一规则的条件必须全部满足。支持查询参数、请求头和 JSON 字段的等于、存在或不存在条件。显式选择响应优先；否则顺序播放优先于规则，最后使用默认响应。', 'scenario-description'));
+        panel.append(el('p', '规则按列表从上到下检查，返回首条匹配规则选择的响应；同一规则的条件必须全部满足。支持 HTTP 请求方法，以及查询参数、请求头和 JSON 字段的等于、存在或不存在条件。显式选择响应优先；否则顺序播放优先于规则，最后使用默认响应。', 'scenario-description'));
 
         const defaultField = el('select');
         defaultField.setAttribute('aria-label', '默认响应');
@@ -5326,6 +5326,7 @@ def index_html():
 
         const ruleList = el('div', undefined, 'rule-list');
         const conditionSources = [
+          ['method', '请求方法'],
           ['query', '查询参数'],
           ['header', '请求头'],
           ['json', 'JSON 字段']
@@ -5395,19 +5396,6 @@ def index_html():
                 option.selected = condition.source === value;
                 sourceChoice.append(option);
               });
-              sourceChoice.addEventListener('change', () => {
-                condition.source = sourceChoice.value;
-                key.placeholder = condition.source === 'json' ? '例如 account.state' : '条件名称';
-                expected.placeholder = condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值';
-                if (condition.op === 'equals') {
-                  if (condition.source === 'json') {
-                    try { condition.value = JSON.parse(expected.value); }
-                    catch (_) { condition.value = expected.value; }
-                  } else {
-                    condition.value = expected.value;
-                  }
-                }
-              });
               const key = el('input');
               key.type = 'text';
               key.maxLength = 200;
@@ -5425,10 +5413,12 @@ def index_html():
               });
               const expected = el('input');
               expected.type = 'text';
-              expected.placeholder = condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值';
+              expected.placeholder = condition.source === 'method'
+                ? '例如 GET、POST'
+                : (condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值');
               expected.value = condition.value === undefined ? '' : (typeof condition.value === 'string' ? condition.value : JSON.stringify(condition.value));
-              expected.disabled = condition.op !== 'equals';
-              expected.setAttribute('aria-label', '条件比较值');
+              expected.disabled = condition.source !== 'method' && condition.op !== 'equals';
+              expected.setAttribute('aria-label', condition.source === 'method' ? 'HTTP 请求方法' : '条件比较值');
               expected.addEventListener('input', () => {
                 if (condition.source !== 'json') condition.value = expected.value;
                 else {
@@ -5436,10 +5426,48 @@ def index_html():
                   catch (_) { condition.value = expected.value; }
                 }
               });
+              const updateConditionFields = () => {
+                const isMethod = condition.source === 'method';
+                key.hidden = isMethod;
+                operation.hidden = isMethod;
+                operation.disabled = isMethod;
+                key.placeholder = condition.source === 'json' ? '例如 account.state' : '条件名称';
+                expected.placeholder = isMethod
+                  ? '例如 GET、POST'
+                  : (condition.source === 'json' ? '比较值；JSON 数字或布尔值可直接输入' : '比较值');
+                expected.setAttribute('aria-label', isMethod ? 'HTTP 请求方法' : '条件比较值');
+                if (isMethod) {
+                  delete condition.key;
+                  condition.op = 'equals';
+                  operation.value = 'equals';
+                  expected.disabled = false;
+                  condition.value = expected.value;
+                } else {
+                  if (condition.key === undefined) {
+                    condition.key = '';
+                    key.value = '';
+                  }
+                  operation.value = condition.op || 'equals';
+                  expected.disabled = condition.op !== 'equals';
+                }
+              };
+              sourceChoice.addEventListener('change', () => {
+                condition.source = sourceChoice.value;
+                if (condition.source !== 'method' && condition.op === 'equals') {
+                  if (condition.source === 'json') {
+                    try { condition.value = JSON.parse(expected.value); }
+                    catch (_) { condition.value = expected.value; }
+                  } else {
+                    condition.value = expected.value;
+                  }
+                }
+                updateConditionFields();
+              });
               operation.addEventListener('change', () => {
                 condition.op = operation.value;
                 expected.disabled = operation.value !== 'equals';
               });
+              updateConditionFields();
               const removeCondition = el('button', '删除');
               removeCondition.type = 'button';
               removeCondition.setAttribute('aria-label', '删除此条件');

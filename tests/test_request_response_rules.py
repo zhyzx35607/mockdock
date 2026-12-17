@@ -130,6 +130,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
                     {"source": "header", "key": "X-Account-Mode", "op": "equals", "value": "live"},
                     {"source": "json", "key": "account.status", "op": "equals", "value": "active"},
                     {"source": "header", "key": "Authorization", "op": "equals", "value": auth_sentinel},
+                    {"source": "method", "op": "equals", "value": "POST"},
                 ],
             },
             {
@@ -215,6 +216,7 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         logged_conditions = latest["matched_rule"]["conditions"]
         self.assertEqual(logged_conditions[:3], rules[0]["conditions"][:3])
         self.assertEqual(logged_conditions[3]["value"], "[已脱敏]")
+        self.assertEqual(logged_conditions[4], {"source": "method", "op": "equals", "value": "POST"})
         self.assertEqual(latest["headers"]["Authorization"], "[已脱敏]")
         self.assertNotIn(auth_sentinel, json.dumps(latest, ensure_ascii=False))
         # An explicit one-request variant selector overrides a matching rule.
@@ -314,6 +316,125 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         self.assertEqual(configured, {"POST /accounts": True, "GET /legacy": False})
         status, _, body = request_json(self.base_url + "/accounts", "POST", {})
         self.assertEqual((status, body), (200, {"state": "alternate"}))
+
+    def test_method_conditions_use_business_request_method(self):
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+        for route_id, method, path, expected_method, state, match_source in (
+            ("POST /accounts", "POST", "/accounts", "GET", "default", "default"),
+            ("POST /accounts", "POST", "/accounts", "post", "default", "default"),
+            ("POST /accounts", "POST", "/accounts", "POST", "alternate", "rule"),
+            ("GET /legacy", "GET", "/legacy", "POST", "legacy", "default"),
+            ("GET /legacy", "GET", "/legacy", "GET", "alternate", "rule"),
+        ):
+            with self.subTest(route_id=route_id, expected_method=expected_method):
+                conditions = [{"source": "method", "op": "equals", "value": expected_method}]
+                rule = {
+                    "id": "request-method",
+                    "name": "请求方法",
+                    "enabled": True,
+                    "response_variant_id": "alternate",
+                    "conditions": conditions,
+                }
+                status, _, result = request_json(
+                    rules_endpoint,
+                    "PUT",
+                    {"route_id": route_id, "rules": [rule], "default_response_id": "default"},
+                )
+                self.assertEqual((status, result["rules"]), (200, [rule]))
+
+                payload = {} if method == "POST" else None
+                status, headers, body = request_json(self.base_url + path, method, payload)
+                self.assertEqual((status, body), (200, {"state": state}))
+                self.assertEqual(headers.get("X-Mockdock-Match-Source"), match_source)
+                expected_rule = (
+                    {"id": rule["id"], "name": rule["name"]}
+                    if match_source == "rule" else None
+                )
+                if expected_rule is None:
+                    self.assertNotIn("X-Mockdock-Matched-Rule-Id", headers)
+                else:
+                    self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), rule["id"])
+
+                status, _, request_log = request_json(self.base_url + "/_mockdock/request-log")
+                self.assertEqual(status, 200)
+                latest = request_log["requests"][0]
+                self.assertEqual(latest["method"], method)
+                response_id = "alternate" if expected_rule is not None else "default"
+                self.assertEqual(latest["response"]["id"], response_id)
+                self.assertEqual(
+                    latest["matched_rule"],
+                    {**expected_rule, "conditions": conditions}
+                    if expected_rule is not None else None,
+                )
+
+                status, _, result = request_json(
+                    self.base_url + "/_mockdock/try",
+                    "POST",
+                    {"method": method, "path": path, "body": payload},
+                )
+                self.assertEqual((status, result["status"], result["body"]), (200, 200, body))
+                self.assertEqual(result["scenario_id"], response_id)
+                self.assertEqual(result["match_source"], match_source)
+                self.assertEqual(result["matched_rule"], expected_rule)
+
+    def test_invalid_method_conditions_preserve_saved_rules(self):
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+        route_id = "POST /accounts"
+        rule = {
+            "id": "request-method",
+            "name": "请求方法",
+            "enabled": True,
+            "response_variant_id": "alternate",
+            "conditions": [{"source": "method", "op": "equals", "value": "POST"}],
+        }
+        status, _, result = request_json(
+            rules_endpoint,
+            "PUT",
+            {"route_id": route_id, "rules": [rule], "default_response_id": "default"},
+        )
+        self.assertEqual((status, result["rules"]), (200, [rule]))
+
+        invalid_conditions = [
+            {"source": "method", "op": operation, "value": "POST"}
+            for operation in ("exists", "missing", "contains")
+        ] + [
+            {"source": "method", "value": "POST"},
+            {"source": "method", "op": "equals"},
+        ] + [
+            {"source": "method", "op": "equals", "value": value}
+            for value in ("", " \t ", None, True, 1, [], {}, "P" * 201)
+        ]
+        for condition in invalid_conditions:
+            with self.subTest(condition=condition):
+                status, _, result = request_json(
+                    rules_endpoint,
+                    "PUT",
+                    {
+                        "route_id": route_id,
+                        "rules": [{**rule, "id": "invalid-method", "conditions": [condition]}],
+                        "default_response_id": "alternate",
+                    },
+                )
+                self.assertEqual(status, 400)
+                self.assertIn("请求方法", result["error"])
+
+                status, _, listing = request_json(rules_endpoint)
+                self.assertEqual(status, 200)
+                configured = next(route for route in listing["routes"] if route["id"] == route_id)
+                self.assertTrue(configured["configured"])
+                self.assertEqual(configured["rules"], [rule])
+                self.assertEqual(configured["selected"], "default")
+
+        self._stop_server()
+        self._start_server()
+        status, _, listing = request_json(self.base_url + "/_mockdock/request-response-rules")
+        self.assertEqual(status, 200)
+        configured = next(route for route in listing["routes"] if route["id"] == route_id)
+        self.assertEqual(configured["rules"], [rule])
+        self.assertEqual(configured["selected"], "default")
+        status, headers, body = request_json(self.base_url + "/accounts", "POST", {})
+        self.assertEqual((status, body), (200, {"state": "alternate"}))
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), rule["id"])
 
     def test_exists_conditions_and_try_request_header_isolation(self):
         route_id = "POST /accounts"

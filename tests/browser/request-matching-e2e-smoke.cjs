@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
@@ -81,7 +82,7 @@ const variants = [
 ];
 
 (async () => {
-  const smokeDirectory = fs.mkdtempSync(path.join(root, '.request-matching-smoke-'));
+  const smokeDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'mockdock-request-matching-smoke-'));
   const specPath = path.join(smokeDirectory, 'openapi.yaml');
   fs.writeFileSync(specPath, [
     'openapi: 3.0.3',
@@ -144,7 +145,17 @@ const variants = [
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
     const page = await browser.newPage();
     const pageErrors = [];
+    const consoleErrors = [];
+    const serverErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('response', response => {
+      if (response.status() >= 500) {
+        serverErrors.push(`${response.status()} ${response.url()}`);
+      }
+    });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('#routes button.route').filter({ hasText: '/api/orders' }).click();
     const rulesPanel = page.locator('#request-response-rules');
@@ -154,11 +165,18 @@ const variants = [
     await addRule.click();
     await addRule.click();
     await addRule.click();
-    await rulesPanel.locator('.rule-card').nth(0).getByLabel('规则名称').fill('用户 42 的订单');
-    await rulesPanel.locator('.rule-card').nth(0).getByLabel('条件来源').selectOption('query');
-    await rulesPanel.locator('.rule-card').nth(0).getByLabel('条件名称或 JSON 路径').fill('user_id');
-    await rulesPanel.locator('.rule-card').nth(0).getByLabel('条件比较值').fill('42');
-    await rulesPanel.locator('.rule-card').nth(0).getByLabel('规则返回的响应变体').selectOption('orders-found');
+    const userRule = rulesPanel.locator('.rule-card').nth(0);
+    await userRule.getByLabel('规则名称').fill('用户 42 的订单');
+    await userRule.getByLabel('条件来源').nth(0).selectOption('query');
+    await userRule.getByLabel('条件名称或 JSON 路径').fill('user_id');
+    await userRule.getByLabel('条件比较值').fill('42');
+    await userRule.getByRole('button', { name: '添加条件' }).click();
+    const methodCondition = userRule.locator('.rule-condition').nth(1);
+    await methodCondition.getByLabel('条件来源').selectOption('method');
+    assert.equal(await methodCondition.getByLabel('条件名称或 JSON 路径').isHidden(), true);
+    assert.equal(await methodCondition.getByLabel('条件操作').isHidden(), true);
+    await methodCondition.getByLabel('HTTP 请求方法').fill('GET');
+    await userRule.getByLabel('规则返回的响应变体').selectOption('orders-found');
 
     const emptyRule = rulesPanel.locator('.rule-card').nth(1);
     await emptyRule.getByLabel('规则名称').fill('空数据演示');
@@ -179,6 +197,13 @@ const variants = [
       await rulesPanel.getByText('规则和默认响应已保存').waitFor();
     };
     await saveRules();
+    const savedConfiguration = await apiRequest(baseUrl, '/_mockdock/request-response-rules');
+    const savedUserRule = savedConfiguration.routes
+      .find(route => route.id === routeId)
+      .rules.find(rule => rule.name === '用户 42 的订单');
+    assert.deepEqual(savedUserRule.conditions[1], {
+      source: 'method', op: 'equals', value: 'GET'
+    });
 
     const sendViaPage = async ({ query = {}, headers = {}, body }, expected) => {
       assert.equal(await page.locator('#scenario-select').inputValue(), '');
@@ -196,16 +221,36 @@ const variants = [
 
     await sendViaPage(
       { query: { user_id: '42' }, body: { user_id: 42 } },
+      { status: 200, body: variants[0].body, rule: /未命中规则，使用默认响应/ }
+    );
+    await methodCondition.getByLabel('HTTP 请求方法').fill('POST');
+    await saveRules();
+
+    await sendViaPage(
+      { query: { user_id: '42' }, body: { user_id: 42 } },
       { status: 200, body: variants[1].body, rule: /命中规则：用户 42 的订单/ }
     );
+    await userRule.locator('.rule-enabled input').uncheck();
+    await saveRules();
+    await sendViaPage(
+      { query: { user_id: '42' }, body: { user_id: 42 } },
+      { status: 200, body: variants[0].body, rule: /未命中规则，使用默认响应/ }
+    );
+    await userRule.locator('.rule-enabled input').check();
+    await saveRules();
     await sendViaPage(
       { headers: { 'X-Preview-Empty': 'yes' }, body: { user_id: 7 } },
       { status: 200, body: variants[2].body, rule: /命中规则：空数据演示/ }
     );
-    await sendViaPage(
-      { body: { user_id: 13 } },
-      { status: 422, body: variants[3].body, rule: /命中规则：业务失败演示/ }
-    );
+    const failedResponse = await fetch(baseUrl + '/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 13 })
+    });
+    assert.equal(failedResponse.status, 422);
+    assert.deepEqual(await failedResponse.json(), variants[3].body);
+    assert.equal(failedResponse.headers.get('x-mockdock-match-source'), 'rule');
+    assert.ok(failedResponse.headers.get('x-mockdock-matched-rule-id'));
 
     // 同时满足两条规则时，调整顺序必须改变实际返回的响应。
     await rulesPanel.locator('.rule-card').nth(1).getByRole('button', { name: '上移' }).click();
@@ -245,6 +290,8 @@ const variants = [
     assert.equal(legacyResponse.status, 200);
     assert.deepEqual(await legacyResponse.json(), { source: 'legacy' });
     assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+    assert.deepEqual(serverErrors, []);
     console.log('请求匹配浏览器烟测通过：网页条件编辑、三类业务响应、规则排序、默认回退及旧路由均正常。');
   } finally {
     if (browser) await browser.close();
