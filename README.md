@@ -1045,15 +1045,17 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-在 Python 3.10 或更高版本环境中安装项目依赖后，可在仓库根目录按自动化检查流程运行以下命令：
+项目支持 Python 3.10 及更高版本。为复现 GitHub Actions 检查，请使用 Python 3.12，在仓库根目录按以下顺序运行与 CI 完全一致的命令：
 
 ```sh
 python -m pip install -e .
 python -m unittest discover -s tests -v
+python scripts/smoke_request_response_templates.py
 python scripts/smoke_request_body_scenarios.py
 python scripts/smoke_request_header_scenarios.py
+python scripts/smoke_request_rule_capture.py
 python scripts/smoke_request_history.py
-python scripts/smoke_request_response_templates.py
+python scripts/smoke_request_history_replay.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
 python scripts/smoke_response_delay_preview.py
