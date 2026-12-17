@@ -958,6 +958,7 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 ```sh
 python -m pip install -e .
 python -m unittest discover -s tests -v
+python scripts/smoke_request_body_scenarios.py
 python scripts/smoke_request_history.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
