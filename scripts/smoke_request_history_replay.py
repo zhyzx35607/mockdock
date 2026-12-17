@@ -77,7 +77,10 @@ def _check_history_replay(base_url: str) -> None:
         },
     )
     assert source_status == 200, f"Source route returned HTTP {source_status}"
-    assert json.loads(source_body.decode("utf-8")) == {"source": True}, (
+    assert json.loads(source_body.decode("utf-8")) == {
+        "source": True,
+        "api_key": "source-response-api-key-secret",
+    }, (
         f"Unexpected source response: {source_body!r}"
     )
 
@@ -86,6 +89,20 @@ def _check_history_replay(base_url: str) -> None:
     source_request_id = source_record.get("id")
     assert source_request_id is not None, f"Source history row has no id: {source_record!r}"
     source_snapshot = json.loads(json.dumps(source_record, ensure_ascii=False))
+    source_response = source_record.get("response_details")
+    assert isinstance(source_response, dict), (
+        f"Source response is missing from request history: {source_record!r}"
+    )
+    assert source_response.get("status") == 200, (
+        f"Source response status is incorrect: {source_response!r}"
+    )
+    assert source_response.get("body_type") == "json" and source_response.get("body_exists") is True, (
+        f"Source response metadata is incorrect: {source_response!r}"
+    )
+    assert source_response.get("body") == {
+        "source": True,
+        "api_key": REDACTED_VALUE,
+    }, f"Source response was not safely snapshotted: {source_response!r}"
 
     edits: dict[str, object] = {
         "method": "POST",
@@ -133,6 +150,13 @@ def _check_history_replay(base_url: str) -> None:
     )
 
     replay_request = _find_request(requests, replay_request_id)
+    replay_response = replay_request.get("response_details")
+    assert isinstance(replay_response, dict) and replay_response.get("status") == 201, (
+        f"Replay response was not saved in request history: {replay_request!r}"
+    )
+    assert replay_response.get("body") == response_body, (
+        f"Saved replay response differs from the replay result: {replay_response!r}"
+    )
     expected_replay_fields = {
         "method": "POST",
         "path": "/api/request-edit-replay/target",
@@ -164,6 +188,7 @@ def _check_history_replay(base_url: str) -> None:
         "replay-auth-secret",
         "replay-body-secret",
         "response-api-key-secret",
+        "source-response-api-key-secret",
     ):
         assert secret not in serialized, f"Sensitive value leaked through history replay: {secret}"
 

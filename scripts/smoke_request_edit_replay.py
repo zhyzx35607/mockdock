@@ -39,6 +39,7 @@ paths:
                 type: object
               example:
                 source: true
+                api_key: source-response-api-key-secret
   /api/request-edit-replay/target:
     post:
       summary: Receive edited replay requests
@@ -200,7 +201,10 @@ def _check_request_edit_replay(base_url: str) -> None:
         f"{base_url}/api/request-edit-replay/source?{source_query}",
         headers={"Authorization": "Bearer source-auth-secret", "X-Smoke-Source": "true"},
     )
-    assert source_status == 200 and source_body == {"source": True}, (
+    assert source_status == 200 and source_body == {
+        "source": True,
+        "api_key": "source-response-api-key-secret",
+    }, (
         f"Unexpected source response: HTTP {source_status}, {source_body!r}"
     )
 
@@ -209,6 +213,27 @@ def _check_request_edit_replay(base_url: str) -> None:
     source_record = initial_requests[0]
     source_request_id = source_record.get("id")
     assert source_request_id is not None, f"Source log row has no id: {source_record!r}"
+    source_response = source_record.get("response_details")
+    assert isinstance(source_response, dict), (
+        f"Ordinary response snapshot is missing: {source_record!r}"
+    )
+    assert source_response.get("status") == 200, (
+        f"Ordinary response snapshot has the wrong status: {source_response!r}"
+    )
+    assert source_response.get("body_type") == "json" and source_response.get("body_exists") is True, (
+        f"Ordinary response snapshot has the wrong body metadata: {source_response!r}"
+    )
+    assert isinstance(source_response.get("headers"), dict), (
+        f"Ordinary response snapshot has no headers: {source_response!r}"
+    )
+    source_response_body = source_response.get("body")
+    assert isinstance(source_response_body, dict) and source_response_body == {
+        "source": True,
+        "api_key": REDACTED_VALUE,
+    }, f"Ordinary response body was not safely snapshotted: {source_response!r}"
+    assert "source-response-api-key-secret" not in json.dumps(source_record, ensure_ascii=False), (
+        f"Sensitive value leaked through ordinary response snapshot: {source_record!r}"
+    )
     source_snapshot = json.loads(json.dumps(source_record, ensure_ascii=False))
 
     _check_invalid_replay_input(base_url, source_request_id)
@@ -323,6 +348,10 @@ def _check_request_edit_replay(base_url: str) -> None:
     )
 
     json_request = _find_request(requests, json_replay_id)
+    json_request_response = json_request.get("response_details")
+    assert isinstance(json_request_response, dict) and json_request_response.get("status") == 201, (
+        f"Replay response was not saved in request history: {json_request!r}"
+    )
     expected_json_fields = {
         "method": "POST",
         "path": "/api/request-edit-replay/target",
@@ -330,7 +359,7 @@ def _check_request_edit_replay(base_url: str) -> None:
         "query": {
             "origin": ["edited-json"],
             "tag": ["first", "second"],
-            "token": [REDACTED_VALUE],
+            "token": REDACTED_VALUE,
         },
         "body": {"event": "edited-json", "token": REDACTED_VALUE},
         "status": 201,
@@ -358,6 +387,9 @@ def _check_request_edit_replay(base_url: str) -> None:
     assert empty_body_request.get("body") is None, (
         f"Empty request body was not preserved: {empty_body_request!r}"
     )
+    assert _header(empty_body_request.get("headers"), "content-type") is None, (
+        f"Empty-body replay added an implicit content type: {empty_body_request!r}"
+    )
     error_request = _find_request(requests, error_replay_id)
     assert error_request.get("path") == "/api/request-edit-replay/error-target", (
         f"Edited error replay path was not sent: {error_request!r}"
@@ -376,6 +408,7 @@ def _check_request_edit_replay(base_url: str) -> None:
         "text-body-secret",
         "response-api-key-secret",
         "response-error-api-key-secret",
+        "source-response-api-key-secret",
     ):
         assert secret not in log_text, f"Sensitive value leaked through request log API: {secret}"
 
