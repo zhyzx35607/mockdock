@@ -163,7 +163,27 @@ def index_html():
     .request-log-filter { display: flex; align-items: center; gap: 6px; color: #52616d; font-size: 12px; }
     .request-log-filter select { min-width: 130px; }
     .request-log-status { color: #71808c; font-size: 12px; }
+    .request-log-compare-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+    .request-log-compare-toolbar p { flex: 1; min-width: 200px; margin: 0; color: #71808c; font-size: 12px; }
+    .request-log-compare-toolbar button, .request-log-compare-select { min-height: 32px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: 12px inherit; cursor: pointer; }
+    .request-log-compare-toolbar button:disabled, .request-log-compare-select:disabled { color: #89959d; background: #f3f5f6; cursor: not-allowed; }
+    .request-log-compare-toolbar button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .request-log-compare-results { margin: 0 0 16px; }
+    .request-log-compare-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .request-log-compare-column { min-width: 0; padding: 12px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fbfcfd; }
+    .request-log-compare-column h2 { margin: 0 0 8px; overflow-wrap: anywhere; color: #344754; font-size: 13px; }
+    .request-log-compare-column h3 { margin: 12px 0 6px; color: #52616d; font-size: 12px; }
+    .request-log-compare-column p { margin: 5px 0; color: #52616d; font-size: 12px; }
+    .request-log-compare-column pre { min-height: 36px; max-height: 360px; padding: 10px; border-radius: 5px; }
+    .request-log-compare-line { display: block; min-height: 1.65em; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .request-log-compare-line.added { color: #c4f5d3; background: #17623c; }
+    .request-log-compare-line.removed { color: #ffd0d0; background: #803737; }
+    .request-log-compare-note { margin: 0 0 8px; color: #71808c; font-size: 12px; }
     .request-log-list { display: grid; gap: 9px; }
+    .request-record-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
+    .request-record-compare-select { min-height: 34px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: 12px inherit; cursor: pointer; }
+    .request-record-compare-select[aria-pressed="true"] { border-color: #167b60; color: #12664f; background: #eaf5f1; }
+    .request-record-compare-select:disabled { color: #89959d; background: #f3f5f6; cursor: not-allowed; }
     .request-record { border: 1px solid #e1e7eb; border-radius: 7px; overflow: hidden; }
     .request-record summary { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; background: #f7f9fa; }
     .request-record summary:hover { background: #f0f5f7; }
@@ -361,7 +381,7 @@ def index_html():
     #openapi-status { color: #71808c; font-size: 13px; }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article { padding: 18px; } .request-fields, .variant-fields { grid-template-columns: 1fr; } .variant-fields .wide { grid-column: auto; } .playback-step { grid-template-columns: 1fr; } .rule-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .rule-condition button { justify-self: start; } header { flex-wrap: wrap; padding: 13px 15px; } header span { display: none; } .tabs { margin-left: 0; } .import-card { padding: 18px; } .har-table th, .har-table td { padding: 8px 7px; } }
     @media (max-width: 760px) { .openapi-route-fields { grid-template-columns: 1fr; } .openapi-route-fields .wide { grid-column: auto; } }
-    @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } .request-log-replay-comparison { grid-template-columns: 1fr; } .request-log-editor-grid { grid-template-columns: 1fr; } .request-log-editor-field-wide { grid-column: auto; } }
+    @media (max-width: 760px) { main.request-log-page { grid-template-columns: 1fr; } .request-log-routes { max-height: 180px; } .request-log-toolbar { flex-wrap: wrap; } .request-log-toolbar h1 { width: 100%; } .request-record summary { align-items: flex-start; flex-wrap: wrap; } .request-record-time { margin-left: 0; } .request-log-replay-comparison, .request-log-compare-columns { grid-template-columns: 1fr; } .request-log-editor-grid { grid-template-columns: 1fr; } .request-log-editor-field-wide { grid-column: auto; } }
     .capture-page { display: block !important; }
     .capture-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
     .capture-toolbar h1 { margin-right: auto; }
@@ -462,6 +482,12 @@ def index_html():
         <span id="request-log-status" class="request-log-status" role="status">自动更新中</span>
         <button id="clear-request-log" class="secondary" type="button">清空记录</button>
       </div>
+      <div class="request-log-compare-toolbar">
+        <p id="request-log-compare-status" role="status" aria-live="polite">已选择 0/2 条请求。选择两条历史记录后可进行只读对比。</p>
+        <button id="request-log-compare-button" class="primary" type="button" disabled>对比已选请求</button>
+        <button id="request-log-compare-clear-button" type="button" disabled>清除选择</button>
+      </div>
+      <div id="request-log-compare-results" class="request-log-compare-results" hidden></div>
       <div id="request-log-list" class="request-log-list"><div class="empty">正在读取请求记录…</div></div>
     </article>
   </main>
@@ -858,6 +884,10 @@ def index_html():
       const requestLogList = document.querySelector('#request-log-list');
       const requestLogStatus = document.querySelector('#request-log-status');
       const requestLogStatusFilter = document.querySelector('#request-log-status-filter');
+      const requestLogCompareStatus = document.querySelector('#request-log-compare-status');
+      const requestLogCompareButton = document.querySelector('#request-log-compare-button');
+      const requestLogCompareClearButton = document.querySelector('#request-log-compare-clear-button');
+      const requestLogCompareResults = document.querySelector('#request-log-compare-results');
       const webhookCaptureTab = document.querySelector('#webhook-capture-tab');
       const webhookCapturePage = document.querySelector('#webhook-capture-page');
       const webhookCaptureStatus = document.querySelector('#webhook-capture-status');
@@ -879,6 +909,8 @@ def index_html():
       let requestLogRows = [];
       let selectedRequestRoute = '';
       let selectedRequestStatus = 'all';
+      let selectedRequestCompareIds = [];
+      let requestLogCompareNotice = '';
       let activeRequestReplay = null;
       let activeRouteHistoryRefresh = null;
       const requestLogDrafts = new Map();
@@ -1398,7 +1430,145 @@ def index_html():
         selectedRequestStatus = requestLogStatusFilter.value;
       }
 
+      function updateRequestLogCompareControls() {
+        const selectedCount = selectedRequestCompareIds.length;
+        requestLogCompareStatus.textContent = requestLogCompareNotice || (selectedCount === 2
+          ? '已选择 2/2 条请求，可以开始只读对比。'
+          : selectedCount === 1
+            ? '已选择 1/2 条请求。再选择一条历史记录进行只读对比。'
+            : '已选择 0/2 条请求。选择两条历史记录后可进行只读对比。');
+        requestLogCompareButton.disabled = selectedCount !== 2;
+        requestLogCompareClearButton.disabled = selectedCount === 0 && requestLogCompareResults.hidden;
+      }
+
+      function clearRequestLogComparison() {
+        selectedRequestCompareIds = [];
+        requestLogCompareNotice = '';
+        requestLogCompareResults.replaceChildren();
+        requestLogCompareResults.hidden = true;
+      }
+
+      function requestLogResponseDuration(response) {
+        const headers = response.headers;
+        if (!headers || typeof headers !== 'object') return '未记录';
+        const header = Object.entries(headers).find(([name]) => name.toLowerCase() === 'x-mockdock-response-time-ms');
+        if (!header || header[1] === null || header[1] === undefined || String(header[1]).trim() === '') return '未记录';
+        const duration = Number(header[1]);
+        return Number.isFinite(duration) && duration >= 0 ? duration + ' ms' : '未记录';
+      }
+
+      function requestLogResponseStatusText(response) {
+        const status = Number(response.status);
+        return Number.isInteger(status) && status >= 100 && status <= 599 ? 'HTTP ' + status : '状态未知';
+      }
+
+      function requestLogResponseBodyText(response) {
+        if (response.bodyExists) return requestHistoryBodyText(response.body);
+        return response.hasSnapshot ? '（无响应体）' : '（历史记录中没有保存响应体）';
+      }
+
+      function requestLogLineDiff(leftLines, rightLines) {
+        if (leftLines.length * rightLines.length > 250000) return null;
+        const rows = Array.from({ length: leftLines.length + 1 }, () => new Uint32Array(rightLines.length + 1));
+        for (let leftIndex = leftLines.length - 1; leftIndex >= 0; leftIndex -= 1) {
+          for (let rightIndex = rightLines.length - 1; rightIndex >= 0; rightIndex -= 1) {
+            rows[leftIndex][rightIndex] = leftLines[leftIndex] === rightLines[rightIndex]
+              ? rows[leftIndex + 1][rightIndex + 1] + 1
+              : Math.max(rows[leftIndex + 1][rightIndex], rows[leftIndex][rightIndex + 1]);
+          }
+        }
+        const diff = [];
+        let leftIndex = 0;
+        let rightIndex = 0;
+        while (leftIndex < leftLines.length || rightIndex < rightLines.length) {
+          if (leftIndex < leftLines.length && rightIndex < rightLines.length
+            && leftLines[leftIndex] === rightLines[rightIndex]) {
+            diff.push({ left: leftLines[leftIndex], right: rightLines[rightIndex] });
+            leftIndex += 1;
+            rightIndex += 1;
+          } else if (leftIndex < leftLines.length && (rightIndex >= rightLines.length
+            || rows[leftIndex + 1][rightIndex] >= rows[leftIndex][rightIndex + 1])) {
+            diff.push({ left: leftLines[leftIndex], right: '', leftClass: 'removed' });
+            leftIndex += 1;
+          } else {
+            diff.push({ left: '', right: rightLines[rightIndex], rightClass: 'added' });
+            rightIndex += 1;
+          }
+        }
+        return diff;
+      }
+
+      function renderRequestLogComparisonColumn(request, response, diff, side, bodyText) {
+        const column = el('section', undefined, 'request-log-compare-column');
+        column.append(
+          el('h2', request.method + ' ' + request.path),
+          el('p', '响应状态：' + requestLogResponseStatusText(response)),
+          el('p', '响应耗时：' + requestLogResponseDuration(response)),
+          el('h3', '响应正文')
+        );
+        const body = el('pre');
+        if (diff) {
+          diff.forEach(line => {
+            const lineNode = el('span', line[side], 'request-log-compare-line' + (line[side + 'Class'] ? ' ' + line[side + 'Class'] : ''));
+            body.append(lineNode);
+          });
+        } else {
+          body.textContent = bodyText;
+        }
+        column.append(body);
+        return column;
+      }
+
+      function renderRequestLogComparison(leftRequest, rightRequest) {
+        const leftResponse = requestHistoryResponse(leftRequest);
+        const rightResponse = requestHistoryResponse(rightRequest);
+        const leftBodyText = requestLogResponseBodyText(leftResponse);
+        const rightBodyText = requestLogResponseBodyText(rightResponse);
+        const diff = requestLogLineDiff(leftBodyText.split('\n'), rightBodyText.split('\n'));
+        requestLogCompareResults.replaceChildren(
+          el('p', diff ? '按行对齐显示响应正文差异：红色为删除，绿色为新增。' : '响应正文较长，暂不生成逐行差异；以下显示完整正文。', 'request-log-compare-note'),
+          el('div', undefined, 'request-log-compare-columns')
+        );
+        const columns = requestLogCompareResults.lastElementChild;
+        columns.append(
+          renderRequestLogComparisonColumn(leftRequest, leftResponse, diff, 'left', leftBodyText),
+          renderRequestLogComparisonColumn(rightRequest, rightResponse, diff, 'right', rightBodyText)
+        );
+        requestLogCompareResults.hidden = false;
+        requestLogCompareNotice = '';
+        updateRequestLogCompareControls();
+      }
+
+      function selectRequestLogForComparison(request) {
+        const requestId = String(request.id);
+        const selectedIndex = selectedRequestCompareIds.indexOf(requestId);
+        if (selectedIndex >= 0) {
+          selectedRequestCompareIds.splice(selectedIndex, 1);
+        } else if (selectedRequestCompareIds.length < 2) {
+          selectedRequestCompareIds.push(requestId);
+        }
+        requestLogCompareNotice = '';
+        requestLogCompareResults.replaceChildren();
+        requestLogCompareResults.hidden = true;
+        renderRequestLog();
+      }
+
+      function compareSelectedRequestLogs() {
+        const selectedRequests = selectedRequestCompareIds.map(requestId =>
+          requestLogRows.find(request => String(request.id) === requestId)
+        );
+        if (selectedRequests.length !== 2 || selectedRequests.some(request => !request)) {
+          requestLogCompareResults.replaceChildren();
+          requestLogCompareResults.hidden = true;
+          requestLogCompareNotice = '所选记录已不存在。请重新选择后再比较。';
+          updateRequestLogCompareControls();
+          return;
+        }
+        renderRequestLogComparison(selectedRequests[0], selectedRequests[1]);
+      }
+
       function renderRequestLog() {
+        updateRequestLogCompareControls();
         updateRequestLogStatusOptions();
         const expandedRequestIds = new Set(
           [...requestLogList.querySelectorAll('.request-record[open]')].map(record => record.dataset.requestId)
@@ -1446,6 +1616,16 @@ def index_html():
           record.className = 'request-record';
           record.dataset.requestId = String(request.id);
           record.open = expandedRequestIds.has(String(request.id));
+          const row = el('div', undefined, 'request-record-row');
+          const requestId = String(request.id);
+          const selectedForComparison = selectedRequestCompareIds.includes(requestId);
+          const compareSelect = el('button', selectedForComparison ? '已选择' : '选择对比', 'request-record-compare-select');
+          compareSelect.type = 'button';
+          compareSelect.setAttribute('aria-pressed', selectedForComparison ? 'true' : 'false');
+          compareSelect.setAttribute('aria-label', '选择 ' + request.method + ' ' + request.path + ' 进行响应对比');
+          compareSelect.disabled = !selectedForComparison && selectedRequestCompareIds.length >= 2;
+          compareSelect.addEventListener('click', () => selectRequestLogForComparison(request));
+          row.append(compareSelect);
           const summary = document.createElement('summary');
           summary.append(
             el('span', request.method, 'method'),
@@ -1502,7 +1682,8 @@ def index_html():
           appendRequestRuleCapture(content, request);
           appendRequestHistoryEditor(content, request);
           record.append(content);
-          requestLogList.append(record);
+          row.append(record);
+          requestLogList.append(row);
         });
       }
 
@@ -1779,6 +1960,13 @@ def index_html():
 
       requestLogStatusFilter.addEventListener('change', () => {
         selectedRequestStatus = requestLogStatusFilter.value;
+        renderRequestLog();
+      });
+
+      requestLogCompareButton.addEventListener('click', compareSelectedRequestLogs);
+      requestLogCompareClearButton.addEventListener('click', () => {
+        clearRequestLogComparison();
+        updateRequestLogCompareControls();
         renderRequestLog();
       });
 
