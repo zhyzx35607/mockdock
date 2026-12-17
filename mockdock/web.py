@@ -3784,8 +3784,11 @@ def index_html():
         const editingId = responseVariantEditSelections.get(routeId);
         const editing = variants.find(item => item.id === editingId) || selected;
         const enabledVariants = variants.filter(item => item.enabled !== false);
+        const latencyLabel = variant => variant.latency_mode === 'random'
+          ? ' · 随机延迟 ' + (variant.latency_min_ms ?? 0) + '–' + (variant.latency_max_ms ?? 0) + ' 毫秒'
+          : (variant.latency_ms ? ' · 延迟 ' + variant.latency_ms + ' 毫秒' : '');
         variants.forEach(variant => {
-          const option = el('option', variant.name + ' · HTTP ' + variant.status + (variant.enabled === false ? ' · 已停用' : ''));
+          const option = el('option', variant.name + ' · HTTP ' + variant.status + latencyLabel(variant) + (variant.enabled === false ? ' · 已停用' : ''));
           option.value = variant.id;
           option.selected = variant.id === saved.selected;
           option.disabled = variant.enabled === false;
@@ -3801,7 +3804,7 @@ def index_html():
           editSelection.setAttribute('aria-label', '编辑响应场景');
           variants.forEach(variant => {
             const disabledLabel = variant.enabled === false ? ' · 已停用' : '';
-            const option = el('option', variant.name + ' · HTTP ' + variant.status + disabledLabel);
+            const option = el('option', variant.name + ' · HTTP ' + variant.status + latencyLabel(variant) + disabledLabel);
             option.value = variant.id;
             option.selected = variant.id === (editing && editing.id);
             editSelection.append(option);
