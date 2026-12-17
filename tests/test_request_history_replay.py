@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from mockdock.server import create_server
@@ -185,6 +186,65 @@ paths:
 
         _, routes_after = self.request_json(self.base_url + "/_mockdock/routes")
         self.assertEqual(routes_after, routes_before)
+
+    def test_request_history_displays_actual_response_duration_and_missing_duration(self):
+        try:
+            from playwright.sync_api import expect, sync_playwright
+        except ImportError:
+            self.skipTest("Browser regression requires Python Playwright and Chromium")
+
+        request = Request(self.base_url + "/api/items", data=b"{}", method="POST")
+        with urlopen(request, timeout=5) as response:
+            actual_duration = response.headers["X-Mockdock-Response-Time-Ms"]
+            response.read()
+        self.assertGreaterEqual(int(actual_duration), 0)
+
+        with self.assertRaises(HTTPError) as error:
+            self.request_json(self.base_url + "/api/items")
+        with error.exception as response:
+            self.assertEqual(response.status, 405)
+            response.read()
+
+        _, history = self.request_json(self.base_url + "/_mockdock/request-log")
+        records = {record["method"]: record for record in history["requests"]}
+        expected_durations = {
+            records["POST"]["id"]: f"响应耗时：{actual_duration} ms",
+            records["GET"]["id"]: "响应耗时：未记录",
+        }
+
+        with sync_playwright() as playwright:
+            if not Path(playwright.chromium.executable_path).is_file():
+                self.skipTest("Browser regression requires Playwright Chromium")
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.goto(self.base_url, wait_until="domcontentloaded")
+                for tab, record_list in (
+                    ("#request-log-tab", "#request-log-list"),
+                    ("#routes-tab", "#route-request-history-list"),
+                ):
+                    page.locator(tab).click()
+                    if tab == "#routes-tab":
+                        page.locator("#routes .route").click()
+                    expect(page.locator(record_list + " .request-record")).to_have_count(2)
+                    for request_id, duration in expected_durations.items():
+                        with self.subTest(history=record_list, request_id=request_id):
+                            record = page.locator(
+                                f'{record_list} .request-record[data-request-id="{request_id}"]'
+                            )
+                            expect(record.locator(".request-record-response-duration")).to_have_text(
+                                duration
+                            )
+                            if record.get_attribute("open") is None:
+                                record.locator("summary").click()
+                            response_detail = record.locator(
+                                ".request-record-content > .request-log-response-detail"
+                            ).first
+                            expect(
+                                response_detail.locator(".request-log-response-duration")
+                            ).to_have_text(duration)
+            finally:
+                browser.close()
 
 
 if __name__ == "__main__":

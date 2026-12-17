@@ -201,9 +201,11 @@ def index_html():
     .request-record-time { margin-left: auto; color: #778692; font-size: 11px; white-space: nowrap; }
     .request-record-response-status { padding: 2px 7px; border-radius: 10px; color: #236548; background: #e7f5ec; font: 700 11px/1.5 "IBM Plex Mono", monospace; white-space: nowrap; }
     .request-record-response-status.error { color: #9d3434; background: #fbeaea; }
+    .request-record-response-duration { color: #52616d; font-size: 11px; white-space: nowrap; }
     .request-record-content { padding: 3px 14px 14px; }
     .request-log-detail { padding-top: 11px; }
     .request-log-detail h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
+    .request-log-response-duration { margin: 0 0 6px; color: #52616d; font-size: 12px; }
     .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
     .request-log-copy { margin-top: 12px; }
     .request-log-replay, .request-log-curl-copy, .request-log-rule-capture { margin: 12px 8px 0 0; }
@@ -1148,7 +1150,10 @@ def index_html():
         if (response.id) value.variant_id = response.id;
         if (response.headers && typeof response.headers === 'object') value.headers = redactRequestLogValue(response.headers);
         value.body = response.bodyExists ? redactRequestLogValue(response.body) : emptyMessage;
-        section.append(el('h3', title));
+        section.append(
+          el('h3', title),
+          el('p', '响应耗时：' + requestLogResponseDuration(response), 'request-log-response-duration')
+        );
         if (response.hasSnapshot === false) {
           section.append(el('p', '此历史记录没有完整响应快照；以下内容可能缺少响应头或响应体。', 'request-log-editor-hint'));
         }
@@ -1810,6 +1815,7 @@ def index_html():
           record.className = 'request-record';
           record.dataset.requestId = String(request.id);
           record.open = expandedRequestIds.has(String(request.id));
+          const originalResponse = requestHistoryResponse(request);
           const row = el('div', undefined, 'request-record-row');
           const requestId = String(request.id);
           const selectedForComparison = selectedRequestCompareIds.includes(requestId);
@@ -1837,6 +1843,7 @@ def index_html():
             el('span', request.path, 'request-record-path'),
             el('span', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request),
               'request-record-response-status' + (requestResponseStatus(request) !== null && requestResponseStatus(request) >= 400 ? ' error' : '')),
+            el('span', '响应耗时：' + requestLogResponseDuration(originalResponse), 'request-record-response-duration'),
             el('time', new Date(request.timestamp).toLocaleString(), 'request-record-time')
           );
           record.append(summary);
@@ -1851,7 +1858,7 @@ def index_html():
           addDetail('请求头', request.headers);
           addDetail('请求体', request.body);
           addDetail('响应状态', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request));
-          appendRequestHistoryResponse(content, '原始响应', requestHistoryResponse(request), '历史记录中没有保存响应体');
+          appendRequestHistoryResponse(content, '原始响应', originalResponse, '历史记录中没有保存响应体');
           if (request.ordered_playback_step !== undefined && request.ordered_playback_step !== null) {
             const playbackMode = request.ordered_playback_mode === 'loop' ? '循环播放' : '完成后保持最后一步';
             addDetail('顺序播放进度', '第 ' + request.ordered_playback_step + ' 步 / ' + request.ordered_playback_step_total
@@ -4534,10 +4541,10 @@ def index_html():
                 name: nameInput.value.trim(),
                 description: descriptionInput.value.trim(),
                 status: statusCode,
-                latency_ms: latency,
                 latency_mode: latencyModeInput.value,
-                latency_min_ms: latencyMin,
-                latency_max_ms: latencyMax,
+                ...(latencyModeInput.value === 'random'
+                  ? { latency_min_ms: latencyMin, latency_max_ms: latencyMax }
+                  : { latency_ms: latency }),
                 enabled: enabledInput.checked,
                 headers,
                 body_type: bodyTypeInput.value,
@@ -5872,12 +5879,14 @@ def index_html():
             record.dataset.requestId = String(request.id);
             record.open = expandedIds.has(String(request.id));
             const statusCode = requestResponseStatus(request);
+            const originalResponse = requestHistoryResponse(request);
             const summary = document.createElement('summary');
             summary.append(
               el('span', request.method, 'method'),
               el('span', request.path, 'request-record-path'),
               el('span', statusCode === null ? '状态未知' : 'HTTP ' + statusCode,
                 'request-record-response-status' + (statusCode !== null && statusCode >= 400 ? ' error' : '')),
+              el('span', '响应耗时：' + requestLogResponseDuration(originalResponse), 'request-record-response-duration'),
               el('time', new Date(request.timestamp).toLocaleString(), 'request-record-time')
             );
             record.append(summary);
@@ -5891,7 +5900,7 @@ def index_html():
             addDetail('请求头', request.headers);
             addDetail('请求体', request.body);
             addDetail('响应状态', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request));
-            appendRequestHistoryResponse(content, '原始响应', requestHistoryResponse(request), '历史记录中没有保存响应体');
+            appendRequestHistoryResponse(content, '原始响应', originalResponse, '历史记录中没有保存响应体');
             const replayAvailable = requestReplayRouteIndex(request) >= 0;
             const replayButton = el('button', replayAvailable ? '填入试请求' : '无对应接口', 'secondary request-log-replay');
             replayButton.type = 'button';
