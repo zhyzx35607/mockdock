@@ -177,6 +177,73 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
             path += "/selected"
         return request(self.base_url + path, method, payload)
 
+    def test_latency_management_api_accepts_limits_and_rejects_invalid_values(self):
+        route_id = "GET /health"
+        valid_variants = [
+            {
+                "id": "minimum-latency",
+                "name": "最小延迟",
+                "status": 200,
+                "latency_ms": 0,
+                "enabled": True,
+            },
+            {
+                "id": "maximum-latency",
+                "name": "最大延迟",
+                "status": 200,
+                "latency_ms": 120000,
+                "enabled": True,
+            },
+            {
+                "id": "full-random-range",
+                "name": "完整随机范围",
+                "status": 200,
+                "latency_mode": "random",
+                "latency_min_ms": 0,
+                "latency_max_ms": 120000,
+                "enabled": True,
+            },
+        ]
+        for variant in valid_variants:
+            with self.subTest(variant=variant["id"]):
+                status, _, body = self.manage(
+                    "POST", {"route_id": route_id, "variant": variant}
+                )
+                self.assertEqual(status, 201, body)
+                saved = json.loads(body)["variant"]
+                self.assertEqual(saved["latency_mode"], variant.get("latency_mode", "fixed"))
+                self.assertEqual(saved["latency_ms"], variant.get("latency_ms", 0))
+                self.assertEqual(saved["latency_min_ms"], variant.get("latency_min_ms", 0))
+                self.assertEqual(saved["latency_max_ms"], variant.get("latency_max_ms", 0))
+
+        invalid_latency = [
+            ("negative-fixed", {"latency_ms": -1}),
+            ("too-large-fixed", {"latency_ms": 120001}),
+            ("fractional-fixed", {"latency_ms": 1.5}),
+            ("boolean-fixed", {"latency_ms": True}),
+            ("unknown-mode", {"latency_mode": "normal"}),
+            ("negative-random-min", {"latency_mode": "random", "latency_min_ms": -1}),
+            ("too-large-random-max", {"latency_mode": "random", "latency_max_ms": 120001}),
+            (
+                "reversed-random-range",
+                {"latency_mode": "random", "latency_min_ms": 2, "latency_max_ms": 1},
+            ),
+        ]
+        for identifier, latency_fields in invalid_latency:
+            variant = {
+                "id": identifier,
+                "name": identifier,
+                "status": 200,
+                "enabled": True,
+                **latency_fields,
+            }
+            with self.subTest(variant=identifier):
+                status, _, body = self.manage(
+                    "POST", {"route_id": route_id, "variant": variant}
+                )
+                self.assertEqual(status, 400, body)
+                self.assertIn("error", json.loads(body))
+
     def test_normal_delayed_and_text_error_scenarios_over_http(self):
         status, headers, body = request(self.base_url + "/health")
         self.assertEqual(status, 200)
