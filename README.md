@@ -332,36 +332,35 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 脚本默认访问 `http://127.0.0.1:8000`，也可通过 `MOCKDOCK_URL` 指定服务地址。它会短暂切换此路由的结束方式以验证循环，并在结束前恢复为保持最后一步。按顺序播放是路由级演示序列，普通真实请求按请求次数推进步骤，并优先于“按请求参数匹配规则”；后者根据查询参数、请求头或 JSON 字段选择响应，不推进序列。请求显式指定 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或变体查询参数时，会直接选择该响应，不推进顺序序列。两种配置在路由详情中分别管理。
 
-### 演示客户端失败后重试成功
+### 演示连续两次失败后重试成功
 
-下面在订单路由上设置一次 HTTP 503，再返回 HTTP 200。先按上一节启动 `examples/order-polling.yaml` 服务，在另一个终端创建错误响应并配置顺序播放。`hold` 表示序列结束后保持最后一步，后续普通请求仍返回成功响应：
-
-```sh
-curl -i -X POST http://127.0.0.1:8000/_mockdock/response-variants \
-  -H 'Content-Type: application/json' \
-  -d '{"route_id":"GET /api/orders/{orderId}","variant":{"id":"temporary-unavailable","name":"暂时不可用","status":503,"enabled":true,"headers":{"Retry-After":"1"},"body_type":"text","body":"订单服务暂时不可用"}}'
-curl -i -X PUT http://127.0.0.1:8000/_mockdock/ordered-response-playback \
-  -H 'Content-Type: application/json' \
-  -d '{"route_id":"GET /api/orders/{orderId}","steps":[{"variant_id":"temporary-unavailable","repeat":1},{"variant_id":"succeeded","repeat":1}],"mode":"hold"}'
-curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
-  -H 'Content-Type: application/json' \
-  -d '{"route_id":"GET /api/orders/{orderId}"}'
-```
-
-也可以通过 CLI 管理同一服务中的播放配置、查看当前进度和复位序列：
+重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml)、[响应变体](examples/retry-sequence.response-variants.ordered-response-playback.json) 和顺序播放配置组成。若上一节的服务仍在运行，请先停止；然后在仓库根目录启动本示例：
 
 ```sh
-python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
-  --配置-顺序播放 'GET /api/orders/{orderId}' \
-  '{"steps":[{"variant_id":"temporary-unavailable","repeat":1},{"variant_id":"succeeded","repeat":1}],"mode":"hold"}'
-python3 -m mockdock --管理地址 http://127.0.0.1:8000 --查看-顺序播放
-python3 -m mockdock --管理地址 http://127.0.0.1:8000 \
-  --复位-顺序播放 'GET /api/orders/{orderId}'
+python -m mockdock --文档 examples/retry-sequence.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-再次运行上面的客户端代码，即可重演一次失败后恢复成功的过程。若要移除序列并恢复 OpenAPI 默认响应，可运行 `python3 -m mockdock --管理地址 http://127.0.0.1:8000 --清除-顺序播放 'GET /api/orders/{orderId}'`。
+服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 前两次返回 HTTP 503（`temporarily-unavailable`），第三次返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。在另一个终端连续发送三次真实请求：
 
-运行下面的 Python 客户端命令。它把 HTTP 503 作为可重试失败，读取 `Retry-After` 后重试一次，预期第一次收到 503，第二次收到 200 和 `succeeded`：
+```sh
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+```
+
+前两次响应为 HTTP 503，并包含 `Retry-After: 1`；第三次为 HTTP 200，正文中的 `status` 为 `completed`。序列结束后，后续请求继续返回成功响应。
+
+也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `2`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始，已保存配置不变。
+
+CLI 可查看当前服务的所有顺序播放配置和进度，也可重置此路由：
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --查看-顺序播放
+python -m mockdock --管理地址 http://127.0.0.1:8000 \
+  --复位-顺序播放 'GET /api/jobs/{jobId}'
+```
+
+运行下面的 Python 客户端命令，可验证它读取 `Retry-After` 并在两次 HTTP 503 后重试成功，预期第三次收到 HTTP 200 和 `completed`：
 
 ```sh
 python3 - <<'PY'
@@ -370,7 +369,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-url = "http://127.0.0.1:8000/api/orders/order-1001"
+url = "http://127.0.0.1:8000/api/jobs/job-482"
 for attempt in range(1, 4):
     try:
         with urlopen(url, timeout=5) as response:
@@ -391,13 +390,7 @@ for attempt in range(1, 4):
 PY
 ```
 
-序列完成后，后续请求继续命中 `succeeded`。要重新演示失败后重试，在管理页“按顺序播放”面板点击“重置播放进度”，或运行下面的命令；复位只将进度移回第一步，已保存的序列配置保持不变：
-
-```sh
-curl -i -X POST http://127.0.0.1:8000/_mockdock/ordered-response-playback/reset \
-  -H 'Content-Type: application/json' \
-  -d '{"route_id":"GET /api/orders/{orderId}"}'
-```
+播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是两次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
 
 ### 自动验证连续响应
 
@@ -960,38 +953,24 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-安装项目依赖后，在仓库根目录运行完整 Python 单元测试并检查代码语法：
+在 Python 3.10 或更高版本环境中安装项目依赖后，可在仓库根目录按自动化检查流程运行以下命令：
 
 ```sh
-python3 -m pip install -e .
+python -m pip install -e .
 python -m unittest discover -s tests -v
-python3 scripts/smoke_request_history.py
+python scripts/smoke_request_history.py
+python scripts/smoke_response_scenarios.py
+python scripts/smoke_response_latency.py
+python scripts/smoke_response_delay_preview.py
+python scripts/smoke_ci_mock_response.py
+python scripts/smoke_sequential_responses.py
+python scripts/smoke_openapi_import.py
+python scripts/smoke_openapi_export.py
+python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
 
-验证延迟、错误状态、响应正文以及恢复默认响应的真实 HTTP 行为时，可运行 `python scripts/smoke_latency_fault_scenarios.py`。验证具名响应场景切换时，可运行 `python3 scripts/smoke_response_scenarios.py`。
-
-CI 失败复核记录：报告中的失败命令是 `python -m unittest discover -s tests -v`，但没有附原始堆栈或 Actions 运行链接。为保留可复现证据，修复前将 96 个 CPU 争用进程固定到 CPU 0，并让 unittest 进程也固定到 CPU 0；原实现的 `tests/test_latency_error_scenarios.py` 真实 HTTP 用例稳定失败：`AssertionError: 985 not less than or equal to 446`（服务端延迟上限断言），`Ran 2 tests in 25.287s`。两处时序断言测量端到端墙钟时间，因此会把客户端、服务端线程调度延迟也计算在内。
-
-修复未删除或放宽任何断言：时序测试在 Linux 上读取在线 CPU 和 `/proc/stat` 的短窗口负载，将测试主线程固定到较空闲的单个 CPU；服务器线程随后继承该 affinity，`tearDown` 在关闭服务器后恢复原 affinity。非 Linux 或不支持 affinity 的环境保持原行为。在完全相同的 96 个 CPU0 争用命令下，修复后两项测试通过：`Ran 2 tests in 7.489s`、`OK`。低负载完整复核为 43 项测试通过（`Ran 43 tests ... OK`）。CI 保留原有安装、完整 unittest、请求历史冒烟和 compileall 四步，仅新增 `python scripts/smoke_ci_mock_response.py`，用于覆盖正式 CLI 启动后通过管理 API 创建并调用模拟响应；没有删除或替换任何检查范围。
-
-宿主系统直接执行 `pip install -e .` 可能被 PEP 668 的外部管理环境限制拒绝；这发生在测试启动之前，并非 unittest 失败原因。请在隔离虚拟环境中安装项目依赖后运行下列测试命令。
-
-以上命令中的 `python` 应指向 Python 3.10 或更高版本；如果当前环境使用 `python3` 命令，请将 `python` 替换为 `python3`。
-
-验证可通过真实管理接口创建模拟路由并收到预期 HTTP 响应时，运行：
-
-```sh
-python scripts/smoke_ci_mock_response.py
-```
-
-脚本会用当前 Python 解释器启动真实 Mockdock 服务，在临时目录写入启动用 OpenAPI 文件，通过 HTTP 创建 `GET /api/ci-smoke`，再核对返回的 HTTP 202 和 JSON 正文，最后关闭服务。OpenAPI 文件导入的一键实跑命令见“OpenAPI 导入端到端冒烟”；其端到端冒烟用例也可单独运行：
-
-```sh
-python3 -m unittest tests/test_openapi_import_e2e_smoke.py -v
-```
-
-浏览器端到端冒烟需要安装 Playwright 依赖。在仓库根目录执行：
+浏览器端到端检查需要安装 Playwright 依赖。在仓库根目录执行：
 
 ```sh
 cd tests/browser

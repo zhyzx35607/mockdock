@@ -1,0 +1,74 @@
+openapi: 3.0.3
+info:
+  title: 重试响应序列示例
+  version: 1.0.0
+  description: 同一路由连续返回两次可重试的服务错误，随后返回作业完成响应。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/jobs/{jobId}:
+    get:
+      operationId: 查询作业状态
+      summary: 查询作业状态
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          description: 作业编号
+          schema:
+            type: string
+          example: job-482
+      responses:
+        '200':
+          description: 作业已成功完成
+          headers:
+            X-Job-State:
+              description: 作业当前状态
+              schema:
+                type: string
+          content:
+            application/json:
+              example:
+                jobId: job-482
+                status: completed
+                result:
+                  reportId: report-731
+                  downloadUrl: /api/reports/report-731
+        '503':
+          description: 作业服务暂时不可用
+          headers:
+            Retry-After:
+              description: 重试前等待的秒数
+              schema:
+                type: string
+          content:
+            application/json:
+              example:
+                jobId: job-482
+                error: JOB_SERVICE_UNAVAILABLE
+                message: 作业状态暂时无法获取，请稍后重试。
+                retryable: true
+      x-mockdock-scenarios:
+        default: completed
+        scenarios:
+          temporarily-unavailable:
+            description: 可重试的临时服务故障
+            status: 503
+            headers:
+              Retry-After: '1'
+            body:
+              jobId: job-482
+              error: JOB_SERVICE_UNAVAILABLE
+              message: 作业状态暂时无法获取，请稍后重试。
+              retryable: true
+          completed:
+            description: 作业已成功完成
+            status: 200
+            headers:
+              X-Job-State: completed
+            body:
+              jobId: job-482
+              status: completed
+              result:
+                reportId: report-731
+                downloadUrl: /api/reports/report-731

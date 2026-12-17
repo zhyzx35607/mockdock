@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+"""Verify retry response playback over HTTP and through the browser UI."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BROWSER_SMOKE = ROOT / "tests" / "browser" / "response-sequence-e2e-smoke.cjs"
+STARTUP_TIMEOUT_SECONDS = 15
+REQUEST_TIMEOUT_SECONDS = 5
+BROWSER_TIMEOUT_SECONDS = 90
+PLAYWRIGHT_VERSION = "1.65.2"
+RETRY_ROUTE = "GET /api/jobs/{jobId}"
+PAYMENT_ROUTE = "GET /api/payments/{paymentId}"
+HEALTH_ROUTE = "GET /api/health/{region}"
+RETRY_SPEC = """\
+openapi: 3.0.3
+info:
+  title: 重试响应序列烟测
+  version: 1.0.0
+paths:
+  /api/jobs/{jobId}:
+    get:
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 作业已完成
+          content:
+            application/json:
+              example:
+                jobId: job-482
+                status: completed
+  /api/payments/{paymentId}:
+    get:
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 付款默认响应
+          content:
+            application/json:
+              example:
+                status: payment-default
+  /api/health/{region}:
+    get:
+      parameters:
+        - name: region
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 健康检查默认响应
+          content:
+            application/json:
+              example:
+                status: ready
+"""
+
+
+def reserve_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def http_json(
+    url: str,
+    method: str = "GET",
+    payload: object | None = None,
+) -> tuple[int, dict[str, str], Any]:
+    data = (
+        None
+        if payload is None
+        else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    )
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    request = Request(url, data=data, method=method, headers=headers)
+    try:
+        response = urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)
+    except HTTPError as error:
+        response = error
+
+    with response:
+        response_headers = {
+            name.lower(): value for name, value in response.headers.items()
+        }
+        raw_body = response.read()
+        if not raw_body:
+            body = None
+        else:
+            try:
+                body = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise AssertionError(
+                    f"{method} {url} returned a non-JSON response: "
+                    f"{raw_body[:200]!r}"
+                ) from error
+        return response.status, response_headers, body
+
+
+def require_status(
+    status: int,
+    expected_status: int,
+    description: str,
+    body: Any,
+) -> None:
+    if status != expected_status:
+        raise AssertionError(
+            f"{description} returned HTTP {status}; expected HTTP "
+            f"{expected_status}; response was {body!r}"
+        )
+
+
+def stop_server(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def wait_until_ready(
+    process: subprocess.Popen[bytes], base_url: str, log_path: Path
+) -> None:
+    deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+    last_error: Exception | None = None
+
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            details = log_path.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(
+                f"Mockdock exited before becoming ready ({process.returncode}):\n"
+                f"{details}"
+            )
+        try:
+            status, _, _ = http_json(
+                f"{base_url}/_mockdock/ordered-response-playback"
+            )
+            if status == 200:
+                return
+        except (OSError, URLError, AssertionError) as error:
+            last_error = error
+        time.sleep(0.05)
+
+    details = log_path.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(
+        f"Mockdock did not become ready within {STARTUP_TIMEOUT_SECONDS} seconds; "
+        f"last connection error: {last_error}\n{details}"
+    )
+
+
+def start_server(
+    spec_path: Path, log_path: Path
+) -> tuple[subprocess.Popen[bytes], str]:
+    port = reserve_port()
+    with log_path.open("wb") as log_file:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-u",
+                "-m",
+                "mockdock",
+                "--spec",
+                str(spec_path),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            cwd=ROOT,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        wait_until_ready(process, base_url, log_path)
+    except BaseException:
+        stop_server(process)
+        raise
+    return process, base_url
+
+
+def create_variant(
+    base_url: str,
+    route_id: str,
+    variant_id: str,
+    name: str,
+    status: int,
+    headers: dict[str, str],
+    body: dict[str, object],
+) -> None:
+    result_status, _, result = http_json(
+        f"{base_url}/_mockdock/response-variants",
+        "POST",
+        {
+            "route_id": route_id,
+            "variant": {
+                "id": variant_id,
+                "name": name,
+                "status": status,
+                "enabled": True,
+                "headers": headers,
+                "body_type": "json",
+                "body": body,
+            },
+        },
+    )
+    require_status(result_status, 201, f"create variant {variant_id}", result)
+    if not isinstance(result, dict) or result.get("variant", {}).get("id") != variant_id:
+        raise AssertionError(f"Creating variant {variant_id} returned {result!r}")
+
+
+def configure_sequence(
+    base_url: str, route_id: str, steps: list[dict[str, object]]
+) -> None:
+    status, _, result = http_json(
+        f"{base_url}/_mockdock/ordered-response-playback",
+        "PUT",
+        {"route_id": route_id, "steps": steps, "mode": "hold"},
+    )
+    require_status(status, 200, f"configure sequence for {route_id}", result)
+    if not isinstance(result, dict) or result.get("configured") is not True:
+        raise AssertionError(f"Sequence for {route_id} was not configured: {result!r}")
+
+
+def reset_sequence(base_url: str, route_id: str) -> None:
+    status, _, result = http_json(
+        f"{base_url}/_mockdock/ordered-response-playback/reset",
+        "POST",
+        {"route_id": route_id},
+    )
+    require_status(status, 200, f"reset sequence for {route_id}", result)
+    if not isinstance(result, dict) or result.get("current_step") != 1:
+        raise AssertionError(f"Sequence reset did not return to step one: {result!r}")
+    if result.get("total_requests") != 0 or result.get("completed"):
+        raise AssertionError(f"Sequence reset did not clear progress: {result!r}")
+
+
+def playback_state(base_url: str, route_id: str) -> dict[str, Any]:
+    status, _, result = http_json(
+        f"{base_url}/_mockdock/ordered-response-playback"
+    )
+    require_status(status, 200, "read ordered playback state", result)
+    if not isinstance(result, dict) or not isinstance(result.get("routes"), list):
+        raise AssertionError(f"Unexpected ordered playback response: {result!r}")
+    for route in result["routes"]:
+        if isinstance(route, dict) and route.get("id") == route_id:
+            return route
+    raise AssertionError(f"Ordered playback response has no route {route_id!r}")
+
+
+def assert_state(
+    base_url: str, route_id: str, expected: dict[str, object]
+) -> dict[str, Any]:
+    state = playback_state(base_url, route_id)
+    mismatches = {
+        key: {"expected": value, "actual": state.get(key)}
+        for key, value in expected.items()
+        if state.get(key) != value
+    }
+    if mismatches:
+        raise AssertionError(f"Playback state for {route_id} differs: {mismatches!r}")
+    return state
+
+
+def assert_route_response(
+    base_url: str,
+    path: str,
+    expected_status: int,
+    expected_body: dict[str, object],
+    expected_variant_id: str,
+    retry_after: str | None,
+    match_source: str = "sequence",
+) -> None:
+    status, headers, body = http_json(f"{base_url}{path}")
+    require_status(status, expected_status, f"GET {path}", body)
+    if body != expected_body:
+        raise AssertionError(f"GET {path} body {body!r} != {expected_body!r}")
+    if headers.get("x-mockdock-scenario-id") != expected_variant_id:
+        raise AssertionError(
+            f"GET {path} response variant was "
+            f"{headers.get('x-mockdock-scenario-id')!r}, "
+            f"expected {expected_variant_id!r}"
+        )
+    if headers.get("retry-after") != retry_after:
+        raise AssertionError(
+            f"GET {path} Retry-After was {headers.get('retry-after')!r}, "
+            f"expected {retry_after!r}"
+        )
+    if headers.get("x-mockdock-match-source") != match_source:
+        raise AssertionError(
+            f"GET {path} match source was "
+            f"{headers.get('x-mockdock-match-source')!r}, expected {match_source!r}"
+        )
+
+
+def install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
+    node = shutil.which("node")
+    npm = shutil.which("npm")
+    if node is None or npm is None:
+        raise RuntimeError("Node.js and npm are required for the browser smoke")
+    if not BROWSER_SMOKE.is_file():
+        raise RuntimeError(f"Browser smoke script not found: {BROWSER_SMOKE}")
+
+    prefix = scratch / "npm-prefix"
+    environment = os.environ.copy()
+    environment["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
+    environment["npm_config_cache"] = str(scratch / "npm-cache")
+    install = subprocess.run(
+        [
+            npm,
+            "install",
+            "--prefix",
+            str(prefix),
+            "--no-audit",
+            "--no-fund",
+            "--no-save",
+            f"playwright@{PLAYWRIGHT_VERSION}",
+        ],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if install.returncode != 0:
+        raise RuntimeError(
+            "Unable to prepare temporary Playwright dependency:\n"
+            f"{install.stdout.strip()}\n{install.stderr.strip()}"
+        )
+
+    node_modules = str(prefix / "node_modules")
+    existing_node_path = environment.get("NODE_PATH")
+    environment["NODE_PATH"] = os.pathsep.join(
+        part for part in (node_modules, existing_node_path) if part
+    )
+    return node, environment
+
+
+def run_browser_smoke(
+    node: str,
+    environment: dict[str, str],
+    base_url: str,
+    screenshot_path: Path,
+) -> None:
+    browser_environment = environment.copy()
+    browser_environment["MOCKDOCK_BASE_URL"] = base_url
+    browser_environment["MOCKDOCK_SCREENSHOT"] = str(screenshot_path)
+    result = subprocess.run(
+        [node, str(BROWSER_SMOKE)],
+        cwd=BROWSER_SMOKE.parent,
+        env=browser_environment,
+        capture_output=True,
+        text=True,
+        timeout=BROWSER_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if result.returncode != 0:
+        details = "\n".join(
+            part for part in (result.stdout.strip(), result.stderr.strip()) if part
+        )
+        raise RuntimeError(f"Browser response-sequence smoke failed:\n{details}")
+    if result.stdout.strip():
+        print(result.stdout.strip())
+    if not screenshot_path.is_file():
+        raise AssertionError(
+            f"Browser smoke succeeded without writing its screenshot: {screenshot_path}"
+        )
+
+
+def verify_http_sequence(base_url: str) -> None:
+    retry_body = {
+        "jobId": "job-482",
+        "error": "JOB_SERVICE_UNAVAILABLE",
+        "message": "作业状态暂时无法获取，请稍后重试。",
+        "retryable": True,
+    }
+    completed_body = {
+        "jobId": "job-482",
+        "status": "completed",
+        "result": {
+            "reportId": "report-731",
+            "downloadUrl": "/api/reports/report-731",
+        },
+    }
+    payment_pending = {"status": "processing"}
+    payment_settled = {"status": "settled"}
+
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"configured": True, "current_step": 1, "total_requests": 0},
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"configured": True, "current_step": 1, "total_requests": 0},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        503,
+        retry_body,
+        "temporarily-unavailable",
+        "1",
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 1, "current_repeat": 1, "total_requests": 1},
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"current_step": 1, "total_requests": 0},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/payments/payment-200",
+        202,
+        payment_pending,
+        "payment-processing",
+        None,
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"current_step": 2, "total_requests": 1, "completed": False},
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 1, "total_requests": 1},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        503,
+        retry_body,
+        "temporarily-unavailable",
+        "1",
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 2, "current_repeat": 1, "total_requests": 2},
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"current_step": 2, "total_requests": 1},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/payments/payment-200",
+        200,
+        payment_settled,
+        "payment-settled",
+        None,
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"current_step": 2, "total_requests": 2, "completed": True},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        200,
+        completed_body,
+        "completed",
+        None,
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "completed": True},
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"current_step": 2, "total_requests": 2, "completed": True},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        200,
+        completed_body,
+        "completed",
+        None,
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 2, "current_repeat": 1, "total_requests": 4, "held": True},
+    )
+
+    status, headers, body = http_json(f"{base_url}/api/health/us-east")
+    require_status(status, 200, "GET unconfigured health route", body)
+    if body != {"status": "ready"}:
+        raise AssertionError(f"Default health response was {body!r}")
+    if headers.get("x-mockdock-match-source") != "default":
+        raise AssertionError(
+            "Unconfigured health route did not use its default response: "
+            f"{headers.get('x-mockdock-match-source')!r}"
+        )
+    assert_state(
+        base_url,
+        HEALTH_ROUTE,
+        {"configured": False, "current_step": None, "total_requests": 0},
+    )
+    print("PASS: 503, 503, 200, 200 bodies and Retry-After verified over HTTP")
+    print("PASS: companion sequence progresses independently; default route is unchanged")
+
+
+def prepare_variants_and_companion_sequence(base_url: str) -> None:
+    create_variant(
+        base_url,
+        RETRY_ROUTE,
+        "temporarily-unavailable",
+        "暂时不可用",
+        503,
+        {"Retry-After": "1"},
+        {
+            "jobId": "job-482",
+            "error": "JOB_SERVICE_UNAVAILABLE",
+            "message": "作业状态暂时无法获取，请稍后重试。",
+            "retryable": True,
+        },
+    )
+    create_variant(
+        base_url,
+        RETRY_ROUTE,
+        "completed",
+        "作业已完成",
+        200,
+        {"X-Job-State": "completed"},
+        {
+            "jobId": "job-482",
+            "status": "completed",
+            "result": {
+                "reportId": "report-731",
+                "downloadUrl": "/api/reports/report-731",
+            },
+        },
+    )
+    create_variant(
+        base_url,
+        PAYMENT_ROUTE,
+        "payment-processing",
+        "付款处理中",
+        202,
+        {},
+        {"status": "processing"},
+    )
+    create_variant(
+        base_url,
+        PAYMENT_ROUTE,
+        "payment-settled",
+        "付款已结算",
+        200,
+        {},
+        {"status": "settled"},
+    )
+    configure_sequence(
+        base_url,
+        PAYMENT_ROUTE,
+        [
+            {"variant_id": "payment-processing", "repeat": 1},
+            {"variant_id": "payment-settled", "repeat": 1},
+        ],
+    )
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(
+        prefix="mockdock-response-sequence-", dir=tempfile.gettempdir()
+    ) as temporary_directory:
+        scratch = Path(temporary_directory)
+        spec_path = scratch / "openapi.yaml"
+        log_path = scratch / "mockdock.log"
+        screenshot_handle, screenshot_name = tempfile.mkstemp(
+            prefix="mockdock-response-sequence-",
+            suffix=".png",
+            dir=tempfile.gettempdir(),
+        )
+        os.close(screenshot_handle)
+        screenshot_path = Path(screenshot_name)
+        screenshot_path.unlink()
+        process: subprocess.Popen[bytes] | None = None
+        try:
+            spec_path.write_text(RETRY_SPEC, encoding="utf-8")
+            node, browser_environment = install_playwright(scratch)
+            process, base_url = start_server(spec_path, log_path)
+            prepare_variants_and_companion_sequence(base_url)
+
+            run_browser_smoke(node, browser_environment, base_url, screenshot_path)
+            reset_sequence(base_url, RETRY_ROUTE)
+            verify_http_sequence(base_url)
+        except (
+            AssertionError,
+            FileNotFoundError,
+            OSError,
+            RuntimeError,
+            subprocess.SubprocessError,
+            URLError,
+        ) as error:
+            print(f"Response-sequence smoke failed: {error}", file=sys.stderr)
+            if screenshot_path.is_file():
+                print(f"Browser screenshot retained at: {screenshot_path}", file=sys.stderr)
+            else:
+                screenshot_path.unlink(missing_ok=True)
+            return 1
+        finally:
+            if process is not None:
+                stop_server(process)
+
+    print(f"Response-sequence smoke passed; screenshot: {screenshot_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
