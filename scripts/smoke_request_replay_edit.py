@@ -40,6 +40,23 @@ paths:
               example:
                 source: true
                 api_key: source-response-api-key-secret
+    put:
+      summary: Create a source request log row with an editable JSON body
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Source response
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                source: true
+                api_key: source-response-api-key-secret
   /api/request-edit-replay/target:
     post:
       summary: Receive edited replay requests
