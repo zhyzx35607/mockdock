@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a real-HTTP smoke check for request history visibility and replay."""
+"""Run a real-HTTP smoke check for unchanged request history replay."""
 
 from __future__ import annotations
 
@@ -13,15 +13,44 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from smoke_request_replay_edit import (
-    REDACTED_VALUE,
-    _header,
     _find_request,
+    _header,
+    _json_request,
     _request,
     _request_log,
     _stop_server,
     _wait_for_server,
-    _write_spec,
 )
+
+
+def _write_spec(path: Path) -> None:
+    path.write_text(
+        """openapi: 3.0.3
+info:
+  title: Request history replay smoke test
+  version: 1.0.0
+paths:
+  /api/request-history-replay/source:
+    put:
+      summary: Return a stable response for request history replay
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Stable source and replay response
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                replayed: true
+                result: unchanged
+""",
+        encoding="utf-8",
+    )
 
 
 def _check_management_page(base_url: str) -> None:
@@ -33,41 +62,28 @@ def _check_management_page(base_url: str) -> None:
         'id="request-log-page"',
         'id="request-log-list"',
         'id="request-log-status-filter"',
-        "查询参数",
-        "request.query",
+        "无需编辑，直接重放",
         'id="clear-request-log"',
     ):
         assert marker in page, f"Request history page is missing {marker!r}"
 
 
-def _check_query_visibility(base_url: str) -> dict[str, object]:
-    requests = _request_log(base_url)
-    source_request = next(
-        (
-            request
-            for request in requests
-            if request.get("path") == "/api/request-edit-replay/source"
-        ),
-        None,
-    )
-    assert isinstance(source_request, dict), (
-        f"Source request is missing from request history: {requests!r}"
-    )
-    assert source_request.get("query") == {
-        "origin": ["source"],
-        "tag": ["first", "second"],
-        "token": REDACTED_VALUE,
-    }, f"Request history did not expose the source query: {source_request!r}"
-    return source_request
+def _route_configuration_snapshot(base_url: str, spec_path: Path) -> dict[str, object]:
+    status, response = _json_request(base_url + "/_mockdock/response-variants")
+    assert status == 200, f"Response variant API returned HTTP {status}"
+    return {"response_variants": response, "spec": spec_path.read_bytes()}
 
 
-def _check_browser_history_replay(base_url: str, source_record: dict[str, object]) -> int:
+def _check_browser_history_replay(
+    base_url: str,
+    source_record: dict[str, object],
+) -> int:
     try:
         from playwright.sync_api import Error as PlaywrightError
         from playwright.sync_api import sync_playwright
     except ImportError as error:
         raise RuntimeError(
-            "浏览器端到端验证需要 Python Playwright 和已安装的 Chromium。"
+            "Browser end-to-end verification needs Python Playwright and Chromium."
         ) from error
 
     source_request_id = source_record["id"]
@@ -110,101 +126,60 @@ def _check_browser_history_replay(base_url: str, source_record: dict[str, object
                 headers = record.locator(".request-log-edit-headers")
                 body_type = record.locator(".request-log-edit-body_type")
                 body = record.locator(".request-log-edit-body")
-                assert method.input_value() == "PUT", (
+                assert method.input_value() == source_record["method"], (
                     f"History method was not loaded into the editor: {method.input_value()!r}"
                 )
-                assert path.input_value() == "/api/request-edit-replay/source", (
+                assert path.input_value() == source_record["path"], (
                     f"History path was not loaded into the editor: {path.input_value()!r}"
                 )
-                loaded_query = json.loads(query.input_value())
-                assert loaded_query == source_record["query"], (
-                    f"History query was not loaded into the editor: {loaded_query!r}"
+                assert json.loads(query.input_value()) == source_record["query"], (
+                    f"History query was not loaded into the editor: {query.input_value()!r}"
                 )
                 loaded_headers = json.loads(headers.input_value())
+                assert _header(loaded_headers, "X-Smoke-Case") == "unchanged-replay", (
+                    f"History headers were not loaded into the editor: {loaded_headers!r}"
+                )
                 assert body_type.input_value() == "json", (
                     f"History body type was not loaded into the editor: {body_type.input_value()!r}"
                 )
-                assert _header(loaded_headers, "X-Smoke-Case") == "history-source", (
-                    f"History headers were not loaded into the editor: {loaded_headers!r}"
+                assert json.loads(body.input_value()) == source_record["body"], (
+                    f"History body was not loaded into the editor: {body.input_value()!r}"
                 )
-                assert _header(loaded_headers, "Authorization") == REDACTED_VALUE, (
-                    f"Sensitive history headers were not safely loaded: {loaded_headers!r}"
-                )
-                assert json.loads(body.input_value()) == {
-                    "event": "history-source",
-                    "api_key": REDACTED_VALUE,
-                }, f"History body was not loaded safely into the editor: {body.input_value()!r}"
 
-                method.fill("POST")
-                path.fill("/api/request-edit-replay/target")
-                query.fill(
-                    json.dumps(
-                        {
-                            "origin": "browser-edited",
-                            "tag": ["first", "second"],
-                            "token": "browser-query-secret",
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                )
-                headers.fill(
-                    json.dumps(
-                        {
-                            "Authorization": "Bearer browser-auth-secret",
-                            "Content-Type": "application/json",
-                            "X-Smoke-Case": "history-replay-browser",
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                )
-                body_type.select_option("json")
-                body.fill(
-                    json.dumps(
-                        {
-                            "event": "edited-through-browser",
-                            "api_key": "browser-body-secret",
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                )
-                record.locator(".request-log-editor-replay").click()
+                record.locator(
+                    ".request-log-direct-replay .request-log-direct-replay-button"
+                ).click()
 
-                result = record.locator(".request-log-editor-result")
-                replay_id_text = result.locator(".request-log-replay-id")
+                direct_result = record.locator(".request-log-direct-replay-result")
+                replay_id_text = direct_result.locator(".request-log-replay-id")
                 replay_id_text.wait_for(state="visible", timeout=10000)
                 match = re.fullmatch(r"重放请求 ID：(\d+)", replay_id_text.inner_text())
                 assert match is not None, (
-                    f"Browser replay result has no request id: {replay_id_text.inner_text()!r}"
+                    f"Direct replay result has no request id: {replay_id_text.inner_text()!r}"
                 )
                 replay_request_id = int(match.group(1))
                 assert replay_request_id != source_request_id, (
                     f"Replay reused the source request id {source_request_id!r}"
                 )
 
-                response_sections = result.locator(
-                    ".request-log-replay-comparison .request-log-response-detail"
+                status = record.locator(
+                    ".request-log-direct-replay .request-log-editor-status"
                 )
-                response_sections.first.wait_for(state="visible", timeout=10000)
-                assert response_sections.count() == 2, (
-                    f"Expected original and replay responses, found {response_sections.count()}"
+                status.wait_for(state="visible", timeout=10000)
+                assert status.inner_text() == "直接重放完成 · HTTP 200", (
+                    f"Direct replay reported an unexpected result: {status.inner_text()!r}"
                 )
-                original_section = response_sections.nth(0)
-                replay_section = response_sections.nth(1)
-                assert original_section.locator("h3").inner_text() == "原始响应"
-                assert replay_section.locator("h3").inner_text() == "重放响应"
-                original_response = json.loads(original_section.locator("pre").inner_text())
-                replay_response = json.loads(replay_section.locator("pre").inner_text())
-                assert original_response.get("status") == 200 and original_response.get("body") == {
-                    "source": True,
-                    "api_key": REDACTED_VALUE,
-                }, f"Browser comparison has the wrong original response: {original_response!r}"
-                assert replay_response.get("status") == 201 and replay_response.get("body") == {
-                    "accepted": True,
-                    "api_key": REDACTED_VALUE,
-                }, f"Browser comparison has the wrong replay response: {replay_response!r}"
+                response_section = direct_result.locator(
+                    ".request-log-response-detail"
+                )
+                response_section.wait_for(state="visible", timeout=10000)
+                assert response_section.locator("h3").inner_text() == "直接重放响应"
+                replay_response = json.loads(response_section.locator("pre").inner_text())
+                assert replay_response.get("status") == 200 and replay_response.get(
+                    "body"
+                ) == {"replayed": True, "result": "unchanged"}, (
+                    f"Browser replay showed the wrong response: {replay_response!r}"
+                )
 
                 new_record = page.locator(
                     f'#request-log-list .request-record[data-request-id="{replay_request_id}"]'
@@ -220,116 +195,101 @@ def _check_browser_history_replay(base_url: str, source_record: dict[str, object
         raise AssertionError(f"Browser history replay failed: {error}") from error
 
 
-def _check_history_replay(base_url: str) -> None:
+def _check_history_replay(base_url: str, spec_path: Path) -> None:
     source_query = urlencode(
         [
             ("origin", "source"),
             ("tag", "first"),
             ("tag", "second"),
-            ("token", "source-query-secret"),
         ]
     )
-    source_status, source_body = _request(
-        f"{base_url}/api/request-edit-replay/source?{source_query}",
+    source_path = "/api/request-history-replay/source"
+    source_body = {"event": "history-source", "count": 2}
+    expected_response = {"replayed": True, "result": "unchanged"}
+    source_status, source_response = _request(
+        f"{base_url}{source_path}?{source_query}",
         method="PUT",
-        body=json.dumps(
-            {"event": "history-source", "api_key": "source-body-secret"}
-        ).encode("utf-8"),
+        body=json.dumps(source_body).encode("utf-8"),
         headers={
-            "Authorization": "Bearer source-auth-secret",
             "Content-Type": "application/json",
-            "X-Smoke-Case": "history-source",
+            "X-Smoke-Case": "unchanged-replay",
         },
     )
     assert source_status == 200, f"Source route returned HTTP {source_status}"
-    assert json.loads(source_body.decode("utf-8")) == {
-        "source": True,
-        "api_key": "source-response-api-key-secret",
-    }, (
-        f"Unexpected source response: {source_body!r}"
+    assert json.loads(source_response.decode("utf-8")) == expected_response, (
+        f"Unexpected source response: {source_response!r}"
     )
 
     _check_management_page(base_url)
-    source_record = _check_query_visibility(base_url)
+    requests = _request_log(base_url)
+    assert len(requests) == 1, f"Expected one source history row, got {requests!r}"
+    source_record = requests[0]
     source_request_id = source_record.get("id")
     assert source_request_id is not None, f"Source history row has no id: {source_record!r}"
-    source_snapshot = json.loads(json.dumps(source_record, ensure_ascii=False))
-    source_response = source_record.get("response_details")
-    assert isinstance(source_response, dict), (
+    assert source_record.get("method") == "PUT", f"Unexpected source request: {source_record!r}"
+    assert source_record.get("path") == source_path, f"Unexpected source request: {source_record!r}"
+    assert source_record.get("route") == source_path, f"Unexpected source route: {source_record!r}"
+    expected_query = {"origin": ["source"], "tag": ["first", "second"]}
+    assert source_record.get("query") == expected_query, (
+        f"Source query was not preserved in history: {source_record!r}"
+    )
+    assert source_record.get("body") == source_body, (
+        f"Source body was not preserved in history: {source_record!r}"
+    )
+    assert _header(source_record.get("headers"), "X-Smoke-Case") == "unchanged-replay", (
+        f"Source custom header was not preserved in history: {source_record!r}"
+    )
+    source_response_details = source_record.get("response_details")
+    assert isinstance(source_response_details, dict), (
         f"Source response is missing from request history: {source_record!r}"
     )
-    assert source_response.get("status") == 200, (
-        f"Source response status is incorrect: {source_response!r}"
-    )
-    assert source_response.get("body_type") == "json" and source_response.get("body_exists") is True, (
-        f"Source response metadata is incorrect: {source_response!r}"
-    )
-    assert source_response.get("body") == {
-        "source": True,
-        "api_key": REDACTED_VALUE,
-    }, f"Source response was not safely snapshotted: {source_response!r}"
+    assert source_response_details.get("status") == 200 and source_response_details.get(
+        "body"
+    ) == expected_response, f"Unexpected source response snapshot: {source_response_details!r}"
 
-    assert source_record.get("method") == "PUT", (
-        f"Unexpected source request method: {source_record!r}"
-    )
-    assert source_record.get("body") == {
-        "event": "history-source",
-        "api_key": REDACTED_VALUE,
-    }, f"Source request body was not safely snapshotted: {source_record!r}"
+    source_snapshot = json.loads(json.dumps(source_record, ensure_ascii=False))
+    route_configuration_before = _route_configuration_snapshot(base_url, spec_path)
     replay_request_id = _check_browser_history_replay(base_url, source_record)
 
-    requests = _request_log(base_url)
-    assert len(requests) == 2, f"Expected source and replay history rows, got {requests!r}"
-    unchanged_source = _find_request(requests, source_request_id)
+    replayed_requests = _request_log(base_url)
+    assert len(replayed_requests) == 2, (
+        f"Expected source and replay history rows, got {replayed_requests!r}"
+    )
+    unchanged_source = _find_request(replayed_requests, source_request_id)
     assert unchanged_source == source_snapshot, (
         "Replay changed the source history row: "
         f"before {source_snapshot!r}, after {unchanged_source!r}"
     )
-
-    replay_request = _find_request(requests, replay_request_id)
-    replay_response = replay_request.get("response_details")
-    assert isinstance(replay_response, dict) and replay_response.get("status") == 201, (
-        f"Replay response was not saved in request history: {replay_request!r}"
-    )
-    assert replay_response.get("body") == {
-        "accepted": True,
-        "api_key": REDACTED_VALUE,
-    }, f"Saved replay response differs from the browser result: {replay_response!r}"
+    replay_request = _find_request(replayed_requests, replay_request_id)
     expected_replay_fields = {
-        "method": "POST",
-        "path": "/api/request-edit-replay/target",
-        "route": "/api/request-edit-replay/target",
-        "query": {
-            "origin": ["browser-edited"],
-            "tag": ["first", "second"],
-            "token": REDACTED_VALUE,
-        },
-        "body": {"event": "edited-through-browser", "api_key": REDACTED_VALUE},
-        "status": 201,
+        "method": "PUT",
+        "path": source_path,
+        "route": source_path,
+        "query": expected_query,
+        "body": source_body,
+        "status": 200,
     }
     for key, expected in expected_replay_fields.items():
         assert replay_request.get(key) == expected, (
             f"Replayed history {key} mismatch: expected {expected!r}, "
             f"got {replay_request.get(key)!r}"
         )
-    headers = replay_request.get("headers")
-    assert isinstance(headers, dict), f"Replay request headers are missing: {replay_request!r}"
-    assert next(
-        (value for name, value in headers.items() if name.lower() == "authorization"), None
-    ) == REDACTED_VALUE, f"Replay authorization was not redacted: {replay_request!r}"
+    assert _header(replay_request.get("headers"), "X-Smoke-Case") == "unchanged-replay", (
+        f"Replayed custom header was not preserved: {replay_request!r}"
+    )
+    replay_response = replay_request.get("response_details")
+    assert isinstance(replay_response, dict) and replay_response.get("status") == 200, (
+        f"Replay response was not saved in request history: {replay_request!r}"
+    )
+    assert replay_response.get("body") == expected_response, (
+        f"Saved replay response differs from the source response: {replay_request!r}"
+    )
 
-    serialized = json.dumps({"requests": requests}, ensure_ascii=False)
-    for secret in (
-        "source-query-secret",
-        "source-auth-secret",
-        "browser-query-secret",
-        "browser-auth-secret",
-        "browser-body-secret",
-        "source-body-secret",
-        "response-api-key-secret",
-        "source-response-api-key-secret",
-    ):
-        assert secret not in serialized, f"Sensitive value leaked through history replay: {secret}"
+    route_configuration_after = _route_configuration_snapshot(base_url, spec_path)
+    assert route_configuration_after == route_configuration_before, (
+        "Replay changed the route configuration: "
+        f"before {route_configuration_before!r}, after {route_configuration_after!r}"
+    )
 
 
 def main() -> int:
@@ -365,12 +325,12 @@ def main() -> int:
             )
             try:
                 base_url = _wait_for_server(process, output_path)
-                _check_history_replay(base_url)
+                _check_history_replay(base_url, spec_path)
             finally:
                 _stop_server(process)
     print(
-        "Request history replay smoke passed: real browser editor and replay, "
-        "response comparison, new history row, and source preservation."
+        "Request history replay smoke passed: unchanged browser replay, "
+        "request history preservation, and route configuration stability."
     )
     return 0
 
