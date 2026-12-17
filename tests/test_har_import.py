@@ -121,6 +121,13 @@ class HarParserTest(unittest.TestCase):
                         '{"id":"item-2","created":true}',
                         [{"name": "Authorization", "value": "Bearer private-test-token"}],
                     ),
+                    har_entry(
+                        "GET",
+                        "http://127.0.0.1:9000/api/message",
+                        200,
+                        "text/plain; charset=utf-8",
+                        "café from HAR",
+                    ),
                 ],
             }
         }
@@ -165,19 +172,52 @@ class HarParserTest(unittest.TestCase):
             base_url = f"http://127.0.0.1:{server.server_port}"
 
             try:
+                preview_request = Request(
+                    base_url + "/_mockdock/har/preview",
+                    data=json.dumps({"har": har}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urlopen(preview_request) as response:
+                    preview = json.load(response)
+                preview_search = next(
+                    entry for entry in preview["entries"] if entry["path"] == "/api/search"
+                )
+                self.assertEqual(preview_search["method"], "GET")
+                self.assertEqual(
+                    preview_search["query"], {"term": ["café"], "tag": ["red", "green"]}
+                )
+                self.assertEqual(preview_search["status"], 206)
+                self.assertEqual(
+                    preview_search["response_body"],
+                    {"items": [{"id": "coffee-1"}], "term": "café"},
+                )
+                preview_message = next(
+                    entry for entry in preview["entries"] if entry["path"] == "/api/message"
+                )
+                self.assertEqual(preview_message["body_type"], "text")
+                self.assertTrue(preview_message["selectable"])
+                preview_json = json.dumps(preview, ensure_ascii=False)
+                self.assertNotIn("private-test-token", preview_json)
+                self.assertNotIn("private-test-cookie", preview_json)
+
                 request = Request(
                     base_url + "/_mockdock/har/import",
-                    data=json.dumps({"har": har, "selected": [0, 1]}).encode("utf-8"),
+                    data=json.dumps({"har": har, "selected": [0, 1, 2]}).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
                 with urlopen(request) as response:
                     imported = json.load(response)
-                self.assertEqual(len(imported["routes"]), 2)
+                self.assertEqual(len(imported["routes"]), 3)
                 self.assertEqual(imported["saved_to"], str(store_path))
+                imported_json = json.dumps(imported, ensure_ascii=False)
+                self.assertNotIn("private-test-token", imported_json)
+                self.assertNotIn("private-test-cookie", imported_json)
 
                 with urlopen(base_url + "/_mockdock/routes") as response:
-                    routes = json.load(response)["routes"]
+                    route_response = json.load(response)
+                    routes = route_response["routes"]
                 search = next(
                     route for route in routes
                     if route["path"] == "/api/search" and route["is_har"]
@@ -185,11 +225,19 @@ class HarParserTest(unittest.TestCase):
                 self.assertEqual(search["match_method"], "GET")
                 self.assertEqual(search["match_query"], {"term": ["café"], "tag": ["red", "green"]})
                 self.assertEqual(search["status"], 206)
+                self.assertEqual(
+                    search["response_example"],
+                    {"items": [{"id": "coffee-1"}], "term": "café"},
+                )
+                routes_json = json.dumps(route_response, ensure_ascii=False)
+                self.assertNotIn("private-test-token", routes_json)
+                self.assertNotIn("private-test-cookie", routes_json)
 
                 query = urlencode({"term": "café", "tag": ["red", "green"]}, doseq=True)
                 with urlopen(base_url + "/api/search?" + query) as response:
                     search_body = json.load(response)
                     self.assertEqual(response.status, 206)
+                    self.assertEqual(response.headers.get("Content-Type"), "application/json")
                 self.assertEqual(search_body, {"items": [{"id": "coffee-1"}], "term": "café"})
 
                 post = Request(
@@ -202,13 +250,53 @@ class HarParserTest(unittest.TestCase):
                     self.assertEqual(response.status, 201)
                 self.assertEqual(created, {"id": "item-2", "created": True})
 
+                with urlopen(base_url + "/api/message") as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(
+                        response.headers.get("Content-Type"), "text/plain; charset=utf-8"
+                    )
+                    self.assertEqual(response.read().decode("utf-8"), "café from HAR")
+
                 with self.assertRaises(HTTPError) as error:
                     urlopen(base_url + "/api/search?term=other&tag=red&tag=green")
                 self.assertEqual(error.exception.code, 404)
 
-                saved = store_path.read_text(encoding="utf-8")
-                self.assertNotIn("private-test-token", saved)
-                self.assertNotIn("private-test-cookie", saved)
+                saved = json.loads(store_path.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    saved["routes"],
+                    [
+                        {
+                            "method": "GET",
+                            "path": "/api/search",
+                            "query": {"term": ["café"], "tag": ["red", "green"]},
+                            "status": 206,
+                            "content_type": "application/json",
+                            "body_type": "json",
+                            "response_body": {"items": [{"id": "coffee-1"}], "term": "café"},
+                        },
+                        {
+                            "method": "POST",
+                            "path": "/api/items",
+                            "query": {"dry_run": ["1"]},
+                            "status": 201,
+                            "content_type": "application/json",
+                            "body_type": "json",
+                            "response_body": {"id": "item-2", "created": True},
+                        },
+                        {
+                            "method": "GET",
+                            "path": "/api/message",
+                            "query": {},
+                            "status": 200,
+                            "content_type": "text/plain; charset=utf-8",
+                            "body_type": "text",
+                            "response_body": "café from HAR",
+                        },
+                    ],
+                )
+                saved_json = json.dumps(saved, ensure_ascii=False)
+                self.assertNotIn("private-test-token", saved_json)
+                self.assertNotIn("private-test-cookie", saved_json)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -226,6 +314,9 @@ class HarParserTest(unittest.TestCase):
                 ) as response:
                     self.assertEqual(response.status, 206)
                     self.assertEqual(json.load(response), {"items": [{"id": "coffee-1"}], "term": "café"})
+                with urlopen(f"http://127.0.0.1:{restored_server.server_port}/api/message") as response:
+                    self.assertEqual(response.headers.get("Content-Type"), "text/plain; charset=utf-8")
+                    self.assertEqual(response.read().decode("utf-8"), "café from HAR")
             finally:
                 restored_server.shutdown()
                 restored_server.server_close()

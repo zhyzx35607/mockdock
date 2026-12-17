@@ -961,6 +961,7 @@ def index_html():
       let harDocument = null;
       let harPreviewRows = [];
       let chosenHarFile = null;
+      let harSelectionGeneration = 0;
       let curlRequest = null;
 
       postmanExportButton.addEventListener('click', () => {
@@ -2793,6 +2794,7 @@ def index_html():
       }
 
       async function selectHarFile(file) {
+        const selectionGeneration = ++harSelectionGeneration;
         chosenHarFile = file;
         harDocument = null;
         harPreviewRows = [];
@@ -2812,12 +2814,12 @@ def index_html():
         if (file) {
           try {
             const contents = await file.text();
-            if (chosenHarFile !== file) return;
+            if (selectionGeneration !== harSelectionGeneration || chosenHarFile !== file) return;
             harText = contents;
             harPreviewButton.disabled = false;
             harStatus.textContent = '文件已就绪。';
           } catch (error) {
-            if (chosenHarFile !== file) return;
+            if (selectionGeneration !== harSelectionGeneration || chosenHarFile !== file) return;
             harStatus.textContent = '无法读取 HAR 文件：' + error.message;
             harStatus.className = 'error';
           }
@@ -2846,6 +2848,7 @@ def index_html():
       });
 
       harPreviewButton.addEventListener('click', async () => {
+        const selectionGeneration = harSelectionGeneration;
         harPreviewButton.disabled = true;
         harStatus.textContent = '正在读取 HAR…';
         harStatus.className = '';
@@ -2857,6 +2860,7 @@ def index_html():
             body: JSON.stringify({ har: harDocument })
           });
           const result = await response.json();
+          if (selectionGeneration !== harSelectionGeneration) return;
           if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
           harPreviewRows = result.entries || [];
           renderHarRows(harPreviewRows);
@@ -2864,13 +2868,16 @@ def index_html():
           const missing = harPreviewRows.filter(entry => !entry.has_response_body).length;
           harStatus.textContent = '已读取 ' + harPreviewRows.length + ' 条记录，可导入 ' + eligible + ' 条接口，其中 ' + missing + ' 条缺少响应正文。';
         } catch (error) {
+          if (selectionGeneration !== harSelectionGeneration) return;
           harDocument = null;
           harPreviewRows = [];
           renderHarRows([]);
           harStatus.textContent = error instanceof SyntaxError ? 'HAR 文件不是有效的 JSON。' : '读取失败：' + error.message;
           harStatus.className = 'error';
         } finally {
-          harPreviewButton.disabled = !harText;
+          if (selectionGeneration === harSelectionGeneration) {
+            harPreviewButton.disabled = !harText;
+          }
         }
       });
 

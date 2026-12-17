@@ -35,5 +35,6 @@ jobs:
       - run: python scripts/smoke_sequential_responses.py
       - run: python scripts/smoke_openapi_import.py
       - run: python scripts/smoke_openapi_export.py
+      - run: python scripts/smoke_har_import.py
       - run: python scripts/smoke_acceptance_cases.py
       - run: python -m compileall -q mockdock tests
