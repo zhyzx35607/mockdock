@@ -87,6 +87,17 @@ class ResponseTemplatesSmokeTest(unittest.TestCase):
             {"user": "Ada", "locale": "zh-CN", "first_name": "艾达"},
         )
 
+        status, missing = request_json(self.base_url + "/users/Ada")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            missing,
+            {
+                "user": "Ada",
+                "locale": "[missing request field: query.locale]",
+                "first_name": "[missing request field: json.profile.first_name]",
+            },
+        )
+
         status, preview = request_json(
             self.base_url + "/_mockdock/try",
             {

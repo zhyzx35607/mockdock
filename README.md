@@ -43,7 +43,7 @@ python scripts/smoke_request_edit_replay.py
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：在历史记录详情中编辑请求并直接重放，对比原始响应和重放响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
-- [配置响应场景](#在路由详情管理响应场景)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
+- [配置响应场景](#在路由详情管理响应场景)、[响应模板](#在-mock-响应中引用请求参数)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
 - [导出 Postman 集合](#导出-postman-集合) 或 [导出 OpenAPI 文档](#导出-openapi-文档)。
 - [检查与测试](#检查与测试)。
 
@@ -747,6 +747,14 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=empty'
 
 ## 在 Mock 响应中引用请求参数
 
+如尚未创建 `POST /users/{name}`，可在管理页的路由创建入口选择“从 curl 导入”，粘贴以下命令，确认预览并创建路由：
+
+```sh
+curl -X POST 'https://api.example.test/users/{name}?role=editor' \
+  -H 'Content-Type: application/json' \
+  -d '{"profile":{"displayName":"晓晓"}}'
+```
+
 在管理页选择路由后，打开详情中的“响应模板”面板。模板正文可设为 JSON 或普通文本，点击变量按钮即可插入路径参数、查询参数和 JSON 请求体字段。JSON 字段可以用点号访问嵌套值：
 
 ```json
@@ -759,7 +767,7 @@ curl -i 'http://127.0.0.1:8000/users?__scenario=empty'
 }
 ```
 
-文本响应也可以组合这些变量，例如 `用户 {{path.name}} 的角色是 {{query.role}}，显示名称为 {{json.profile.displayName}}。`。为 `POST /users/{name}` 配置上述 JSON 响应模板，请求需要包含 `role` 查询参数和 JSON 正文。模板变量在独占一个 JSON 字符串时会保留请求值类型，嵌在其他文字中时会转换为文本；请求中缺少对应字段时，变量会替换为空字符串。
+文本响应也可以组合这些变量，例如 `用户 {{path.name}} 的角色是 {{query.role}}，显示名称为 {{json.profile.displayName}}。`。为 `POST /users/{name}` 配置上述 JSON 响应模板，请求需要包含 `role` 查询参数和 JSON 正文。模板变量在独占一个 JSON 字符串时会保留请求值类型，嵌在其他文字中时会转换为文本；请求中缺少变量所指字段时，对应位置会显示 `[missing request field: source.name]` 这类可读标记，其中 `source.name` 会替换为缺失字段的来源和路径。
 
 在“试请求”输入区填写路径、查询参数和 JSON 请求体，点击“试请求预览”即可发送真实请求并查看最终响应。保存模板后，模拟服务也会根据每次实际收到的请求渲染响应，例如：
 
@@ -772,7 +780,7 @@ curl -i -X POST 'http://127.0.0.1:8000/users/小林?role=viewer' \
   -d '{"profile":{"displayName":"小林"}}'
 ```
 
-两个请求会分别在响应中返回各自的路径名、角色和 `profile.displayName`。路径变量名来自路由路径中的 `{参数名}`；查询变量名与 URL 查询参数一致；JSON 变量名对应请求正文中的字段路径。该功能可与普通响应正文及现有响应场景、请求响应规则共同使用。
+两个请求会分别在响应中返回各自的路径名、角色和 `profile.displayName`。路径变量名来自路由路径中的 `{参数名}`；查询变量名与 URL 查询参数一致；JSON 变量名对应请求正文中的字段路径。该功能可与普通响应正文及现有响应场景、请求响应规则共同使用。使用 OpenAPI 文件启动时，响应模板保存在该文件旁的 `<文档名>.response-templates.json` 中。
 
 ## 按请求内容返回不同订单结果
 
@@ -979,6 +987,7 @@ python -m unittest discover -s tests -v
 python scripts/smoke_request_body_scenarios.py
 python scripts/smoke_request_header_scenarios.py
 python scripts/smoke_request_history.py
+python scripts/smoke_request_response_templates.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
 python scripts/smoke_response_delay_preview.py
