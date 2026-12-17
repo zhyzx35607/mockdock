@@ -2942,6 +2942,52 @@ def _handler(
                     with request_log_lock:
                         pending_replay_tokens.pop(replay_token, None)
                 return
+            if path == "/_mockdock/request-log/export":
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(payload, dict):
+                    self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                    return
+                request_ids = payload.get("ids")
+                if (
+                    not isinstance(request_ids, list)
+                    or not request_ids
+                    or any(
+                        isinstance(request_id, bool)
+                        or not isinstance(request_id, int)
+                        or request_id < 1
+                        for request_id in request_ids
+                    )
+                ):
+                    self._send_json({"error": "ids 必须是非空请求历史 ID 数组"}, 400)
+                    return
+
+                selected_ids = set(request_ids)
+                with request_log_lock:
+                    records = [
+                        deepcopy(entry)
+                        for entry in request_log
+                        if entry.get("id") in selected_ids
+                    ]
+                if {entry.get("id") for entry in records} != selected_ids:
+                    self._send_json({"error": "所选请求历史包含无效或已过期的记录"}, 400)
+                    return
+
+                try:
+                    from mockdock.request_history_har import request_history_to_har
+
+                    har = request_history_to_har(records, self._sequence_base_url())
+                except (KeyError, TypeError, ValueError) as error:
+                    self._send_json({"error": f"无法导出请求历史：{error}"}, 400)
+                    return
+                self._send_json(har)
+                return
             if path == "/_mockdock/request-log":
                 if method == "GET":
                     with request_log_lock:
