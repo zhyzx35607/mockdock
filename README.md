@@ -31,10 +31,10 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 安装依赖后，在仓库根目录执行：
 
 ```sh
-python scripts/smoke_request_edit_replay.py
+python scripts/smoke_request_replay_edit.py
 ```
 
-脚本会自动创建临时 OpenAPI 文件并启动服务，先生成一条源请求记录，再通过真实 HTTP 请求验证编辑后重放 JSON、文本和无请求体的请求。它还会检查重放响应、敏感字段脱敏、新记录的创建以及源记录保持不变。脚本结束时会关闭服务并清理临时文件，无需预先启动服务或安装浏览器测试依赖。
+脚本会自动创建临时 OpenAPI 文件并启动服务，先检查管理页面包含编辑后重放及原始响应、重放响应对比的界面，再生成一条源请求记录，通过管理接口实际验证编辑后重放 JSON、文本和无请求体的请求。它还会检查重放响应、敏感字段脱敏、新记录的创建以及源记录保持不变。脚本结束时会关闭服务并清理临时文件，无需预先启动服务或安装浏览器测试依赖。
 
 也可以在网页中手动体验：启动上面的示例服务后，发送一条真实请求，例如：
 
@@ -1056,6 +1056,7 @@ python scripts/smoke_request_header_scenarios.py
 python scripts/smoke_request_rule_capture.py
 python scripts/smoke_request_history.py
 python scripts/smoke_request_history_replay.py
+python scripts/smoke_request_replay_edit.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
 python scripts/smoke_response_delay_preview.py

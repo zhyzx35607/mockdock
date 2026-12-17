@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlencode
 
-from smoke_request_edit_replay import (
+from smoke_request_replay_edit import (
     REDACTED_VALUE,
     _find_request,
     _replay,
