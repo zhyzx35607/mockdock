@@ -785,7 +785,7 @@ python3 -m mockdock --文档 examples/request-matching.yaml --主机 127.0.0.1 -
 
 ### 规则和响应序列的执行顺序
 
-打开 `http://127.0.0.1:8000`，选择 `POST /orders/query`。在“请求响应规则”中可以为每条规则选择已有的响应场景，用“上移”“下移”调整顺序，选择“默认响应”，然后点击“保存规则”。规则保存在 OpenAPI 文件旁的 `<文档名>.response-variants.request-response-rules.json`，重启后仍然有效。示例的检查顺序如下：
+打开 `http://127.0.0.1:8000`，选择 `POST /orders/query`。示例已预置“请求头触发失败”规则：条件来源为“请求头”，名称为 `X-Demo-Error`，操作为“存在”，命中后返回 `业务失败`。选中这条规则可编辑条件和响应；例如将操作改为“等于”并把值设为 `1`，则只有请求头值恰好为 `1` 时才命中。也可点击“新增规则”配置其他请求头条件，并在规则卡片中选择已有响应。确认“默认响应”下拉框选中 `默认响应` 后点击“保存规则”。规则仅用于当前选中的路由；可用“上移”“下移”调整优先顺序。配置保存在 OpenAPI 文件旁的 `<文档名>.response-variants.request-response-rules.json`，重启后仍然有效。示例的检查顺序如下：
 
 | 顺序 | 规则名称 | 条件 | 返回响应 |
 | --- | --- | --- | --- |
@@ -795,6 +795,12 @@ python3 -m mockdock --文档 examples/request-matching.yaml --主机 127.0.0.1 -
 | 4 | 用户102空订单 | 查询参数 `userId` 等于 `102` | 空订单 |
 
 查询参数、请求头和 JSON 字段都支持“等于”“存在”和“不存在”。查询参数按字符串比较，同名参数有一个值相等即可；请求头名称不区分大小写，值按字符串精确比较。空值的参数或请求头仍算存在。JSON 用点号访问嵌套字段，数字 `103` 不等于字符串 `"103"`；字段值为 `null`、`false`、`0` 或 `""` 也算存在。
+
+可单独运行请求响应规则的 HTTP 测试，验证请求头条件命中、默认响应回退、试请求请求头隔离及规则重启后仍保留：
+
+```sh
+python3 -m unittest discover -s tests -p 'test_request_response_rules.py' -v
+```
 
 每次请求只选择一个响应，优先级从高到低为：
 
@@ -817,6 +823,16 @@ curl -i 'http://127.0.0.1:8000/orders/query' \
 ```
 
 在网页试请求中，将“响应场景”保留为“按请求规则和默认场景自动选择”，`X-Demo-Error` 留空。依次把 `userId` 设为 `101`、`102`、**清空**，每次把 JSON 正文替换为对应命令的 `-d` 内容，点击“发送请求”或“重新发送请求”。
+
+也可直接通过请求头触发示例规则：
+
+```sh
+curl -i -X POST 'http://127.0.0.1:8000/orders/query' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Demo-Error: 1' -d '{}'
+```
+
+命中后会返回“业务失败”场景。运行 `python scripts/smoke_request_header_scenarios.py` 可启动临时本地服务并发送真实 HTTP 请求，分别验证请求头命中、未命中时的默认响应及请求日志；脚本会自动清理临时文件并关闭服务。
 
 实测 curl 与网页的响应正文和规则 ID 一致，三次均为 **HTTP 200**、`X-Mockdock-Match-Source: rule`。业务失败看正文中的 `code`，不能只看 HTTP 状态码。
 
@@ -961,6 +977,7 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 python -m pip install -e .
 python -m unittest discover -s tests -v
 python scripts/smoke_request_body_scenarios.py
+python scripts/smoke_request_header_scenarios.py
 python scripts/smoke_request_history.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
