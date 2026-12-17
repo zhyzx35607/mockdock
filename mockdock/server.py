@@ -870,6 +870,7 @@ def _handler(
             )
     request_log: list[dict[str, Any]] = []
     request_log_lock = threading.Lock()
+    request_rule_capture_lock = threading.Lock()
     request_log_next_id = 1
     pending_replay_tokens: dict[str, int | None] = {}
     saved_har_entries: list[dict[str, Any]] = []
@@ -2605,6 +2606,209 @@ def _handler(
                 ]
                 self._send_json({"routes": visible_routes, "saved_to": saved_to})
                 return
+            capture_rule_match = re.fullmatch(
+                r"/_mockdock/request-log/([^/]+)/capture-rule", path
+            )
+            if capture_rule_match:
+                if method != "POST":
+                    self._send_json({"error": "请求方法不受支持"}, 405)
+                    return
+                try:
+                    source_request_id = int(capture_rule_match.group(1))
+                except ValueError:
+                    self._send_json({"error": "未找到请求历史记录"}, 404)
+                    return
+                try:
+                    payload = self._read_json()
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                    return
+                if not isinstance(payload, dict):
+                    self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                    return
+                with request_log_lock:
+                    source_entry = next(
+                        (
+                            deepcopy(entry)
+                            for entry in request_log
+                            if entry.get("id") == source_request_id
+                        ),
+                        None,
+                    )
+                if source_entry is None:
+                    self._send_json({"error": "未找到请求历史记录"}, 404)
+                    return
+                snapshot = source_entry.get("response_details")
+                if not isinstance(snapshot, dict):
+                    self._send_json({"error": "请求历史没有可保存的响应快照"}, 409)
+                    return
+
+                source_method = str(source_entry.get("method", "")).upper()
+                source_path = source_entry.get("path")
+                source_query = source_entry.get("query", {})
+                route = (
+                    self._matching_route(source_method, source_path, source_query)
+                    if isinstance(source_path, str) and isinstance(source_query, dict)
+                    else None
+                )
+                if route is None:
+                    self._send_json({"error": "请求历史没有对应的模拟接口"}, 409)
+                    return
+                if route.get("har_imported"):
+                    self._send_json({"error": "当前导入接口不支持按请求规则匹配"}, 409)
+                    return
+
+                name = payload.get("name", f"请求历史 {source_request_id}")
+                if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+                    self._send_json({"error": "规则名称不能为空且不能超过 100 个字符"}, 400)
+                    return
+
+                conditions: list[dict[str, Any]] = []
+                ignored_query_keys = {"__scenario", "__variant", "__mockdock_variant"}
+                query = source_entry.get("query")
+                if isinstance(query, dict):
+                    for key, raw_values in query.items():
+                        key = str(key)
+                        if (
+                            key.lower() in ignored_query_keys
+                            or _is_sensitive_example_name(key)
+                        ):
+                            continue
+                        values = raw_values if isinstance(raw_values, list) else [raw_values]
+                        for value in values:
+                            if isinstance(value, str) and value != REDACTED_VALUE:
+                                conditions.append(
+                                    {"source": "query", "key": key, "op": "equals", "value": value}
+                                )
+
+                request_headers = source_entry.get("headers")
+                ignored_headers = {
+                    "host",
+                    "content-length",
+                    "connection",
+                    "transfer-encoding",
+                    "accept-encoding",
+                    "user-agent",
+                }
+                if isinstance(request_headers, dict):
+                    for key, value in request_headers.items():
+                        header_name = str(key)
+                        normalized_name = header_name.lower()
+                        if (
+                            normalized_name in ignored_headers
+                            or normalized_name.startswith("x-mockdock-")
+                            or _is_sensitive_example_name(header_name)
+                            or not isinstance(value, str)
+                            or value == REDACTED_VALUE
+                        ):
+                            continue
+                        conditions.append(
+                            {
+                                "source": "header",
+                                "key": header_name,
+                                "op": "equals",
+                                "value": value,
+                            }
+                        )
+
+                def append_body_conditions(value: Any, prefix: str = "") -> None:
+                    if isinstance(value, dict):
+                        for key, item in value.items():
+                            key = str(key)
+                            if not key or "." in key or _is_sensitive_example_name(key):
+                                continue
+                            field = f"{prefix}.{key}" if prefix else key
+                            append_body_conditions(item, field)
+                    elif (
+                        len(prefix) <= 200
+                        and value != REDACTED_VALUE
+                        and not (
+                            isinstance(value, list)
+                            and any(item == REDACTED_VALUE for item in value)
+                        )
+                    ):
+                        conditions.append(
+                            {"source": "json", "key": prefix, "op": "equals", "value": value}
+                        )
+
+                if source_entry.get("body_type") == "json":
+                    request_body = source_entry.get("body")
+                    if isinstance(request_body, dict):
+                        append_body_conditions(request_body)
+
+                response_status = snapshot.get("status")
+                response_headers = snapshot.get("headers")
+                if (
+                    not isinstance(response_status, int)
+                    or isinstance(response_status, bool)
+                    or not isinstance(response_headers, dict)
+                ):
+                    self._send_json({"error": "请求历史中的响应快照格式无效"}, 409)
+                    return
+                excluded_response_headers = {
+                    "content-length",
+                    "connection",
+                    "transfer-encoding",
+                    "date",
+                    "server",
+                    "set-cookie",
+                }
+                safe_response_headers = {
+                    str(key): str(value)
+                    for key, value in response_headers.items()
+                    if str(key).lower() not in excluded_response_headers
+                    and not str(key).lower().startswith("x-mockdock-")
+                    and not _is_sensitive_example_name(key)
+                }
+                response_body_type = snapshot.get("body_type")
+                if response_body_type not in {"json", "text"}:
+                    response_body_type = "json"
+                variant_id = "captured-" + secrets.token_urlsafe(12)
+                variant = {
+                    "id": variant_id,
+                    "name": name.strip(),
+                    "description": f"由请求历史记录 {source_request_id} 创建",
+                    "status": response_status,
+                    "headers": safe_response_headers,
+                    "body": snapshot.get("body"),
+                    "body_type": response_body_type,
+                    "enabled": True,
+                    "latency_ms": 0,
+                    "latency_mode": "fixed",
+                    "latency_min_ms": 0,
+                    "latency_max_ms": 0,
+                }
+                rule = {
+                    "id": "captured-" + secrets.token_urlsafe(12),
+                    "name": name.strip(),
+                    "enabled": True,
+                    "response_variant_id": variant_id,
+                    "conditions": conditions,
+                }
+                identifier = route_id(route)
+                try:
+                    variant_store.preview(identifier, variant)
+                    with request_rule_capture_lock:
+                        existing_rules = next(
+                            item["rules"]
+                            for item in rule_store.list_routes(openapi_routes)
+                            if item["id"] == identifier
+                        )
+                        created_variant = variant_store.create(identifier, variant)
+                        try:
+                            saved_rules = rule_store.replace(
+                                identifier, [*existing_rules, rule]
+                            )
+                        except BaseException:
+                            variant_store.delete(identifier, variant_id)
+                            raise
+                    saved_rule = next(item for item in saved_rules if item["id"] == rule["id"])
+                except (KeyError, ValueError, OSError, VariantConflictError) as error:
+                    self._send_json({"error": f"无法保存请求规则：{error}"}, 400)
+                    return
+                self._send_json({"rule": saved_rule, "variant": created_variant}, 201)
+                return
+
             replay_match = re.fullmatch(r"/_mockdock/request-log/([^/]+)/replay", path)
             if replay_match:
                 if method != "POST":
