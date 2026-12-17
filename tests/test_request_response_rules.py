@@ -403,6 +403,165 @@ class RequestResponseRulesSmokeTest(unittest.TestCase):
         })
         self.assertEqual((status, result["error"]), (400, "请求头必须是 JSON 对象"))
 
+    def test_capture_request_log_as_route_scoped_rule(self):
+        route_id = "POST /accounts"
+        variants_endpoint = self.base_url + "/_mockdock/response-variants"
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+        request_url = (
+            self.base_url
+            + "/accounts?probe=capture-probe&access_token=capture-query-secret"
+        )
+        request_headers = {
+            "X-Rule-Probe": "capture-header",
+            "Authorization": "Bearer capture-header-secret",
+        }
+        request_body = {
+            "marker": "capture-body",
+            "api_key": "capture-body-secret",
+        }
+
+        status, _, _ = request_json(
+            variants_endpoint,
+            "POST",
+            {
+                "route_id": route_id,
+                "variant": {
+                    "id": "capture-source",
+                    "name": "捕获来源",
+                    "status": 202,
+                    "headers": {"X-Capture-Snapshot": "snapshot-header"},
+                    "body": {"state": "captured"},
+                },
+            },
+        )
+        self.assertEqual(status, 201)
+        status, _, _ = request_json(
+            variants_endpoint + "/selected",
+            "PUT",
+            {"route_id": route_id, "variant_id": "capture-source"},
+        )
+        self.assertEqual(status, 200)
+
+        source_status, source_headers, source_body = request_json(
+            request_url, "POST", request_body, request_headers
+        )
+        self.assertEqual((source_status, source_body), (202, {"state": "captured"}))
+        self.assertEqual(source_headers.get("X-Capture-Snapshot"), "snapshot-header")
+        status, _, request_log = request_json(self.base_url + "/_mockdock/request-log")
+        self.assertEqual(status, 200)
+        source_request = request_log["requests"][0]
+        self.assertEqual(source_request["method"], "POST")
+        self.assertEqual(source_request["path"], "/accounts")
+        source_id = source_request["id"]
+        source_response = source_request["response"]
+
+        status, _, captured = request_json(
+            f"{self.base_url}/_mockdock/request-log/{source_id}/capture-rule",
+            "POST",
+            {"name": "从请求历史创建"},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(set(captured), {"rule", "variant"})
+        rule = captured["rule"]
+        variant = captured["variant"]
+        self.assertEqual(rule["name"], "从请求历史创建")
+        self.assertEqual(rule["response_variant_id"], variant["id"])
+        self.assertNotEqual(variant["id"], source_response["id"])
+        self.assertEqual(variant["status"], source_status)
+        self.assertEqual(variant["body"], source_body)
+        self.assertEqual(variant["headers"].get("X-Capture-Snapshot"), "snapshot-header")
+
+        conditions = rule["conditions"]
+        equals_conditions = {
+            (condition["source"], condition["key"], condition["value"])
+            for condition in conditions
+            if condition.get("op") == "equals"
+        }
+        self.assertTrue(
+            {
+                ("query", "probe", "capture-probe"),
+                ("header", "X-Rule-Probe", "capture-header"),
+                ("json", "marker", "capture-body"),
+            }.issubset(equals_conditions)
+        )
+        self.assertFalse(any(item.get("value") == "[已脱敏]" for item in conditions))
+        self.assertFalse(
+            any(
+                item.get("key", "").lower()
+                in {"authorization", "access_token", "api_key"}
+                for item in conditions
+            )
+        )
+
+        status, headers, body = request_json(
+            request_url, "POST", request_body, request_headers
+        )
+        self.assertEqual((status, body), (source_status, source_body))
+        self.assertEqual(headers.get("X-Capture-Snapshot"), "snapshot-header")
+        self.assertEqual(headers.get("X-Mockdock-Match-Source"), "rule")
+        self.assertEqual(headers.get("X-Mockdock-Matched-Rule-Id"), rule["id"])
+
+        status, _, listing = request_json(rules_endpoint)
+        self.assertEqual(status, 200)
+        routes = {item["id"]: item for item in listing["routes"]}
+        self.assertIn(rule["id"], {item["id"] for item in routes[route_id]["rules"]})
+        self.assertEqual(routes["GET /legacy"]["rules"], [])
+
+        status, _, missing = request_json(
+            self.base_url + "/_mockdock/request-log/987654321/capture-rule",
+            "POST",
+            {"name": "missing"},
+        )
+        self.assertEqual(status, 404)
+        self.assertIn("error", missing)
+
+        status, _, before_variants = request_json(variants_endpoint)
+        self.assertEqual(status, 200)
+        account_variants_before = next(
+            item for item in before_variants["routes"] if item["id"] == route_id
+        )["variants"]
+        variant_ids_before = {item["id"] for item in account_variants_before}
+        status, _, before_rules = request_json(rules_endpoint)
+        self.assertEqual(status, 200)
+        account_rules_before = next(
+            item for item in before_rules["routes"] if item["id"] == route_id
+        )["rules"]
+        rule_ids_before = {item["id"] for item in account_rules_before}
+
+        mismatch_status, _, _ = request_json(
+            self.base_url + "/accounts?probe=unavailable", "GET"
+        )
+        self.assertEqual(mismatch_status, 405)
+        status, _, request_log = request_json(self.base_url + "/_mockdock/request-log")
+        self.assertEqual(status, 200)
+        no_snapshot_request = next(
+            item
+            for item in request_log["requests"]
+            if item.get("method") == "GET" and item.get("path") == "/accounts"
+        )
+        self.assertNotIn("response_details", no_snapshot_request)
+
+        status, _, unavailable = request_json(
+            f"{self.base_url}/_mockdock/request-log/{no_snapshot_request['id']}/capture-rule",
+            "POST",
+            {"name": "无快照请求"},
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("error", unavailable)
+
+        status, _, after_variants = request_json(variants_endpoint)
+        self.assertEqual(status, 200)
+        account_variants_after = next(
+            item for item in after_variants["routes"] if item["id"] == route_id
+        )["variants"]
+        self.assertEqual({item["id"] for item in account_variants_after}, variant_ids_before)
+        status, _, after_rules = request_json(rules_endpoint)
+        self.assertEqual(status, 200)
+        account_rules_after = next(
+            item for item in after_rules["routes"] if item["id"] == route_id
+        )["rules"]
+        self.assertEqual({item["id"] for item in account_rules_after}, rule_ids_before)
+
 
 if __name__ == "__main__":
     unittest.main()

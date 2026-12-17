@@ -9,7 +9,7 @@ Mockdock 根据 OpenAPI 文档或浏览器导出的 HAR 文件创建本地模拟
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python3 -m pip install -e .
 mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
 ```
 
@@ -47,12 +47,23 @@ curl 'http://127.0.0.1:8000/api/books?source=quick-start' \
 
 打开 <http://127.0.0.1:8000/>，进入“请求日志”，展开刚才的记录，修改请求体或其他请求字段，再点击“编辑后重放”。页面会并列显示原始响应和重放响应，重放会新增一条记录并保留原记录。敏感字段会脱敏显示，记录仅保存在当前进程中，重启服务后清空。完整说明见[查看与重放模拟请求](#查看与重放模拟请求)。
 
+## 一键验证请求规则示例
+
+安装依赖后，在仓库根目录运行：
+
+```sh
+python scripts/smoke_request_header_scenarios.py
+```
+
+脚本会创建临时 OpenAPI 文件，启动临时 Mockdock 服务，再通过真实 HTTP 请求验证请求头规则命中、规则未命中时的默认响应和请求日志。脚本结束时会关闭服务并清理临时文件，无需预先启动 Mockdock。
+
 ## 功能与文档导航
 
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，编辑请求并重放，对比原始响应和重放响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
 - [配置响应场景](#在路由详情管理响应场景)、[响应模板](#在-mock-响应中引用请求参数)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
+- [一键验证请求规则](#一键验证请求规则示例)：不启动常驻服务，直接运行真实 HTTP 冒烟检查。
 - [导出 Postman 集合](#导出-postman-集合) 或 [导出 OpenAPI 文档](#导出-openapi-文档)。
 - [检查与测试](#检查与测试)。
 
@@ -818,6 +829,10 @@ python3 -m mockdock --文档 examples/request-matching.yaml --主机 127.0.0.1 -
 
 打开 `http://127.0.0.1:8000`，选择 `POST /orders/query`。示例已预置“请求头触发失败”规则：条件来源为“请求头”，名称为 `X-Demo-Error`，操作为“存在”，命中后返回 `业务失败`。选中这条规则可编辑条件和响应；例如将操作改为“等于”并把值设为 `1`，则只有请求头值恰好为 `1` 时才命中。也可点击“新增规则”配置其他请求头条件，并在规则卡片中选择已有响应。确认“默认响应”下拉框选中 `默认响应` 后点击“保存规则”。规则仅用于当前选中的路由；可用“上移”“下移”调整优先顺序。配置保存在 OpenAPI 文件旁的 `<文档名>.response-variants.request-response-rules.json`，重启后仍然有效。示例的检查顺序如下：
 
+配置自己的规则时，可以先向目标接口发送一条代表性请求，再在该路由详情的“实际收到的请求”记录中查看查询参数、请求头和请求体。回到该路由的“请求响应规则”面板，按记录中的字段填写条件，并为规则选择已有响应变体。JSON 条件使用点号字段路径，例如请求体中的 `user.id`。这一步是根据记录内容手动配置条件。
+
+勾选或取消“启用”可切换规则状态；“删除规则”会从编辑中的列表移除规则。新建、修改、启停、排序或删除后，都要点击“保存规则”使整组规则生效。保存空规则数组后，该路由不再按条件选择响应；请求没有显式指定响应且未启用响应顺序播放时，会使用所选默认响应。
+
 | 顺序 | 规则名称 | 条件 | 返回响应 |
 | --- | --- | --- | --- |
 | 1 | 请求头触发失败 | 请求头 `X-Demo-Error` 存在 | 业务失败 |
@@ -826,6 +841,17 @@ python3 -m mockdock --文档 examples/request-matching.yaml --主机 127.0.0.1 -
 | 4 | 用户102空订单 | 查询参数 `userId` 等于 `102` | 空订单 |
 
 查询参数、请求头和 JSON 字段都支持“等于”“存在”和“不存在”。查询参数按字符串比较，同名参数有一个值相等即可；请求头名称不区分大小写，值按字符串精确比较。空值的参数或请求头仍算存在。JSON 用点号访问嵌套字段，数字 `103` 不等于字符串 `"103"`；字段值为 `null`、`false`、`0` 或 `""` 也算存在。
+
+管理 API 可读取全部路由的规则，并整体替换指定路由的规则配置。`route_id` 使用“HTTP 方法 路径”的形式；`rules` 数组顺序就是匹配顺序，数组中的每一项都需选择该路由已启用的响应变体。
+
+```sh
+curl -s http://127.0.0.1:8000/_mockdock/request-response-rules | python3 -m json.tool
+curl -i -X PUT 'http://127.0.0.1:8000/_mockdock/request-response-rules' \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"POST /orders/query","rules":[{"id":"header-error","name":"请求头触发失败","enabled":true,"response_variant_id":"业务失败","conditions":[{"source":"header","key":"X-Demo-Error","op":"exists"}]}],"default_response_id":"默认响应"}'
+```
+
+`GET` 返回 `routes` 数组，其中包含路由 ID、规则及响应变体。`PUT` 的 `rules` 是该路由的完整规则列表；如需保留其他规则，应一并放入数组。每条规则包含 `id`、`name`、`enabled`、`response_variant_id` 和 `conditions`。条件的 `source` 为 `query`、`header` 或 `json`，`op` 为 `equals`、`exists` 或 `missing`；`equals` 条件还需提供 `value`。成功保存后规则写入 OpenAPI 文件旁的规则 sidecar 文件。
 
 可单独运行请求响应规则的 HTTP 测试，验证请求头条件命中、默认响应回退、试请求请求头隔离及规则重启后仍保留：
 
