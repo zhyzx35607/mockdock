@@ -76,32 +76,53 @@ _SENSITIVE_TEXT_LINE = re.compile(
 
 
 def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    is_json = media_type == "application/json" or media_type.endswith("+json")
+
     def unavailable(reason: str) -> dict[str, Any]:
         return {
             "body": None,
+            "body_type": "json" if is_json else "text",
             "body_replayable": False,
             "body_replay_reason": reason,
         }
 
     if not raw:
-        return {"body": None, "body_replayable": True, "body_replay_reason": None}
+        return {
+            "body": None,
+            "body_type": "none",
+            "body_replayable": True,
+            "body_replay_reason": None,
+        }
     if len(raw) > REQUEST_LOG_BODY_LIMIT:
         return unavailable("请求体超过日志保存上限，无法安全重放")
 
-    media_type = content_type.split(";", 1)[0].strip().lower()
     if (
         media_type in _BINARY_REQUEST_MIME_TYPES
         or media_type.startswith(("image/", "audio/", "video/", "font/", "multipart/"))
     ):
         return unavailable("请求体属于二进制或多部分内容，无法安全重放")
 
-    is_json = media_type == "application/json" or media_type.endswith("+json")
     is_text = media_type.startswith("text/") or media_type in {
         "application/xml",
         "application/x-www-form-urlencoded",
     } or media_type.endswith("+xml")
     if media_type.startswith("application/") and not (is_json or is_text):
         return unavailable("未知的 application 请求体类型，无法确认其文本编码，无法安全重放")
+
+    if is_json:
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return unavailable("请求体不是有效 JSON，无法安全重放")
+        if isinstance(parsed, str):
+            return unavailable("JSON 字符串正文没有字段名，无法安全识别并脱敏敏感值")
+        return {
+            "body": _redact_curl_example(parsed),
+            "body_type": "json",
+            "body_replayable": True,
+            "body_replay_reason": None,
+        }
 
     if media_type == "application/x-www-form-urlencoded":
         try:
@@ -120,6 +141,7 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
         ]
         return {
             "body": urlencode(safe_fields),
+            "body_type": "text",
             "body_replayable": True,
             "body_replay_reason": None,
         }
@@ -127,15 +149,15 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
     try:
         parsed = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        parsed = None
         parsed_as_json = False
     else:
-        parsed_as_json = is_json or not media_type
+        parsed_as_json = not media_type
     if parsed_as_json:
         if isinstance(parsed, str):
             return unavailable("JSON 字符串正文没有字段名，无法安全识别并脱敏敏感值")
         return {
             "body": _redact_curl_example(parsed),
+            "body_type": "json",
             "body_replayable": True,
             "body_replay_reason": None,
         }
@@ -154,6 +176,7 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
 
     return {
         "body": _SENSITIVE_TEXT_LINE.sub(redact_sensitive_line, text),
+        "body_type": "text",
         "body_replayable": True,
         "body_replay_reason": None,
     }
