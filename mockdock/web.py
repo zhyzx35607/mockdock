@@ -5876,7 +5876,7 @@ def index_html():
           }
           const payload = {
             method: request.options.method,
-            url: window.location.origin + request.url,
+            url: request.url,
             headers
           };
           if (request.options.body !== undefined) payload.body = request.options.body;
