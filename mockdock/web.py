@@ -177,7 +177,7 @@ def index_html():
     .request-log-detail h3 { margin: 0 0 6px; color: #445563; font-size: 12px; }
     .request-log-detail pre { min-height: 0; max-height: 260px; border-radius: 5px; }
     .request-log-copy { margin-top: 12px; }
-    .request-log-replay, .request-log-curl-copy { margin: 12px 8px 0 0; }
+    .request-log-replay, .request-log-curl-copy, .request-log-rule-capture { margin: 12px 8px 0 0; }
     .request-log-curl-warning { margin: 6px 0 0; color: #8a5c1a; font-size: 12px; line-height: 1.5; }
     .request-log-editor { margin-top: 14px; padding: 12px; border: 1px solid #dce5e9; border-radius: 6px; background: #fbfcfd; }
     .request-log-editor h3 { margin-bottom: 10px; }
@@ -1303,6 +1303,73 @@ def index_html():
         if (activeRequestReplay) activeRequestReplay(request);
       }
 
+      async function captureRequestRuleFromLog(request, button, status) {
+        const routeIndex = requestReplayRouteIndex(request);
+        if (routeIndex < 0) {
+          status.textContent = '找不到对应的接口定义';
+          status.className = 'request-log-editor-status error';
+          return;
+        }
+
+        const route = routes[routeIndex];
+        const routeId = routeIdentity(route);
+        const method = String(request.method || route.method).toUpperCase();
+        const name = ('请求记录 ' + method + ' ' + route.path).slice(0, 100);
+        button.disabled = true;
+        status.textContent = '正在保存规则…';
+        status.className = 'request-log-editor-status';
+        try {
+          const response = await fetch('/_mockdock/request-log/' + encodeURIComponent(request.id) + '/capture-rule', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name })
+          });
+          let result = {};
+          try { result = await response.json(); } catch (_) {}
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          if (!result.rule || !result.rule.id) throw new Error('服务器没有返回已创建的规则');
+
+          let refreshError = '';
+          try {
+            const ruleResult = await requestResponseRuleApi();
+            requestRules = new Map((ruleResult.routes || []).map(item => [item.id, item]));
+            requestRuleLoadError = '';
+          } catch (error) {
+            refreshError = error.message;
+            requestRuleLoadError = error.message;
+            const current = requestRules.get(routeId) || {};
+            const rules = (current.rules || []).filter(rule => rule.id !== result.rule.id);
+            rules.push(result.rule);
+            requestRules.set(routeId, { ...current, configured: true, rules });
+          }
+          requestRuleDrafts.delete(routeId);
+          const notice = refreshError
+            ? '规则已创建，可继续编辑。刷新规则列表失败：' + refreshError
+            : '规则已创建，可继续编辑条件和响应后保存。';
+          showPage('routes');
+          showRoute(routeIndex, notice);
+          const panel = document.querySelector('#request-response-rules');
+          if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (error) {
+          status.textContent = '保存规则失败：' + error.message;
+          status.className = 'request-log-editor-status error';
+          button.disabled = false;
+        }
+      }
+
+      function appendRequestRuleCapture(content, request) {
+        const routeAvailable = requestReplayRouteIndex(request) >= 0;
+        const button = el('button', routeAvailable ? '保存为模拟规则' : '无对应接口', 'secondary request-log-rule-capture');
+        button.type = 'button';
+        button.disabled = !routeAvailable;
+        if (!routeAvailable) button.title = '没有相同方法和路径的接口定义';
+        const status = el('span', '', 'request-log-editor-status');
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        button.addEventListener('click', () => captureRequestRuleFromLog(request, button, status));
+        content.append(button, status);
+      }
+
       function requestResponseStatus(request) {
         const status = Number(request.status);
         return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null;
@@ -1432,6 +1499,7 @@ def index_html():
           content.append(copyButton);
           appendRequestCurlPreview(content, request);
           content.append(replayButton);
+          appendRequestRuleCapture(content, request);
           appendRequestHistoryEditor(content, request);
           record.append(content);
           requestLogList.append(record);
@@ -5239,7 +5307,7 @@ def index_html():
         return panel;
       }
 
-      function showRoute(index) {
+      function showRoute(index, requestRuleNotice = '') {
         active = index;
         const route = routes[index];
         activeRequestReplay = null;
@@ -5256,7 +5324,7 @@ def index_html():
         );
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
         detail.append(renderOrderedPlaybackPanel(route));
-        detail.append(renderRequestResponseRulesPanel(route, requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : '', Boolean(requestRuleLoadError)));
+        detail.append(renderRequestResponseRulesPanel(route, requestRuleNotice || (requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : ''), Boolean(requestRuleLoadError)));
         detail.append(renderStatefulScenarioPanel(route, statefulScenarioLoadError ? '读取状态读写配置失败：' + statefulScenarioLoadError : '', Boolean(statefulScenarioLoadError)));
 
         const scenarioSummary = el('section', undefined, 'scenario-summary');
@@ -5391,6 +5459,7 @@ def index_html():
             replayButton.addEventListener('click', () => replayRequestInTryIt(request));
             appendRequestCurlPreview(content, request);
             content.append(replayButton);
+            appendRequestRuleCapture(content, request);
             appendRequestHistoryEditor(content, request);
             record.append(content);
             routeHistoryList.append(record);
