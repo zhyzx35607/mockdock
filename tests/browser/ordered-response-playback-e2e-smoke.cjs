@@ -188,7 +188,15 @@ async function waitForProgress(page, parts) {
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
     const page = await browser.newPage();
     const pageErrors = [];
+    const consoleErrors = [];
+    const serverErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('response', response => {
+      if (response.status() >= 500) serverErrors.push(`${response.status()} ${response.url()}`);
+    });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('#routes button.route').filter({ hasText: '/api/orders/{orderId}' }).click();
     await page.locator('#ordered-response-playback').waitFor();
@@ -265,10 +273,14 @@ async function waitForProgress(page, parts) {
     });
     const latestRequest = page.locator('#request-log-list .request-record').first();
     await latestRequest.locator('summary').click();
-    assert.match(await latestRequest.innerText(), /命中响应[\s\S]*polling-success/);
-    assert.match(await latestRequest.innerText(), /顺序播放进度[\s\S]*第 3 步 \/ 3[\s\S]*循环播放/);
+    const latestRequestText = await latestRequest.innerText();
+    assert.match(latestRequestText, /原始响应[\s\S]*"variant_id": "polling-success"/);
+    assert.match(latestRequestText, /HTTP 200/);
+    assert.match(latestRequestText, /顺序播放进度[\s\S]*第 3 步 \/ 3[\s\S]*循环播放/);
 
     assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+    assert.deepEqual(serverErrors, []);
     console.log('顺序播放浏览器烟测通过：网页配置后，真实 HTTP 请求验证保持末步、循环及网页试请求重置。');
   } finally {
     if (browser) await browser.close();
