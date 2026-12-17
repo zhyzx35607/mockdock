@@ -1,0 +1,17 @@
+{
+  "routes": {
+    "GET /api/jobs/{jobId}": {
+      "steps": [
+        {
+          "variant_id": "temporarily-unavailable",
+          "repeat": 2
+        },
+        {
+          "variant_id": "completed",
+          "repeat": 1
+        }
+      ],
+      "mode": "hold"
+    }
+  }
+}
