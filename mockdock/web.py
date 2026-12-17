@@ -168,6 +168,12 @@ def index_html():
     .request-log-compare-toolbar button, .request-log-compare-select { min-height: 32px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: 12px inherit; cursor: pointer; }
     .request-log-compare-toolbar button:disabled, .request-log-compare-select:disabled { color: #89959d; background: #f3f5f6; cursor: not-allowed; }
     .request-log-compare-toolbar button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .request-log-export-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+    .request-log-export-toolbar button { min-height: 32px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: 12px inherit; cursor: pointer; }
+    .request-log-export-toolbar button.primary { border-color: #167b60; color: #fff; background: #167b60; }
+    .request-log-export-toolbar button:disabled { color: #89959d; background: #f3f5f6; cursor: not-allowed; }
+    .request-log-export-status { flex: 1; min-width: 180px; color: #71808c; font-size: 12px; }
+    .request-log-export-status.error { color: #ae3434; }
     .request-log-compare-results { margin: 0 0 16px; }
     .request-log-compare-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .request-log-compare-column { min-width: 0; padding: 12px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fbfcfd; }
@@ -181,6 +187,9 @@ def index_html():
     .request-log-compare-note { margin: 0 0 8px; color: #71808c; font-size: 12px; }
     .request-log-list { display: grid; gap: 9px; }
     .request-record-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
+    .request-record-actions { display: grid; gap: 6px; }
+    .request-record-export-label { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 7px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font-size: 11px; cursor: pointer; }
+    .request-record-export-select { width: auto; min-height: auto; margin: 0; accent-color: #167b60; }
     .request-record-compare-select { min-height: 34px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: 12px inherit; cursor: pointer; }
     .request-record-compare-select[aria-pressed="true"] { border-color: #167b60; color: #12664f; background: #eaf5f1; }
     .request-record-compare-select:disabled { color: #89959d; background: #f3f5f6; cursor: not-allowed; }
@@ -486,6 +495,12 @@ def index_html():
         <p id="request-log-compare-status" role="status" aria-live="polite">已选择 0/2 条请求。选择两条历史记录后可进行只读对比。</p>
         <button id="request-log-compare-button" class="primary" type="button" disabled>对比已选请求</button>
         <button id="request-log-compare-clear-button" type="button" disabled>清除选择</button>
+      </div>
+      <div class="request-log-export-toolbar">
+        <span id="request-log-export-status" class="request-log-export-status" role="status" aria-live="polite">已选择 0 条请求。选择请求后可导出 HAR。</span>
+        <button id="request-log-export-select-all" type="button">全选当前结果</button>
+        <button id="request-log-export-clear" type="button" disabled>清除导出选择</button>
+        <button id="export-request-log-har" class="primary" type="button" disabled>导出 HAR</button>
       </div>
       <div id="request-log-compare-results" class="request-log-compare-results" hidden></div>
       <div id="request-log-list" class="request-log-list"><div class="empty">正在读取请求记录…</div></div>
@@ -888,6 +903,10 @@ def index_html():
       const requestLogCompareButton = document.querySelector('#request-log-compare-button');
       const requestLogCompareClearButton = document.querySelector('#request-log-compare-clear-button');
       const requestLogCompareResults = document.querySelector('#request-log-compare-results');
+      const requestLogExportStatus = document.querySelector('#request-log-export-status');
+      const requestLogExportSelectAllButton = document.querySelector('#request-log-export-select-all');
+      const requestLogExportClearButton = document.querySelector('#request-log-export-clear');
+      const requestLogExportButton = document.querySelector('#export-request-log-har');
       const webhookCaptureTab = document.querySelector('#webhook-capture-tab');
       const webhookCapturePage = document.querySelector('#webhook-capture-page');
       const webhookCaptureStatus = document.querySelector('#webhook-capture-status');
@@ -911,6 +930,10 @@ def index_html():
       let selectedRequestStatus = 'all';
       let selectedRequestCompareIds = [];
       let requestLogCompareNotice = '';
+      const selectedRequestExportIds = new Set();
+      let requestLogExportNotice = '';
+      let requestLogExportNoticeIsError = false;
+      let requestLogExportInProgress = false;
       let activeRequestReplay = null;
       let activeRouteHistoryRefresh = null;
       const requestLogDrafts = new Map();
@@ -1567,6 +1590,95 @@ def index_html():
         renderRequestLogComparison(selectedRequests[0], selectedRequests[1]);
       }
 
+      function updateRequestLogExportControls(visibleRows) {
+        const selectedCount = selectedRequestExportIds.size;
+        requestLogExportStatus.className = 'request-log-export-status' + (requestLogExportNoticeIsError ? ' error' : '');
+        if (requestLogExportInProgress) {
+          requestLogExportStatus.textContent = '正在导出 ' + selectedCount + ' 条请求 HAR…';
+        } else if (requestLogExportNotice) {
+          requestLogExportStatus.textContent = requestLogExportNotice;
+        } else {
+          requestLogExportStatus.textContent = '已选择 ' + selectedCount + ' 条请求。选择请求后可导出 HAR。';
+        }
+        requestLogExportSelectAllButton.disabled = requestLogExportInProgress || visibleRows.length === 0;
+        requestLogExportClearButton.disabled = requestLogExportInProgress || selectedCount === 0;
+        requestLogExportButton.disabled = requestLogExportInProgress || selectedCount === 0;
+      }
+
+      function selectRequestLogForExport(request, selected) {
+        const requestId = String(request.id);
+        if (selected) {
+          selectedRequestExportIds.add(requestId);
+        } else {
+          selectedRequestExportIds.delete(requestId);
+        }
+        requestLogExportNotice = '';
+        requestLogExportNoticeIsError = false;
+        renderRequestLog();
+      }
+
+      function selectVisibleRequestLogsForExport(visibleRows) {
+        visibleRows.forEach(request => selectedRequestExportIds.add(String(request.id)));
+        requestLogExportNotice = '';
+        requestLogExportNoticeIsError = false;
+        renderRequestLog();
+      }
+
+      function clearRequestLogExportSelection() {
+        selectedRequestExportIds.clear();
+        requestLogExportNotice = '';
+        requestLogExportNoticeIsError = false;
+        renderRequestLog();
+      }
+
+      function visibleRequestLogRows() {
+        const routeRows = selectedRequestRoute
+          ? requestLogRows.filter(request => requestRouteKey(request) === selectedRequestRoute)
+          : requestLogRows;
+        return routeRows.filter(request => {
+          if (selectedRequestStatus === 'all') return true;
+          const status = requestResponseStatus(request);
+          if (selectedRequestStatus === 'unknown') return status === null;
+          if (selectedRequestStatus.startsWith('status:')) return status === Number(selectedRequestStatus.slice(7));
+          return status !== null && String(status).startsWith(selectedRequestStatus[0]);
+        });
+      }
+
+      async function exportSelectedRequestLogs() {
+        if (requestLogExportInProgress || selectedRequestExportIds.size === 0) return;
+        const selectedIds = Array.from(selectedRequestExportIds, requestId => Number(requestId));
+        requestLogExportInProgress = true;
+        requestLogExportNotice = '';
+        requestLogExportNoticeIsError = false;
+        renderRequestLog();
+        try {
+          const response = await fetch('/_mockdock/request-log/export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: selectedIds })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
+          const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json;charset=utf-8' });
+          const downloadUrl = URL.createObjectURL(blob);
+          const downloadLink = document.createElement('a');
+          const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+          downloadLink.href = downloadUrl;
+          downloadLink.download = 'mockdock-request-log-' + timestamp + '.har';
+          document.body.append(downloadLink);
+          downloadLink.click();
+          downloadLink.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          requestLogExportNotice = '已导出 ' + selectedIds.length + ' 条请求。';
+        } catch (error) {
+          requestLogExportNotice = '导出失败：' + error.message;
+          requestLogExportNoticeIsError = true;
+        } finally {
+          requestLogExportInProgress = false;
+          renderRequestLog();
+        }
+      }
+
       function renderRequestLog() {
         updateRequestLogCompareControls();
         updateRequestLogStatusOptions();
@@ -1595,16 +1707,8 @@ def index_html():
           requestLogRoutes.append(button);
         });
 
-        const routeRows = selectedRequestRoute
-          ? requestLogRows.filter(request => requestRouteKey(request) === selectedRequestRoute)
-          : requestLogRows;
-        const visibleRows = routeRows.filter(request => {
-          if (selectedRequestStatus === 'all') return true;
-          const status = requestResponseStatus(request);
-          if (selectedRequestStatus === 'unknown') return status === null;
-          if (selectedRequestStatus.startsWith('status:')) return status === Number(selectedRequestStatus.slice(7));
-          return status !== null && String(status).startsWith(selectedRequestStatus[0]);
-        });
+        const visibleRows = visibleRequestLogRows();
+        updateRequestLogExportControls(visibleRows);
         requestLogList.replaceChildren();
         if (!visibleRows.length) {
           requestLogList.append(el('div', '还没有收到请求。向 Mock 接口发送请求后，记录会自动显示在这里。', 'empty'));
@@ -1619,13 +1723,24 @@ def index_html():
           const row = el('div', undefined, 'request-record-row');
           const requestId = String(request.id);
           const selectedForComparison = selectedRequestCompareIds.includes(requestId);
+          const actions = el('div', undefined, 'request-record-actions');
+          const exportLabel = el('label', undefined, 'request-record-export-label');
+          const exportSelect = el('input', undefined, 'request-record-export-select');
+          exportSelect.type = 'checkbox';
+          exportSelect.checked = selectedRequestExportIds.has(requestId);
+          exportSelect.disabled = requestLogExportInProgress;
+          exportSelect.setAttribute('aria-label', '选择 ' + request.method + ' ' + request.path + ' 导出 HAR');
+          exportSelect.addEventListener('change', () => selectRequestLogForExport(request, exportSelect.checked));
+          exportLabel.append(exportSelect, document.createTextNode('导出'));
+          actions.append(exportLabel);
           const compareSelect = el('button', selectedForComparison ? '已选择' : '选择对比', 'request-record-compare-select');
           compareSelect.type = 'button';
           compareSelect.setAttribute('aria-pressed', selectedForComparison ? 'true' : 'false');
           compareSelect.setAttribute('aria-label', '选择 ' + request.method + ' ' + request.path + ' 进行响应对比');
           compareSelect.disabled = !selectedForComparison && selectedRequestCompareIds.length >= 2;
           compareSelect.addEventListener('click', () => selectRequestLogForComparison(request));
-          row.append(compareSelect);
+          actions.append(compareSelect);
+          row.append(actions);
           const summary = document.createElement('summary');
           summary.append(
             el('span', request.method, 'method'),
@@ -1693,6 +1808,10 @@ def index_html():
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
           requestLogRows = result.requests || [];
+          const availableIds = new Set(requestLogRows.map(request => String(request.id)));
+          selectedRequestExportIds.forEach(requestId => {
+            if (!availableIds.has(requestId)) selectedRequestExportIds.delete(requestId);
+          });
           requestLogStatus.textContent = '最近 ' + requestLogRows.length + ' 条记录 · 自动更新中';
           renderRequestLog();
           if (activeRouteHistoryRefresh) activeRouteHistoryRefresh();
@@ -1970,6 +2089,12 @@ def index_html():
         renderRequestLog();
       });
 
+      requestLogExportSelectAllButton.addEventListener('click', () => {
+        selectVisibleRequestLogsForExport(visibleRequestLogRows());
+      });
+      requestLogExportClearButton.addEventListener('click', clearRequestLogExportSelection);
+      requestLogExportButton.addEventListener('click', exportSelectedRequestLogs);
+
       document.querySelector('#clear-request-log').addEventListener('click', async event => {
         const button = event.currentTarget;
         button.disabled = true;
@@ -1979,6 +2104,9 @@ def index_html():
           if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status);
           requestLogRows = [];
           selectedRequestRoute = '';
+          selectedRequestExportIds.clear();
+          requestLogExportNotice = '';
+          requestLogExportNoticeIsError = false;
           requestLogStatus.textContent = '记录已清空';
           renderRequestLog();
           if (activeRouteHistoryRefresh) activeRouteHistoryRefresh();
