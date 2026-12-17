@@ -46,7 +46,7 @@ def render_template(
 
     Whole-variable strings in JSON bodies keep the referenced value's type.
     Variables embedded in a string are converted to text. Missing variables
-    render as an empty string.
+    render as a marker that identifies the missing request field.
     """
     query_values = {
         key: value[0] if isinstance(value, list) and value else ""
@@ -63,7 +63,7 @@ def render_template(
     def substitute(match: re.Match[str], *, typed: bool) -> Any:
         found, resolved = _lookup(sources[match.group(1)], match.group(2))
         if not found:
-            return ""
+            return f"[missing request field: {match.group(1)}.{match.group(2)}]"
         return resolved if typed else _as_text(resolved)
 
     def render(item: Any) -> Any:
