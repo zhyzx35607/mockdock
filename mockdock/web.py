@@ -218,6 +218,9 @@ def index_html():
     .request-log-editor-status { display: inline-block; margin-left: 8px; color: #52616d; font-size: 12px; }
     .request-log-editor-status.error { color: #ae3434; }
     .request-log-editor-result { margin-top: 10px; }
+    .request-log-direct-replay { margin-top: 14px; padding: 12px; border: 1px solid #dce5e9; border-radius: 6px; background: #fbfcfd; }
+    .request-log-direct-replay h3 { margin-bottom: 10px; }
+    .request-log-direct-replay-result { margin-top: 10px; }
     .request-log-replay-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .request-log-editor-hint { margin: 8px 0 0; color: #8a5c1a; font-size: 12px; line-height: 1.5; }
     .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
@@ -938,6 +941,7 @@ def index_html():
       let activeRouteHistoryRefresh = null;
       const requestLogDrafts = new Map();
       const requestLogReplayResults = new Map();
+      const requestLogDirectReplayResults = new Map();
       let webhookCaptureEndpoints = [];
       let selectedWebhookCaptureId = '';
       let selectedWebhookCaptureRequestId = '';
@@ -1206,6 +1210,91 @@ def index_html():
         appendRequestHistoryResponse(comparison, '原始响应', original, '历史记录中没有保存响应体');
         appendRequestHistoryResponse(comparison, '重放响应', result?.replay_response || {}, result ? '服务器未返回响应体' : '尚未重放');
         target.append(comparison);
+      }
+
+      function renderRequestHistoryDirectReplayResult(target, request, result) {
+        target.replaceChildren();
+        if (!result) return;
+        if (result.replay_request_id !== undefined && result.replay_request_id !== null) {
+          target.append(el('p', '重放请求 ID：' + result.replay_request_id, 'request-log-replay-id'));
+        }
+        if (result.response) {
+          appendRequestHistoryResponse(target, '直接重放响应', result.response, '重放响应没有响应体');
+        }
+      }
+
+      function appendRequestHistoryDirectReplay(content, request) {
+        const section = el('section', undefined, 'request-log-direct-replay');
+        section.append(el('h3', '无需编辑，直接重放'));
+        if (request.body_replayable === false) {
+          section.append(el('p', request.body_replay_reason || '原请求体未保存；如需重放，请在下方编辑并补充请求体。', 'request-log-editor-hint'));
+        }
+        const replayButton = el('button', '直接重放', 'primary request-log-direct-replay-button');
+        replayButton.type = 'button';
+        const status = el('span', '', 'request-log-editor-status');
+        status.setAttribute('role', 'status');
+        const result = el('div', undefined, 'request-log-direct-replay-result');
+        const savedResult = requestLogDirectReplayResults.get(String(request.id));
+        if (savedResult) {
+          status.textContent = savedResult.statusText;
+          if (savedResult.failed) status.classList.add('error');
+        }
+        renderRequestHistoryDirectReplayResult(result, request, savedResult);
+        replayButton.addEventListener('click', async () => {
+          replayButton.disabled = true;
+          status.className = 'request-log-editor-status';
+          status.textContent = '正在直接重放…';
+          try {
+            const response = await fetch('/_mockdock/request-log/' + encodeURIComponent(request.id) + '/replay', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({})
+            });
+            const responseText = await response.text();
+            let responseBody;
+            try { responseBody = responseText ? JSON.parse(responseText) : {}; }
+            catch (_) { responseBody = { body: responseText }; }
+            const replayResponse = normalizedReplayResponse(
+              responseBody.replay_response || responseBody.response || responseBody,
+              response.status
+            );
+            const failed = !response.ok;
+            const errorMessage = responseBody && typeof responseBody.error === 'string'
+              ? responseBody.error
+              : 'HTTP ' + response.status;
+            const statusText = failed
+              ? '直接重放失败：' + errorMessage
+              : replayResponse.status === null
+                ? '直接重放完成，响应状态未知'
+                : '直接重放完成 · HTTP ' + replayResponse.status;
+            const replayResult = {
+              replay_request_id: responseBody.replay_request_id,
+              response: replayResponse,
+              statusText,
+              failed
+            };
+            requestLogDirectReplayResults.set(String(request.id), replayResult);
+            status.textContent = statusText;
+            if (failed || replayResponse.status >= 400) status.classList.add('error');
+            renderRequestHistoryDirectReplayResult(result, request, replayResult);
+            if (!response.ok) return;
+            await loadRequestLog();
+          } catch (error) {
+            const replayResult = {
+              response: normalizedReplayResponse({ error: error.message }, null),
+              statusText: '直接重放失败：' + error.message,
+              failed: true
+            };
+            requestLogDirectReplayResults.set(String(request.id), replayResult);
+            status.textContent = replayResult.statusText;
+            status.classList.add('error');
+            renderRequestHistoryDirectReplayResult(result, request, replayResult);
+          } finally {
+            replayButton.disabled = false;
+          }
+        });
+        section.append(replayButton, status, result);
+        content.append(section);
       }
 
       function appendRequestHistoryEditor(content, request) {
@@ -1796,6 +1885,7 @@ def index_html():
           appendRequestCurlPreview(content, request);
           content.append(replayButton);
           appendRequestRuleCapture(content, request);
+          appendRequestHistoryDirectReplay(content, request);
           appendRequestHistoryEditor(content, request);
           record.append(content);
           row.append(record);
@@ -5811,6 +5901,7 @@ def index_html():
             appendRequestCurlPreview(content, request);
             content.append(replayButton);
             appendRequestRuleCapture(content, request);
+            appendRequestHistoryDirectReplay(content, request);
             appendRequestHistoryEditor(content, request);
             record.append(content);
             routeHistoryList.append(record);

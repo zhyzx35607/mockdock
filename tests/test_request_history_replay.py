@@ -1,7 +1,13 @@
 """Validation and redaction tests for request-history replay helpers."""
 
+import json
+from pathlib import Path
+import tempfile
+import threading
 import unittest
+from urllib.request import Request, urlopen
 
+from mockdock.server import create_server
 from mockdock.request_history_replay import (
     RequestReplayError,
     prepare_request_replay,
@@ -94,6 +100,91 @@ class RequestHistoryReplayTest(unittest.TestCase):
 
         self.assertNotIn("nested-inline-secret", redacted)
         self.assertIn(REDACTED_VALUE, redacted)
+
+
+class RequestHistoryReplayHTTPTest(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        spec_path = Path(self.tempdir.name) / "openapi.yaml"
+        spec_path.write_text(
+            """\
+openapi: 3.0.3
+info:
+  title: Request replay test
+  version: 1.0.0
+paths:
+  /api/items:
+    post:
+      responses:
+        '200':
+          description: Item received
+          content:
+            application/json:
+              example: {received: true}
+""",
+            encoding="utf-8",
+        )
+        self.server = create_server(spec_path, port=0)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.tempdir.cleanup()
+
+    def request_json(self, url, method="GET", payload=None, headers=None):
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        request_headers = dict(headers or {})
+        if data is not None:
+            request_headers.setdefault("Content-Type", "application/json")
+        request = Request(url, data=data, method=method, headers=request_headers)
+        with urlopen(request, timeout=5) as response:
+            return response.status, json.load(response)
+
+    def test_empty_edits_replay_recorded_request_without_changing_routes(self):
+        original_body = {"item": {"sku": "sku-204", "quantity": 3}}
+        status, _ = self.request_json(
+            self.base_url + "/api/items?category=hardware&tag=first&tag=second",
+            method="POST",
+            payload=original_body,
+            headers={"X-Replay-Probe": "source-header"},
+        )
+        self.assertEqual(status, 200)
+
+        _, routes_before = self.request_json(self.base_url + "/_mockdock/routes")
+        _, history = self.request_json(self.base_url + "/_mockdock/request-log")
+        source = next(entry for entry in history["requests"] if entry["path"] == "/api/items")
+
+        status, replay_result = self.request_json(
+            self.base_url + f"/_mockdock/request-log/{source['id']}/replay",
+            method="POST",
+            payload={},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(replay_result["source_request_id"], source["id"])
+
+        _, updated_history = self.request_json(self.base_url + "/_mockdock/request-log")
+        replay = next(
+            entry
+            for entry in updated_history["requests"]
+            if entry["id"] == replay_result["replay_request_id"]
+        )
+        self.assertEqual(replay["method"], source["method"])
+        self.assertEqual(replay["path"], source["path"])
+        self.assertEqual(replay["query"], source["query"])
+        self.assertEqual(replay["body_type"], source["body_type"])
+        self.assertEqual(replay["body"], original_body)
+        self.assertEqual(replay["body"], source["body"])
+        source_headers = {name.lower(): value for name, value in source["headers"].items()}
+        replay_headers = {name.lower(): value for name, value in replay["headers"].items()}
+        for header in ("content-type", "x-replay-probe"):
+            self.assertEqual(replay_headers[header], source_headers[header])
+
+        _, routes_after = self.request_json(self.base_url + "/_mockdock/routes")
+        self.assertEqual(routes_after, routes_before)
 
 
 if __name__ == "__main__":
