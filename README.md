@@ -558,19 +558,42 @@ python scripts/smoke_acceptance_cases.py
 
 ## 从浏览器 HAR 导入接口
 
+首次验证时，在仓库根目录安装项目并启动本地服务；保持该终端运行：
+
+```sh
+python3 -m pip install -e .
+python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
 1. 在浏览器开发者工具的「网络」面板中访问要模拟的页面，并触发所需接口。确认目标请求有响应内容。
 2. 在网络请求列表中导出 HAR，并选择包含响应内容的导出选项。Chrome 和 Edge 可在列表上打开菜单并选择「将所有内容另存为 HAR（已清理）」；其他浏览器也可使用对应的 HAR 导出功能。
-3. 打开 Mockdock 管理页中的「导入 HAR」，拖入文件或选择 HAR 文件。页面会展示方法、路径、状态码、内容类型和响应正文预览。缺少响应正文、正文不是有效 UTF-8 文本或 HTTP 方法不受支持的记录会列明原因，且不能勾选导入。
-4. 勾选需要回放的接口并生成路由。导入会保留响应状态码、内容类型和正文，生成的路由可继续使用现有编辑功能。路由保存到当前 OpenAPI 文件旁的 Mockdock HAR 状态文件，并在当前服务中立即生效。
-5. 将客户端请求的主机和端口改为 Mockdock 地址，然后使用相同的方法、路径和查询参数请求。管理页也会显示导入路由的匹配方式。
+3. 打开 <http://127.0.0.1:8000/>，点击顶部「导入 HAR」，拖入文件或选择 HAR 文件，再点击「读取并预览」。页面会展示方法、路径、查询参数、状态码、内容类型和响应正文预览。缺少响应正文、Base64 编码的响应正文无法按 UTF-8 解码或 HTTP 方法不受支持的记录会列明原因，且不能勾选导入。
+4. 勾选需要回放的记录并点击「生成并保存路由」。导入会保留响应状态码、内容类型和正文，生成的路由可继续使用现有编辑功能。路由保存在当前 OpenAPI 文件旁的 Mockdock HAR 状态文件中，并在当前服务中立即生效；重启服务后会自动加载。
+5. 将客户端请求的主机和端口改为 Mockdock 地址，然后使用相同的方法、路径和查询参数请求。HAR 路由按 HTTP 方法、路径及查询参数精确匹配；管理页也会显示导入路由的匹配参数。
 
-例如，若 HAR 中有 `GET /api/catalog?category=books&limit=2`，可向本地 Mockdock 服务请求：
+### 用仓库示例验证本地 HTTP 回放
+
+无需先从浏览器导出文件，可用仓库中不含个人数据的 [examples/browser-export.har](examples/browser-export.har) 验证完整流程：在上面启动的管理页选择该文件，点击「读取并预览」，勾选 `GET /api/catalog?category=fiction&limit=1`，再点击「生成并保存路由」。随后在另一个终端发送真实 HTTP 请求：
+
+```sh
+curl -i 'http://127.0.0.1:8000/api/catalog?category=fiction&limit=1'
+```
+
+预期收到 HTTP 200、`Content-Type: application/json; charset=utf-8`，响应正文为：
+
+```json
+{"items":[{"sku":"book-001","title":"示例短篇集"}],"count":1}
+```
+
+查询参数需与导入记录一致；例如省略 `limit=1` 或改用其他值都不会匹配这条 HAR 路由。使用 `examples/openapi.yaml` 启动服务时，导入路由状态保存在 `examples/openapi.yaml.mockdock-har.json`，下次使用同一文档启动时会重新加载。
+
+使用真实 HAR 文件时，若其中有 `GET /api/catalog?category=books&limit=2`，也可向本地 Mockdock 服务请求：
 
 ```sh
 curl 'http://127.0.0.1:8000/api/catalog?category=books&limit=2'
 ```
 
-默认不会导入 `Cookie`、`Authorization`、`Set-Cookie` 等凭据头，也不会另存上传的原始 HAR 文件。项目提供一份不含个人数据的原创示例 [examples/browser-export.har](examples/browser-export.har)，可用它预览导入界面。真实浏览器导出的 HAR 仍应按上述步骤从开发者工具导出。
+默认不会导入 `Cookie`、`Authorization`、`Set-Cookie` 等凭据头，也不会另存上传的原始 HAR 文件。真实浏览器导出的 HAR 仍应按上述步骤从开发者工具导出。
 
 ## 从 curl 创建 Mock 路由
 

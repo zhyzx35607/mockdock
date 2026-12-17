@@ -400,9 +400,19 @@ def _query_mapping(query: Any) -> dict[str, list[str]]:
     }
 
 
+def _har_body_type(entry: dict[str, Any], content_type: str) -> str:
+    body_type = entry.get("body_type")
+    if body_type in {"json", "text"}:
+        return body_type
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    return "json" if media_type == "application/json" or media_type.endswith("+json") else "text"
+
+
 def _har_route(entry: dict[str, Any]) -> dict[str, Any]:
     path = str(entry["path"])
     body = entry["response_body"]
+    content_type = str(entry.get("content_type") or "application/json")
+    body_type = _har_body_type(entry, content_type)
     return {
         "method": str(entry["method"]).upper(),
         "path": path,
@@ -414,6 +424,9 @@ def _har_route(entry: dict[str, Any]) -> dict[str, Any]:
         "pattern": _route_pattern(path),
         "operation": {},
         "query_params": _query_mapping(entry.get("query")),
+        "content_type": content_type,
+        "response_headers": {"Content-Type": content_type},
+        "body_type": body_type,
         "har_imported": True,
     }
 
@@ -732,6 +745,7 @@ def _persist_har_routes(store_path: Path | None, entries: list[dict[str, Any]]) 
             "query": _query_mapping(entry.get("query")),
             "status": int(entry["status"]),
             "content_type": entry.get("content_type", "application/json"),
+            "body_type": entry.get("body_type", "json"),
             "response_body": entry["response_body"],
         }
         for entry in entries
@@ -881,6 +895,8 @@ def _handler(
                 "path": route["path"],
                 "query": route["query_params"],
                 "status": route["status"],
+                "content_type": route["content_type"],
+                "body_type": route["body_type"],
                 "response_body": route["response_example"],
             }
         )
@@ -1350,8 +1366,9 @@ def _handler(
             if route.get("har_imported"):
                 return {
                     "status": route["status"],
-                    "headers": {},
+                    "headers": route["response_headers"],
                     "body": route["response_example"],
+                    "body_type": route["body_type"],
                 }
             identifier = route_id(route)
             parsed = urlsplit(self.path)
@@ -3431,18 +3448,18 @@ def _handler(
                 if not isinstance(selected, list) or any(
                     isinstance(index, bool) or not isinstance(index, int) for index in selected
                 ):
-                    self._send_json({"error": "请选择要导入的 JSON 接口"}, 400)
+                    self._send_json({"error": "请选择要导入的接口"}, 400)
                     return
                 by_index = {entry["index"]: entry for entry in entries}
                 selected_entries = []
                 for index in dict.fromkeys(selected):
                     entry = by_index.get(index)
                     if entry is None or not entry.get("selectable"):
-                        self._send_json({"error": "所选条目缺少完整的 JSON 响应体"}, 400)
+                        self._send_json({"error": "所选条目缺少可回放的响应体"}, 400)
                         return
                     selected_entries.append(entry)
                 if not selected_entries:
-                    self._send_json({"error": "请至少选择一个可导入的 JSON 接口"}, 400)
+                    self._send_json({"error": "请至少选择一个可导入的接口"}, 400)
                     return
 
                 with har_lock:
@@ -3469,6 +3486,7 @@ def _handler(
                                 "query": _query_mapping(entry.get("query")),
                                 "status": int(entry["status"]),
                                 "content_type": entry.get("content_type", "application/json"),
+                                "body_type": entry.get("body_type", "json"),
                                 "response_body": entry["response_body"],
                             }
                         )
