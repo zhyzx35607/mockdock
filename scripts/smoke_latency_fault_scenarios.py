@@ -165,6 +165,48 @@ def choose_route(routes: list[dict[str, object]]) -> dict[str, object]:
     return next((route for route in candidates if route.get("path") == "/users"), candidates[0])
 
 
+def choose_unaffected_route(
+    routes: list[dict[str, object]], excluded_route_id: str
+) -> dict[str, object]:
+    for route in routes:
+        path = route.get("path")
+        identifier = route.get("id")
+        variants = route.get("variants")
+        selected = route.get("selected")
+        if (
+            identifier == excluded_route_id
+            or route.get("method") != "GET"
+            or not isinstance(path, str)
+            or not path.startswith("/")
+            or "{" in path
+            or "}" in path
+            or identifier != f"GET {path}"
+            or not isinstance(variants, list)
+        ):
+            continue
+        default = next(
+            (
+                variant
+                for variant in variants
+                if isinstance(variant, dict) and variant.get("id") == selected
+            ),
+            None,
+        )
+        if (
+            default is not None
+            and default.get("enabled")
+            and isinstance(default.get("status"), int)
+            and 200 <= default["status"] < 300
+            and default.get("latency_ms", 0) == 0
+        ):
+            return route
+
+    raise RuntimeError(
+        "No second simple GET route with a selected 2xx response and zero latency "
+        "was found; configure one to verify route isolation."
+    )
+
+
 def manage_variant(
     base_url: str,
     method: str,
@@ -188,11 +230,15 @@ def select_variant(base_url: str, route_id: str, variant_id: str) -> None:
 
 
 def smoke_test(base_url: str) -> None:
-    route = choose_route(load_response_routes(base_url))
+    routes = load_response_routes(base_url)
+    route = choose_route(routes)
+    unaffected_route = choose_unaffected_route(routes, str(route["id"]))
     route_id = str(route["id"])
     route_path = str(route["path"])
     original_selected = str(route["selected"])
     endpoint = f"{base_url}{quote(route_path, safe='/') }"
+    unaffected_route_id = str(unaffected_route["id"])
+    unaffected_endpoint = f"{base_url}{quote(str(unaffected_route['path']), safe='/')}"
     original_status, _, original_body = http_request(endpoint)
     if not 200 <= original_status < 300:
         raise AssertionError(
@@ -200,6 +246,24 @@ def smoke_test(base_url: str) -> None:
             f"status={original_status}, body={original_body[:200]!r}"
         )
     print(f"PASS baseline {route_id}: HTTP {original_status}")
+
+    unaffected_status, unaffected_headers, unaffected_body = http_request(
+        unaffected_endpoint
+    )
+    if not 200 <= unaffected_status < 300:
+        raise AssertionError(
+            f"Initial {unaffected_route_id} response was not successful: "
+            f"status={unaffected_status}, body={unaffected_body[:200]!r}"
+        )
+    unaffected_selected = str(unaffected_route["selected"])
+    if unquote(unaffected_headers.get("x-mockdock-scenario-id", "")) != unaffected_selected:
+        raise AssertionError(
+            f"Initial {unaffected_route_id} response did not use its selected scenario"
+        )
+    unaffected_server_ms = int(
+        unaffected_headers.get("x-mockdock-response-time-ms", "0")
+    )
+    print(f"PASS baseline {unaffected_route_id}: HTTP {unaffected_status}")
 
     variant_id = f"smoke-latency-fault-{uuid.uuid4().hex[:12]}"
     expected_body = {
@@ -232,6 +296,31 @@ def smoke_test(base_url: str) -> None:
         print(f"PASS management API created temporary response variant for {route_id}")
 
         select_variant(base_url, route_id, variant_id)
+        isolated_status, isolated_headers, isolated_body = http_request(
+            unaffected_endpoint
+        )
+        isolated_server_ms = int(
+            isolated_headers.get("x-mockdock-response-time-ms", "0")
+        )
+        if (
+            isolated_status != unaffected_status
+            or isolated_body != unaffected_body
+            or unquote(isolated_headers.get("x-mockdock-scenario-id", ""))
+            != unaffected_selected
+            or isolated_server_ms >= LATENCY_MS - 25
+            or isolated_server_ms - unaffected_server_ms >= LATENCY_MS - 25
+        ):
+            raise AssertionError(
+                f"Fault configuration affected unrelated route {unaffected_route_id}: "
+                f"status={isolated_status}, expected={unaffected_status}, "
+                f"server latency={isolated_server_ms}ms, "
+                f"baseline={unaffected_server_ms}ms"
+            )
+        print(
+            f"PASS route isolation {unaffected_route_id}: HTTP {isolated_status}, "
+            f"original scenario and {isolated_server_ms}ms latency"
+        )
+
         started = time.monotonic()
         status, headers, raw_body = http_request(endpoint)
         elapsed_ms = (time.monotonic() - started) * 1000
