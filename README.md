@@ -64,13 +64,23 @@ python scripts/smoke_request_header_scenarios.py
 
 脚本会创建临时 OpenAPI 文件，启动临时 Mockdock 服务，再通过真实 HTTP 请求验证请求头规则命中、规则未命中时的默认响应和请求日志。脚本结束时会关闭服务并清理临时文件，无需预先启动 Mockdock。
 
+如需验证完整条件响应流程，首次运行前在当前 Python 环境安装 Playwright 和 Chromium，再运行浏览器冒烟脚本：
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/smoke_conditional_mock_responses.py
+```
+
+此脚本通过真实 Chromium 浏览器操作管理页面配置并保存规则，再发送真实 HTTP 请求，覆盖请求方法、查询参数和请求头组合条件、规则优先级、默认响应回退，以及服务重启后的规则与响应恢复。脚本会自动创建临时文档、启动并关闭服务及清理临时文件，无需预先启动 Mockdock。
+
 ## 功能与文档导航
 
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，导出选中记录为 HAR，编辑请求并重放，对比原始响应和重放响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
 - [配置响应场景](#在路由详情管理响应场景)、[响应模板](#在-mock-响应中引用请求参数)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
-- [一键验证请求规则](#一键验证请求规则示例)：不启动常驻服务，直接运行真实 HTTP 冒烟检查。
+- [一键验证请求规则](#一键验证请求规则示例)：不启动常驻服务，运行真实 HTTP 或管理页面浏览器冒烟检查。
 - [导出 Postman 集合](#导出-postman-集合) 或 [导出 OpenAPI 文档](#导出-openapi-文档)。
 - [检查与测试](#检查与测试)。
 
@@ -873,7 +883,7 @@ python3 -m mockdock --文档 examples/request-matching.yaml --主机 127.0.0.1 -
 
 ### 规则和响应序列的执行顺序
 
-打开 `http://127.0.0.1:8000`，选择 `POST /orders/query`。示例已预置“请求头触发失败”规则：条件来源为“请求头”，名称为 `X-Demo-Error`，操作为“存在”，命中后返回 `业务失败`。选中这条规则可编辑条件和响应；例如将操作改为“等于”并把值设为 `1`，则只有请求头值恰好为 `1` 时才命中。也可点击“新增规则”配置其他请求头条件，并在规则卡片中选择已有响应。确认“默认响应”下拉框选中 `默认响应` 后点击“保存规则”。规则仅用于当前选中的路由；可用“上移”“下移”调整优先顺序。配置保存在 OpenAPI 文件旁的 `<文档名>.response-variants.request-response-rules.json`，重启后仍然有效。示例的检查顺序如下：
+打开 `http://127.0.0.1:8000`，选择 `POST /orders/query`。示例已预置“请求头触发失败”规则：条件来源为“请求头”，名称为 `X-Demo-Error`，操作为“存在”，命中后返回 `业务失败`。选中这条规则可编辑条件和响应；例如将操作改为“等于”并把值设为 `1`，则只有请求头值恰好为 `1` 时才命中。也可点击“新增规则”配置其他条件，并在规则卡片中选择已有响应。条件来源还可选“请求方法”；方法条件只支持“等于”，无需填写名称，比较值填写非空 HTTP 方法，例如 `POST`。确认“默认响应”下拉框选中 `默认响应` 后点击“保存规则”。规则仅用于当前选中的路由；可用“上移”“下移”调整优先顺序。配置保存在 OpenAPI 文件旁的 `<文档名>.response-variants.request-response-rules.json`，重启后仍然有效。示例的检查顺序如下：
 
 配置自己的规则时，可以先向目标接口发送一条代表性请求，再在该路由详情的“实际收到的请求”记录中查看查询参数、请求头和请求体。回到该路由的“请求响应规则”面板，按记录中的字段填写条件，并为规则选择已有响应变体。JSON 条件使用点号字段路径，例如请求体中的 `user.id`。这一步是根据记录内容手动配置条件。
 
@@ -897,7 +907,13 @@ curl -i -X POST 'http://127.0.0.1:8000/orders/query?userId=777' \
 | 3 | 用户101订单 | 查询参数 `userId` 等于 `101`，且 JSON 字段 `user.id` 存在 | 正常订单 |
 | 4 | 用户102空订单 | 查询参数 `userId` 等于 `102` | 空订单 |
 
-查询参数、请求头和 JSON 字段都支持“等于”“存在”和“不存在”。查询参数按字符串比较，同名参数有一个值相等即可；请求头名称不区分大小写，值按字符串精确比较。空值的参数或请求头仍算存在。JSON 用点号访问嵌套字段，数字 `103` 不等于字符串 `"103"`；字段值为 `null`、`false`、`0` 或 `""` 也算存在。
+查询参数、请求头和 JSON 字段都支持“等于”“存在”和“不存在”。查询参数按字符串比较，同名参数有一个值相等即可；请求头名称不区分大小写，值按字符串精确比较。空值的参数或请求头仍算存在。JSON 用点号访问嵌套字段，数字 `103` 不等于字符串 `"103"`；字段值为 `null`、`false`、`0` 或 `""` 也算存在。请求方法条件仅支持“等于”，比较值是非空方法字符串并区分大小写精确比较，填写大写方法名，例如 `POST`；它不需要 `key`。规则仍属于指定路由，因此请求须先匹配该路由的方法和路径，再检查规则条件。
+
+例如，要为 `POST /orders/query` 增加请求方法条件，可使用下面的条件对象；命中该路由的 `POST` 请求满足此条件：
+
+```json
+{"source":"method","op":"equals","value":"POST"}
+```
 
 管理 API 可读取全部路由的规则，并整体替换指定路由的规则配置。`route_id` 使用“HTTP 方法 路径”的形式；`rules` 数组顺序就是匹配顺序，数组中的每一项都需选择该路由已启用的响应变体。
 
@@ -908,7 +924,18 @@ curl -i -X PUT 'http://127.0.0.1:8000/_mockdock/request-response-rules' \
   -d '{"route_id":"POST /orders/query","rules":[{"id":"header-error","name":"请求头触发失败","enabled":true,"response_variant_id":"业务失败","conditions":[{"source":"header","key":"X-Demo-Error","op":"exists"}]}],"default_response_id":"默认响应"}'
 ```
 
-`GET` 返回 `routes` 数组，其中包含路由 ID、规则及响应变体。`PUT` 的 `rules` 是该路由的完整规则列表；如需保留其他规则，应一并放入数组。每条规则包含 `id`、`name`、`enabled`、`response_variant_id` 和 `conditions`。条件的 `source` 为 `query`、`header` 或 `json`，`op` 为 `equals`、`exists` 或 `missing`；`equals` 条件还需提供 `value`。成功保存后规则写入 OpenAPI 文件旁的规则 sidecar 文件。
+`GET` 返回 `routes` 数组，其中包含路由 ID、规则及响应变体。`PUT` 的 `rules` 是该路由的完整规则列表；如需保留其他规则，应一并放入数组。每条规则包含 `id`、`name`、`enabled`、`response_variant_id` 和 `conditions`。条件的 `source` 为 `method`、`query`、`header` 或 `json`。查询参数、请求头和 JSON 字段支持 `equals`、`exists` 或 `missing`；请求方法只支持 `equals`，格式为 `{"source":"method","op":"equals","value":"POST"}`，不带 `key`，且 `value` 必须是非空字符串。其他 `equals` 条件也需提供 `value`。成功保存后规则写入 OpenAPI 文件旁的规则 sidecar 文件。
+
+下面的 `PUT` 会整体替换该路由的规则：只有 `POST /orders/query?userId=101` 同时满足请求方法和查询参数条件时才返回 `正常订单`；随后用真实请求验证命中：
+
+```sh
+curl -i -X PUT 'http://127.0.0.1:8000/_mockdock/request-response-rules' \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"POST /orders/query","rules":[{"id":"post-user-101","name":"POST 用户101订单","enabled":true,"response_variant_id":"正常订单","conditions":[{"source":"method","op":"equals","value":"POST"},{"source":"query","key":"userId","op":"equals","value":"101"}]}],"default_response_id":"默认响应"}'
+curl -i -X POST 'http://127.0.0.1:8000/orders/query?userId=101' \
+  -H 'Content-Type: application/json' \
+  --data-raw '{"user":{"id":101}}'
+```
 
 可单独运行请求响应规则的 HTTP 测试，验证请求头条件命中、默认响应回退、试请求请求头隔离及规则重启后仍保留：
 
@@ -1089,6 +1116,8 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ```sh
 python -m pip install -e .
+python -m pip install playwright
+python -m playwright install --with-deps chromium
 python -m unittest discover -s tests -v
 python scripts/smoke_request_response_templates.py
 python scripts/smoke_request_body_scenarios.py
@@ -1101,14 +1130,16 @@ python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
 python scripts/smoke_response_delay_preview.py
 python scripts/smoke_ci_mock_response.py
+python scripts/smoke_conditional_mock_responses.py
 python scripts/smoke_sequential_responses.py
 python scripts/smoke_openapi_import.py
 python scripts/smoke_openapi_export.py
+python scripts/smoke_har_import.py
 python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
 
-浏览器端到端检查需要安装 Playwright 依赖。在仓库根目录执行：
+下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖。在仓库根目录执行：
 
 ```sh
 cd tests/browser

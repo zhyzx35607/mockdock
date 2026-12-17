@@ -86,12 +86,13 @@ class RequestMatchingStore:
         query: Mapping[str, Any] | None,
         headers: Mapping[str, Any] | Any,
         body: Any,
+        method: str | None = None,
     ) -> dict[str, Any] | None:
         with self._lock:
             self._require_route(identifier)
             for rule in self._rules[identifier]:
                 if rule["enabled"] and all(
-                    self._matches(condition, query or {}, headers, body)
+                    self._matches(condition, query or {}, headers, body, method)
                     for condition in rule["conditions"]
                 ):
                     return self._copy_rule(rule)
@@ -159,9 +160,16 @@ class RequestMatchingStore:
             raise ValueError("规则条件必须是 JSON 对象")
         source = value.get("source")
         operation = value.get("op")
+        if source == "method":
+            if operation != "equals":
+                raise ValueError("请求方法条件操作必须是 equals")
+            expected = value.get("value")
+            if not isinstance(expected, str) or not expected.strip() or len(expected) > 200:
+                raise ValueError("请求方法比较值必须是非空字符串且不能超过 200 个字符")
+            return {"source": "method", "op": "equals", "value": expected.strip()}
         key = str(value.get("key", "")).strip()
         if not isinstance(source, str) or source not in {"query", "header", "json"}:
-            raise ValueError("条件来源必须是 query、header 或 json")
+            raise ValueError("条件来源必须是 method、query、header 或 json")
         if not isinstance(operation, str) or operation not in {"equals", "exists", "missing"}:
             raise ValueError("条件操作必须是 equals、exists 或 missing")
         if not key or len(key) > 200:
@@ -189,10 +197,13 @@ class RequestMatchingStore:
         query: Mapping[str, Any],
         headers: Mapping[str, Any] | Any,
         body: Any,
+        method: str | None = None,
     ) -> bool:
         source = condition["source"]
-        key = condition["key"]
         operation = condition["op"]
+        if source == "method":
+            return method is not None and method == condition["value"]
+        key = condition["key"]
         if source == "query":
             actual = query.get(key)
             values = actual if isinstance(actual, (list, tuple)) else [actual]
