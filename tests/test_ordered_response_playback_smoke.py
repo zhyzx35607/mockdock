@@ -3,6 +3,7 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError
@@ -284,7 +285,7 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         self.assertEqual(playback_entry["ordered_playback_request_in_step"], 1)
         self.assertEqual(playback_entry["ordered_playback_mode"], "hold")
 
-    def test_unconfigured_route_uses_default_and_conditional_responses(self):
+    def test_default_rules_and_latency_survive_playback_configuration_and_clear(self):
         code, listing = request_json(
             self.base_url + "/_mockdock/ordered-response-playback"
         )
@@ -294,6 +295,20 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         self.assertEqual(state["steps"], [])
         self.assertIsNone(state["current_step"])
         self.assertEqual(state["total_requests"], 0)
+
+        code, body = request_json(self.base_url + "/orders/order-003")
+        self.assertEqual((code, body), (200, {"status": "processing"}))
+
+        code, _ = request_json(
+            self.base_url + "/_mockdock/response-variants",
+            "PATCH",
+            {
+                "route_id": self.route_id,
+                "variant_id": self.processing_id,
+                "variant": {"latency_ms": 120},
+            },
+        )
+        self.assertEqual(code, 200)
 
         rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
         code, _ = request_json(
@@ -322,8 +337,11 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         )
         self.assertEqual(code, 200)
 
+        started = time.perf_counter()
         code, body = request_json(self.base_url + "/orders/order-003")
+        elapsed = time.perf_counter() - started
         self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertGreaterEqual(elapsed, 0.1)
         code, body = request_json(
             self.base_url + "/orders/order-003",
             headers={"X-Order-State": "ready"},
@@ -333,6 +351,45 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         state = self._state()
         self.assertFalse(state["configured"])
         self.assertEqual(state["total_requests"], 0)
+
+        self._configure("hold")
+        started = time.perf_counter()
+        code, body = request_json(
+            self.base_url + "/orders/order-003",
+            headers={"X-Order-State": "ready"},
+        )
+        elapsed = time.perf_counter() - started
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertGreaterEqual(elapsed, 0.1)
+        state = self._state()
+        self.assertEqual(state["current_step"], 1)
+        self.assertEqual(state["requests_in_step"], 1)
+        self.assertEqual(state["total_requests"], 1)
+        self._request_and_assert_progress(202, {"status": "processing"}, 1, 2, 2)
+        self._request_and_assert_progress(200, {"status": "success"}, 2, 1, 3)
+
+        code, state = request_json(
+            self.base_url + "/_mockdock/ordered-response-playback",
+            "DELETE",
+            {"route_id": self.route_id},
+        )
+        self.assertEqual(code, 200)
+        self.assertFalse(state["configured"])
+        self.assertEqual(state["steps"], [])
+        self.assertIsNone(state["current_step"])
+        self.assertEqual(state["total_requests"], 0)
+
+        started = time.perf_counter()
+        code, body = request_json(self.base_url + "/orders/order-003")
+        elapsed = time.perf_counter() - started
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertGreaterEqual(elapsed, 0.1)
+        code, body = request_json(
+            self.base_url + "/orders/order-003",
+            headers={"X-Order-State": "ready"},
+        )
+        self.assertEqual((code, body), (200, {"status": "success"}))
+        self.assertEqual(self._state()["total_requests"], 0)
 
     def test_management_api_rejects_invalid_steps_and_unknown_routes(self):
         endpoint = self.base_url + "/_mockdock/ordered-response-playback"

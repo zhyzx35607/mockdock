@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.MOCKDOCK_PLAYWRIGHT_MODULE || 'playwright');
 
 const baseUrl = process.env.MOCKDOCK_BASE_URL;
 const screenshotPath = process.env.MOCKDOCK_SCREENSHOT;
@@ -39,6 +39,11 @@ async function waitForProgress(page, parts) {
     const current = await page.locator('#ordered-playback-progress').innerText();
     throw new Error(`${error.message}; current playback progress: ${current}`);
   }
+}
+
+async function saveScreenshot(page) {
+  fs.mkdirSync(path.dirname(path.resolve(screenshotPath)), { recursive: true });
+  await page.screenshot({ path: path.resolve(screenshotPath), fullPage: true });
 }
 
 async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId) {
@@ -138,9 +143,17 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
     assert.equal(serverErrors.length, 2, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);
     assert(serverErrors.every(error => error.status === 503 && new URL(error.url).pathname === requestPath));
 
-    fs.mkdirSync(path.dirname(path.resolve(screenshotPath)), { recursive: true });
-    await page.screenshot({ path: path.resolve(screenshotPath), fullPage: true });
+    await saveScreenshot(page);
     console.log('浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。');
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      try {
+        await saveScreenshot(page);
+      } catch (screenshotError) {
+        console.error(`Unable to capture browser failure screenshot: ${screenshotError.message}`);
+      }
+    }
+    throw error;
   } finally {
     await browser.close();
   }
