@@ -96,40 +96,38 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
     await page.locator('#ordered-response-playback').waitFor();
     await page.locator('#ordered-playback-add-step').click();
     await page.locator('#ordered-playback-variant-0').selectOption('temporarily-unavailable');
-    await page.locator('#ordered-playback-repeat-0').fill('2');
+    await page.locator('#ordered-playback-repeat-0').fill('1');
     await page.locator('#ordered-playback-add-step').click();
     await page.locator('#ordered-playback-variant-1').selectOption('completed');
     await page.locator('#ordered-playback-repeat-1').fill('1');
     await page.locator('#ordered-playback-mode').selectOption('hold');
     await page.locator('#ordered-playback-save').click();
     await page.locator('#ordered-playback-status').getByText('顺序播放已保存').waitFor();
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次']);
+    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/1 次']);
     assert.equal(await page.locator('#scenario-select').inputValue(), '');
 
     await page.locator('input[data-name="jobId"]').fill('job-482');
     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
-    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 2/2 次', '累计 2 次请求']);
+    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/1 次', '累计 1 次请求']);
     await sendViaPage(page, 200, completed, 'completed');
-    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '累计 3 次请求']);
+    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '累计 2 次请求']);
     await sendViaPage(page, 200, completed, 'completed');
-    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 4 次请求']);
+    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 3 次请求']);
 
     await page.locator('#ordered-playback-reset').click();
     await page.locator('#ordered-playback-status').getByText('播放进度已重置').waitFor();
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '累计 0 次请求']);
+    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/1 次', '累计 0 次请求']);
     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
+    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/1 次', '累计 1 次请求']);
 
     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);
-    assert.equal(serverErrors.length, 3, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);
+    assert.equal(serverErrors.length, 2, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);
     assert(serverErrors.every(error => error.status === 503 && new URL(error.url).pathname === requestPath));
 
     fs.mkdirSync(path.dirname(path.resolve(screenshotPath)), { recursive: true });
     await page.screenshot({ path: path.resolve(screenshotPath), fullPage: true });
-  console.log('浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。');
+    console.log('浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。');
   } finally {
     await browser.close();
   }

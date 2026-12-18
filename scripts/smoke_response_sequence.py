@@ -454,7 +454,7 @@ def verify_http_sequence(base_url: str) -> None:
     assert_state(
         base_url,
         PAYMENT_ROUTE,
-        {"current_step": 2, "total_requests": 1, "completed": False},
+        {"current_step": 1, "total_requests": 1, "completed": False},
     )
     assert_state(
         base_url,
@@ -465,20 +465,34 @@ def verify_http_sequence(base_url: str) -> None:
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
-        503,
-        retry_body,
-        "temporarily-unavailable",
-        "1",
+        200,
+        completed_body,
+        "completed",
+        None,
     )
     assert_state(
         base_url,
         RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 2},
+        {"current_step": 2, "current_repeat": 1, "total_requests": 2, "completed": True},
     )
     assert_state(
         base_url,
         PAYMENT_ROUTE,
-        {"current_step": 2, "total_requests": 1},
+        {"current_step": 1, "total_requests": 1},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        200,
+        completed_body,
+        "completed",
+        None,
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "held": True},
     )
 
     assert_route_response(
@@ -495,37 +509,24 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 2, "total_requests": 2, "completed": True},
     )
 
+    reset_sequence(base_url, RETRY_ROUTE)
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 1, "current_repeat": 0, "total_requests": 0},
+    )
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
-        200,
-        completed_body,
-        "completed",
-        None,
+        503,
+        retry_body,
+        "temporarily-unavailable",
+        "1",
     )
     assert_state(
         base_url,
         RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "completed": True},
-    )
-    assert_state(
-        base_url,
-        PAYMENT_ROUTE,
-        {"current_step": 2, "total_requests": 2, "completed": True},
-    )
-
-    assert_route_response(
-        base_url,
-        "/api/jobs/job-482",
-        200,
-        completed_body,
-        "completed",
-        None,
-    )
-    assert_state(
-        base_url,
-        RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 4, "held": True},
+        {"current_step": 1, "current_repeat": 1, "total_requests": 1},
     )
 
     status, headers, body = http_json(f"{base_url}/api/health/us-east")
@@ -542,7 +543,7 @@ def verify_http_sequence(base_url: str) -> None:
         HEALTH_ROUTE,
         {"configured": False, "current_step": None, "total_requests": 0},
     )
-    print("PASS: 503, 503, 200, 200 bodies and Retry-After verified over HTTP")
+    print("PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP")
     print("PASS: companion sequence progresses independently; default route is unchanged")
 
 

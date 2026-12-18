@@ -34,11 +34,10 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 python scripts/smoke_request_history_replay.py
 ```
 
-此冒烟验证会通过真实 Chromium 浏览器操作管理页面。首次运行前，在当前 Python 环境安装浏览器测试依赖：
+此冒烟验证会通过真实 Chromium 浏览器操作管理页面。当前环境已预装 Chromium，首次运行前只需在当前 Python 环境安装 Playwright 包：
 
 ```sh
 python -m pip install playwright
-python -m playwright install chromium
 ```
 
 脚本会自动创建临时 OpenAPI 文件并启动本地服务，生成源请求后在“请求日志”中载入并核对原方法、路径、查询参数、请求头和正文，再通过页面编辑并重放。它会检查原始响应与重放响应对比、新请求记录、敏感字段脱敏以及源记录保持不变。脚本结束时会关闭服务并清理临时文件；GitHub Actions 会自动准备 Playwright 和 Chromium。
@@ -64,11 +63,10 @@ python scripts/smoke_request_header_scenarios.py
 
 脚本会创建临时 OpenAPI 文件，启动临时 Mockdock 服务，再通过真实 HTTP 请求验证请求头规则命中、规则未命中时的默认响应和请求日志。脚本结束时会关闭服务并清理临时文件，无需预先启动 Mockdock。
 
-如需验证完整条件响应流程，首次运行前在当前 Python 环境安装 Playwright 和 Chromium，再运行浏览器冒烟脚本：
+如需验证完整条件响应流程，首次运行前在当前 Python 环境安装 Playwright 包，再运行浏览器冒烟脚本。当前环境已预装 Chromium：
 
 ```sh
 python -m pip install playwright
-python -m playwright install chromium
 python scripts/smoke_conditional_mock_responses.py
 ```
 
@@ -369,7 +367,7 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 脚本默认访问 `http://127.0.0.1:8000`，也可通过 `MOCKDOCK_URL` 指定服务地址。它会短暂切换此路由的结束方式以验证循环，并在结束前恢复为保持最后一步。按顺序播放是路由级演示序列，普通真实请求按请求次数推进步骤，并优先于“按请求参数匹配规则”；后者根据查询参数、请求头或 JSON 字段选择响应，不推进序列。请求显式指定 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或变体查询参数时，会直接选择该响应，不推进顺序序列。两种配置在路由详情中分别管理。
 
-### 演示连续两次失败后重试成功
+### 演示失败后重试成功
 
 重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml)、[响应变体](examples/retry-sequence.response-variants.ordered-response-playback.json) 和顺序播放配置组成。若上一节的服务仍在运行，请先停止；然后在仓库根目录启动本示例：
 
@@ -377,7 +375,7 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 python -m mockdock --文档 examples/retry-sequence.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 前两次返回 HTTP 503（`temporarily-unavailable`），第三次返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。在另一个终端连续发送三次真实请求：
+服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 首次返回 HTTP 503（`temporarily-unavailable`），随后返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。在另一个终端连续发送三次真实请求：
 
 ```sh
 curl -i http://127.0.0.1:8000/api/jobs/job-482
@@ -385,9 +383,9 @@ curl -i http://127.0.0.1:8000/api/jobs/job-482
 curl -i http://127.0.0.1:8000/api/jobs/job-482
 ```
 
-前两次响应为 HTTP 503，并包含 `Retry-After: 1`；第三次为 HTTP 200，正文中的 `status` 为 `completed`。序列结束后，后续请求继续返回成功响应。
+首次响应为 HTTP 503，并包含 `Retry-After: 1`；第二次为 HTTP 200，正文中的 `status` 为 `completed`；第三次及之后继续返回保持的 HTTP 200 成功响应。
 
-也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `2`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始，已保存配置不变。
+也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `1`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始并返回 HTTP 503，已保存配置不变。
 
 CLI 可查看当前服务的所有顺序播放配置和进度，也可重置此路由：
 
@@ -397,7 +395,7 @@ python -m mockdock --管理地址 http://127.0.0.1:8000 \
   --复位-顺序播放 'GET /api/jobs/{jobId}'
 ```
 
-运行下面的 Python 客户端命令，可验证它读取 `Retry-After` 并在两次 HTTP 503 后重试成功，预期第三次收到 HTTP 200 和 `completed`：
+运行下面的 Python 客户端命令，可验证它读取 `Retry-After` 并在一次 HTTP 503 后重试成功，预期第二次收到 HTTP 200 和 `completed`：
 
 ```sh
 python3 - <<'PY'
@@ -427,7 +425,7 @@ for attempt in range(1, 4):
 PY
 ```
 
-播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是两次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
+播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是一次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
 
 ### 自动验证连续响应
 
@@ -438,6 +436,14 @@ python3 scripts/smoke_sequential_responses.py
 ```
 
 脚本会使用临时 OpenAPI 文件和本地可用端口自动启动 Mockdock，无需另行启动服务。它会验证首个任务请求返回 HTTP 503、后续请求返回 HTTP 200、完成后保持末步响应，并检查不同路由的播放进度互不影响、重置后从首步重新开始，以及未配置序列时仍使用默认响应。脚本结束时会关闭临时服务并清理文件。
+
+也可以运行包含浏览器管理页检查的完整响应序列冒烟：
+
+```sh
+python scripts/smoke_response_sequence.py
+```
+
+该脚本会验证任务路由依次返回 HTTP 503、HTTP 200 和保持的 HTTP 200，重置后下一次请求再次返回 HTTP 503，并检查另一条路由的序列进度与默认响应不受影响。脚本会自动启动和关闭临时服务，使用当前环境的 Chromium，不需要预先启动 Mockdock。
 
 ## 查看与重放模拟请求
 
@@ -499,7 +505,7 @@ curl 'http://127.0.0.1:8000/api/books?source=journal-smoke' \
 node tests/browser/request-log-e2e-smoke.cjs
 ```
 
-该浏览器端到端测试需要安装 `tests/browser` 中的 Playwright 依赖和 Chromium 浏览器（首次配置可在该目录运行 `npm ci && npx playwright install chromium`）。也可运行独立的 Python HTTP 冒烟测试；它会启动临时 Mockdock 服务并验证管理页、真实请求记录及清空接口，无需预先启动服务：
+该浏览器端到端测试需要 `tests/browser` 中的 Playwright 依赖，当前环境已预装 Chromium。首次配置可在该目录运行 `npm ci`。也可运行独立的 Python HTTP 冒烟测试；它会启动临时 Mockdock 服务并验证管理页、真实请求记录及清空接口，无需预先启动服务：
 
 ```sh
 python3 scripts/smoke_request_history.py
@@ -637,12 +643,11 @@ curl 'http://127.0.0.1:8000/v1/orders?source=docs&dryRun=true' \
 
 例如，使用默认示例启动服务后，在 `/docs` 找到 `GET /api/books` 并点击“发送真实请求”，页面会直接向当前 Mock 服务发送请求并展示实际状态码、响应头和响应体。也可在 `POST /api/books` 卡片中编辑 JSON 请求体并发送。点击对应接口的“查看请求日志”，可展开检查服务实际收到的查询参数、请求头和请求体。
 
-真实端到端冒烟会启动 Mock 服务并通过浏览器分别发送 GET 和 POST，核对实际响应及页面内请求日志。安装浏览器测试依赖后可运行：
+真实端到端冒烟会启动 Mock 服务并通过浏览器分别发送 GET 和 POST，核对实际响应及页面内请求日志。当前环境已预装 Chromium，在 `tests/browser` 安装 Node.js 依赖后可运行：
 
 ```sh
 cd tests/browser
 npm ci
-npx playwright install chromium
 npm run smoke
 ```
 
@@ -1118,12 +1123,11 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-项目支持 Python 3.10 及更高版本。为复现 GitHub Actions 检查，请使用 Python 3.12，在仓库根目录按以下顺序运行与 CI 完全一致的命令：
+项目支持 Python 3.10 及更高版本。使用预装 Chromium 的 Python 3.12 环境，可在仓库根目录按以下顺序运行检查：
 
 ```sh
 python -m pip install -e .
 python -m pip install playwright
-python -m playwright install --with-deps chromium
 python -m unittest discover -s tests -v
 python scripts/smoke_request_response_templates.py
 python scripts/smoke_request_body_scenarios.py
@@ -1138,6 +1142,7 @@ python scripts/smoke_response_delay_preview.py
 python scripts/smoke_ci_mock_response.py
 python scripts/smoke_conditional_mock_responses.py
 python scripts/smoke_sequential_responses.py
+python scripts/smoke_response_sequence.py
 python scripts/smoke_openapi_import.py
 python scripts/smoke_openapi_export.py
 python scripts/smoke_har_import.py
@@ -1145,11 +1150,10 @@ python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
 
-下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖。在仓库根目录执行：
+下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖，当前环境已预装 Chromium。在仓库根目录执行：
 
 ```sh
 cd tests/browser
 npm ci
-npx playwright install chromium
 npm run smoke
 ```
