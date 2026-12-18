@@ -4707,6 +4707,17 @@ def index_html():
         }
       }
 
+      function openOrderedPlaybackVariantEditor(route, variantId) {
+        responseVariantEditSelections.set(routeIdentity(route), variantId);
+        const current = document.querySelector('#response-variants');
+        if (!current || routes[active] !== route) return;
+        current.replaceWith(renderResponseVariantPanel(route, '已打开顺序播放步骤的响应场景编辑器'));
+        const editor = document.querySelector('#response-variant-editor');
+        editor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        (document.querySelector('#response-variant-status-code')
+          || document.querySelector('#response-variant-body'))?.focus();
+      }
+
       function renderOrderedPlaybackPanel(route, notice = '') {
         const routeId = routeIdentity(route);
         const state = orderedPlaybackRoutes.get(routeId) || { configured: false, steps: [], mode: 'hold' };
@@ -4812,7 +4823,12 @@ def index_html():
               draft.steps.splice(index, 1);
               refreshOrderedPlaybackPanel(route);
             });
-            controls.append(up, down, remove);
+            const edit = el('button', '编辑响应', 'secondary');
+            edit.id = 'ordered-playback-edit-' + index;
+            edit.type = 'button';
+            edit.setAttribute('aria-label', '编辑第 ' + (index + 1) + ' 步响应');
+            edit.addEventListener('click', () => openOrderedPlaybackVariantEditor(route, step.variant_id));
+            controls.append(edit, up, down, remove);
             row.append(variantLabel, repeatLabel, controls);
             stepList.append(row);
           });
@@ -5901,6 +5917,11 @@ def index_html():
             addDetail('请求体', request.body);
             addDetail('响应状态', requestResponseStatus(request) === null ? '状态未知' : 'HTTP ' + requestResponseStatus(request));
             appendRequestHistoryResponse(content, '原始响应', originalResponse, '历史记录中没有保存响应体');
+            if (request.ordered_playback_step !== undefined && request.ordered_playback_step !== null) {
+              const playbackMode = request.ordered_playback_mode === 'loop' ? '循环播放' : '完成后保持最后一步';
+              addDetail('顺序播放进度', '第 ' + request.ordered_playback_step + ' 步 / ' + request.ordered_playback_step_total
+                + ' · 本步第 ' + request.ordered_playback_request_in_step + ' 次请求 · ' + playbackMode);
+            }
             const replayAvailable = requestReplayRouteIndex(request) >= 0;
             const replayButton = el('button', replayAvailable ? '填入试请求' : '无对应接口', 'secondary request-log-replay');
             replayButton.type = 'button';

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -22,7 +23,6 @@ BROWSER_SMOKE = ROOT / "tests" / "browser" / "response-sequence-e2e-smoke.cjs"
 STARTUP_TIMEOUT_SECONDS = 15
 REQUEST_TIMEOUT_SECONDS = 5
 BROWSER_TIMEOUT_SECONDS = 90
-PLAYWRIGHT_VERSION = "1.65.2"
 RETRY_ROUTE = "GET /api/jobs/{jobId}"
 PAYMENT_ROUTE = "GET /api/payments/{paymentId}"
 HEALTH_ROUTE = "GET /api/health/{region}"
@@ -320,47 +320,30 @@ def assert_route_response(
         )
 
 
-def install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
+def prepare_playwright() -> tuple[str, dict[str, str]]:
     node = shutil.which("node")
-    npm = shutil.which("npm")
-    if node is None or npm is None:
-        raise RuntimeError("Node.js and npm are required for the browser smoke")
+    if node is None:
+        raise RuntimeError("Node.js is required for the browser smoke")
     if not BROWSER_SMOKE.is_file():
         raise RuntimeError(f"Browser smoke script not found: {BROWSER_SMOKE}")
-
-    prefix = scratch / "npm-prefix"
-    environment = os.environ.copy()
-    environment["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
-    environment["npm_config_cache"] = str(scratch / "npm-cache")
-    install = subprocess.run(
-        [
-            npm,
-            "install",
-            "--prefix",
-            str(prefix),
-            "--no-audit",
-            "--no-fund",
-            "--no-save",
-            f"playwright@{PLAYWRIGHT_VERSION}",
-        ],
-        cwd=ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    if install.returncode != 0:
+    try:
+        playwright = distribution("playwright")
+    except PackageNotFoundError as error:
         raise RuntimeError(
-            "Unable to prepare temporary Playwright dependency:\n"
-            f"{install.stdout.strip()}\n{install.stderr.strip()}"
+            "Python Playwright must be installed before the browser smoke; "
+            "run python -m pip install playwright and "
+            "python -m playwright install chromium"
+        ) from error
+
+    driver_path = Path(playwright.locate_file("playwright/driver/package")).resolve()
+    if not (driver_path / "index.js").is_file():
+        raise RuntimeError(
+            f"Python Playwright's bundled JavaScript driver is missing: {driver_path}; "
+            "reinstall the Python playwright package"
         )
 
-    node_modules = str(prefix / "node_modules")
-    existing_node_path = environment.get("NODE_PATH")
-    environment["NODE_PATH"] = os.pathsep.join(
-        part for part in (node_modules, existing_node_path) if part
-    )
+    environment = os.environ.copy()
+    environment["MOCKDOCK_PLAYWRIGHT_MODULE"] = str(driver_path)
     return node, environment
 
 
@@ -454,7 +437,7 @@ def verify_http_sequence(base_url: str) -> None:
     assert_state(
         base_url,
         PAYMENT_ROUTE,
-        {"current_step": 2, "total_requests": 1, "completed": False},
+        {"current_step": 1, "total_requests": 1, "completed": False},
     )
     assert_state(
         base_url,
@@ -465,20 +448,34 @@ def verify_http_sequence(base_url: str) -> None:
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
-        503,
-        retry_body,
-        "temporarily-unavailable",
-        "1",
+        200,
+        completed_body,
+        "completed",
+        None,
     )
     assert_state(
         base_url,
         RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 2},
+        {"current_step": 2, "current_repeat": 1, "total_requests": 2, "completed": True},
     )
     assert_state(
         base_url,
         PAYMENT_ROUTE,
-        {"current_step": 2, "total_requests": 1},
+        {"current_step": 1, "total_requests": 1},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        200,
+        completed_body,
+        "completed",
+        None,
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "held": True},
     )
 
     assert_route_response(
@@ -495,37 +492,29 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 2, "total_requests": 2, "completed": True},
     )
 
-    assert_route_response(
-        base_url,
-        "/api/jobs/job-482",
-        200,
-        completed_body,
-        "completed",
-        None,
-    )
-    assert_state(
-        base_url,
-        RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "completed": True},
-    )
+    reset_sequence(base_url, RETRY_ROUTE)
     assert_state(
         base_url,
         PAYMENT_ROUTE,
         {"current_step": 2, "total_requests": 2, "completed": True},
     )
-
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 1, "current_repeat": 0, "total_requests": 0},
+    )
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
-        200,
-        completed_body,
-        "completed",
-        None,
+        503,
+        retry_body,
+        "temporarily-unavailable",
+        "1",
     )
     assert_state(
         base_url,
         RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 4, "held": True},
+        {"current_step": 1, "current_repeat": 1, "total_requests": 1},
     )
 
     status, headers, body = http_json(f"{base_url}/api/health/us-east")
@@ -542,7 +531,9 @@ def verify_http_sequence(base_url: str) -> None:
         HEALTH_ROUTE,
         {"configured": False, "current_step": None, "total_requests": 0},
     )
-    print("PASS: 503, 503, 200, 200 bodies and Retry-After verified over HTTP")
+    assert_state(base_url, RETRY_ROUTE, {"current_step": 1, "total_requests": 1})
+    assert_state(base_url, PAYMENT_ROUTE, {"current_step": 2, "total_requests": 2})
+    print("PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP")
     print("PASS: companion sequence progresses independently; default route is unchanged")
 
 
@@ -623,7 +614,7 @@ def main() -> int:
         process: subprocess.Popen[bytes] | None = None
         try:
             spec_path.write_text(RETRY_SPEC, encoding="utf-8")
-            node, browser_environment = install_playwright(scratch)
+            node, browser_environment = prepare_playwright()
             process, base_url = start_server(spec_path, log_path)
             prepare_variants_and_companion_sequence(base_url)
 
@@ -639,6 +630,9 @@ def main() -> int:
             URLError,
         ) as error:
             print(f"Response-sequence smoke failed: {error}", file=sys.stderr)
+            if log_path.is_file():
+                details = log_path.read_text(encoding="utf-8", errors="replace")
+                print(f"Mockdock server log:\n{details}", file=sys.stderr)
             if screenshot_path.is_file():
                 print(f"Browser screenshot retained at: {screenshot_path}", file=sys.stderr)
             else:

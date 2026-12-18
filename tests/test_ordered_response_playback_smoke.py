@@ -3,6 +3,7 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError
@@ -30,13 +31,16 @@ paths:
 """
 
 
-def request_json(url, method="GET", payload=None):
+def request_json(url, method="GET", payload=None, headers=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request_headers = dict(headers or {})
+    if data is not None:
+        request_headers["Content-Type"] = "application/json"
     request = Request(
         url,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json"} if data is not None else {},
+        headers=request_headers,
     )
     try:
         response = urlopen(request, timeout=2)
@@ -280,6 +284,162 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         self.assertEqual(playback_entry["ordered_playback_step_total"], 2)
         self.assertEqual(playback_entry["ordered_playback_request_in_step"], 1)
         self.assertEqual(playback_entry["ordered_playback_mode"], "hold")
+
+    def test_default_rules_and_latency_survive_playback_configuration_and_clear(self):
+        code, listing = request_json(
+            self.base_url + "/_mockdock/ordered-response-playback"
+        )
+        self.assertEqual(code, 200)
+        state = next(item for item in listing["routes"] if item["id"] == self.route_id)
+        self.assertFalse(state["configured"])
+        self.assertEqual(state["steps"], [])
+        self.assertIsNone(state["current_step"])
+        self.assertEqual(state["total_requests"], 0)
+
+        code, body = request_json(self.base_url + "/orders/order-003")
+        self.assertEqual((code, body), (200, {"status": "processing"}))
+
+        code, _ = request_json(
+            self.base_url + "/_mockdock/response-variants",
+            "PATCH",
+            {
+                "route_id": self.route_id,
+                "variant_id": self.processing_id,
+                "variant": {"latency_ms": 120},
+            },
+        )
+        self.assertEqual(code, 200)
+
+        rules_endpoint = self.base_url + "/_mockdock/request-response-rules"
+        code, _ = request_json(
+            rules_endpoint,
+            "PUT",
+            {
+                "route_id": self.route_id,
+                "rules": [
+                    {
+                        "id": "ready-order",
+                        "name": "已就绪订单",
+                        "enabled": True,
+                        "response_variant_id": self.success_id,
+                        "conditions": [
+                            {
+                                "source": "header",
+                                "key": "X-Order-State",
+                                "op": "equals",
+                                "value": "ready",
+                            }
+                        ],
+                    }
+                ],
+                "default_response_id": self.processing_id,
+            },
+        )
+        self.assertEqual(code, 200)
+
+        started = time.perf_counter()
+        code, body = request_json(self.base_url + "/orders/order-003")
+        elapsed = time.perf_counter() - started
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertGreaterEqual(elapsed, 0.1)
+        code, body = request_json(
+            self.base_url + "/orders/order-003",
+            headers={"X-Order-State": "ready"},
+        )
+        self.assertEqual((code, body), (200, {"status": "success"}))
+
+        state = self._state()
+        self.assertFalse(state["configured"])
+        self.assertEqual(state["total_requests"], 0)
+
+        self._configure("hold")
+        started = time.perf_counter()
+        code, body = request_json(
+            self.base_url + "/orders/order-003",
+            headers={"X-Order-State": "ready"},
+        )
+        elapsed = time.perf_counter() - started
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertGreaterEqual(elapsed, 0.1)
+        state = self._state()
+        self.assertEqual(state["current_step"], 1)
+        self.assertEqual(state["requests_in_step"], 1)
+        self.assertEqual(state["total_requests"], 1)
+        self._request_and_assert_progress(202, {"status": "processing"}, 1, 2, 2)
+        self._request_and_assert_progress(200, {"status": "success"}, 2, 1, 3)
+
+        code, state = request_json(
+            self.base_url + "/_mockdock/ordered-response-playback",
+            "DELETE",
+            {"route_id": self.route_id},
+        )
+        self.assertEqual(code, 200)
+        self.assertFalse(state["configured"])
+        self.assertEqual(state["steps"], [])
+        self.assertIsNone(state["current_step"])
+        self.assertEqual(state["total_requests"], 0)
+
+        started = time.perf_counter()
+        code, body = request_json(self.base_url + "/orders/order-003")
+        elapsed = time.perf_counter() - started
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertGreaterEqual(elapsed, 0.1)
+        code, body = request_json(
+            self.base_url + "/orders/order-003",
+            headers={"X-Order-State": "ready"},
+        )
+        self.assertEqual((code, body), (200, {"status": "success"}))
+        self.assertEqual(self._state()["total_requests"], 0)
+
+    def test_management_api_rejects_invalid_steps_and_unknown_routes(self):
+        endpoint = self.base_url + "/_mockdock/ordered-response-playback"
+        invalid_payloads = [
+            {"route_id": self.route_id, "steps": [], "mode": "hold"},
+            {
+                "route_id": self.route_id,
+                "steps": [{"repeat": 1}],
+                "mode": "hold",
+            },
+            {
+                "route_id": self.route_id,
+                "steps": ["not-an-object"],
+                "mode": "hold",
+            },
+            {
+                "route_id": self.route_id,
+                "steps": [{"variant_id": self.processing_id, "repeat": 0}],
+                "mode": "hold",
+            },
+            {
+                "route_id": self.route_id,
+                "steps": [{"variant_id": self.processing_id, "repeat": True}],
+                "mode": "hold",
+            },
+            {
+                "route_id": self.route_id,
+                "steps": [{"variant_id": self.processing_id}],
+                "mode": "unsupported",
+            },
+        ]
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload):
+                code, _ = request_json(endpoint, "PUT", payload)
+                self.assertEqual(code, 400)
+
+        unknown_route = {"route_id": "GET /missing"}
+        for path, method in (
+            (endpoint, "PUT"),
+            (endpoint, "DELETE"),
+            (endpoint + "/reset", "POST"),
+        ):
+            with self.subTest(path=path, method=method):
+                payload = {
+                    **unknown_route,
+                    "steps": [{"variant_id": self.processing_id}],
+                    "mode": "hold",
+                } if method == "PUT" else unknown_route
+                code, _ = request_json(path, method, payload)
+                self.assertEqual(code, 404)
 
 
 if __name__ == "__main__":

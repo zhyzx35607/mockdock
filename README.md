@@ -24,7 +24,47 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
   -d '{"title":"星际旅行","author":"林晓"}'
 ```
 
-如需使用中文参数，可将命令写成 `python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000`。`python -m mockdock --help` 会列出完整参数；英文参数和中文参数都可使用。也可以直接运行 `python -m mockdock`，不依赖安装生成的 `mockdock` 命令。
+如需使用中文参数，可将命令写成 `python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000`。安装后，`mockdock` 与 `python -m mockdock` 使用相同的命令行入口；后者不依赖安装生成的 `mockdock` 命令是否在 `PATH` 中。
+
+## 命令行帮助
+
+在已安装项目的 Python 环境中，以下两条命令均可查看中文用法、参数说明和示例，无需先启动服务：
+
+```sh
+python -m mockdock --help
+mockdock --help
+```
+
+中文参数与英文别名等价，也可以混用。常用参数如下；完整参数以 `--help` 输出为准：
+
+| 中文参数 | 英文别名 | 用途 |
+| --- | --- | --- |
+| `--文档`、`--导入-openapi` | `--spec` | 读取 OpenAPI JSON/YAML 文件并启动模拟服务。 |
+| `--主机` | `--host` | 设置监听地址，默认为 `127.0.0.1`。 |
+| `--端口` | `--port` | 设置监听端口，默认为 `8000`，也可使用 `-p`。 |
+| `--场景` | `--scenario` | 设置全局默认响应场景，单次请求可以显式覆盖。 |
+| `--管理地址` | `--management-url` | 指定已运行服务的地址，供 WorkBuddy 和顺序播放管理操作使用。 |
+| `--查看-顺序播放` | `--list-ordered-response-playback` | 查看路由的播放配置和当前进度。 |
+| `--复位-顺序播放` | `--reset-ordered-response-playback` | 按路由 ID 重置进度，不修改已保存的播放配置。 |
+
+查看、配置、复位或清除顺序播放时，需先启动服务，并同时传入 `--管理地址`；这些管理操作不能与用于启动服务的 `--文档` 参数同时使用。完整命令见[失败后重试示例](#演示失败后重试成功)。帮助中还包含验收用例、WorkBuddy 管理、Postman 集合导出和 OpenAPI 文档导出的参数与示例。
+
+## 管理页面文案与操作
+
+服务启动后，在浏览器打开 `http://127.0.0.1:8000/`；若修改了端口，请使用对应地址。页面中的主要入口、按钮和提示使用简体中文，常用操作如下：
+
+| 页面文案 | 位置与操作 |
+| --- | --- |
+| 接口试跑 | 顶部导航入口。选择路由、编辑请求并发送，查看真实 HTTP 状态码和响应正文。 |
+| 导入 OpenAPI、导入 HAR | 顶部导航入口。上传对应格式的文件，预览并选择需要导入的接口，再保存到当前服务。 |
+| 响应场景 | 路由详情中的选择与编辑区域。演示响应序列时选择“按顺序播放”；显式选择某个具名场景则只返回该场景，不推进序列。 |
+| 按顺序播放、添加步骤 | 路由详情中的播放面板。为每步选择已启用的响应场景并设置重复次数，结束方式可选“保持最后一步”或“循环播放”。 |
+| 保存顺序 | 保存播放配置，并让后续真实请求从第 1 步开始推进。 |
+| 重置播放进度 | 让下一次真实请求回到第 1 步，保留已经保存的步骤和结束方式。 |
+| 请求日志、直接重放、编辑后重放 | 查看已有请求；重放会发送新的真实请求并新增记录，不覆盖原记录。 |
+| 复制 cURL、复制 Python、复制 JavaScript、下载示例 | 在路由详情中复制或下载当前请求的调用示例；复制和下载本身不会发送请求。 |
+
+若出现“每一步都必须选择一个已启用的响应场景。”，请重新选择或启用对应场景；若出现“重复次数必须是大于 0 的整数。”，请修正次数后重新保存。试跑提示“本次试请求将按顺序播放；真实请求会推进此路由的响应序列”时，页面发送的试请求与命令行请求共享进度；重新演示前可点击“重置播放进度”。
 
 ## 一键运行请求编辑与重放示例
 
@@ -34,11 +74,10 @@ curl -i -X POST http://127.0.0.1:8000/api/books \
 python scripts/smoke_request_history_replay.py
 ```
 
-此冒烟验证会通过真实 Chromium 浏览器操作管理页面。首次运行前，在当前 Python 环境安装浏览器测试依赖：
+此冒烟验证会通过真实 Chromium 浏览器操作管理页面。当前环境已预装 Chromium，首次运行前只需在当前 Python 环境安装 Playwright 包：
 
 ```sh
 python -m pip install playwright
-python -m playwright install chromium
 ```
 
 脚本会自动创建临时 OpenAPI 文件并启动本地服务，生成源请求后在“请求日志”中载入并核对原方法、路径、查询参数、请求头和正文，再通过页面编辑并重放。它会检查原始响应与重放响应对比、新请求记录、敏感字段脱敏以及源记录保持不变。脚本结束时会关闭服务并清理临时文件；GitHub Actions 会自动准备 Playwright 和 Chromium。
@@ -64,11 +103,10 @@ python scripts/smoke_request_header_scenarios.py
 
 脚本会创建临时 OpenAPI 文件，启动临时 Mockdock 服务，再通过真实 HTTP 请求验证请求头规则命中、规则未命中时的默认响应和请求日志。脚本结束时会关闭服务并清理临时文件，无需预先启动 Mockdock。
 
-如需验证完整条件响应流程，首次运行前在当前 Python 环境安装 Playwright 和 Chromium，再运行浏览器冒烟脚本：
+如需验证完整条件响应流程，首次运行前在当前 Python 环境安装 Playwright 包，再运行浏览器冒烟脚本。当前环境已预装 Chromium：
 
 ```sh
 python -m pip install playwright
-python -m playwright install chromium
 python scripts/smoke_conditional_mock_responses.py
 ```
 
@@ -76,6 +114,8 @@ python scripts/smoke_conditional_mock_responses.py
 
 ## 功能与文档导航
 
+- [命令行帮助](#命令行帮助) 与 [管理页面文案与操作](#管理页面文案与操作)：核对参数别名、页面入口和常用按钮。
+- [复制即跑的 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看响应与播放进度。
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，导出选中记录为 HAR，编辑请求并重放，对比原始响应和重放响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
@@ -369,25 +409,30 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 脚本默认访问 `http://127.0.0.1:8000`，也可通过 `MOCKDOCK_URL` 指定服务地址。它会短暂切换此路由的结束方式以验证循环，并在结束前恢复为保持最后一步。按顺序播放是路由级演示序列，普通真实请求按请求次数推进步骤，并优先于“按请求参数匹配规则”；后者根据查询参数、请求头或 JSON 字段选择响应，不推进序列。请求显式指定 `X-Mockdock-Scenario`、`__scenario`、`X-Mockdock-Variant` 或变体查询参数时，会直接选择该响应，不推进顺序序列。两种配置在路由详情中分别管理。
 
-### 演示连续两次失败后重试成功
+### 演示失败后重试成功
 
-重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml)、[响应变体](examples/retry-sequence.response-variants.ordered-response-playback.json) 和顺序播放配置组成。若上一节的服务仍在运行，请先停止；然后在仓库根目录启动本示例：
+**复制即跑：HTTP 503 → HTTP 200。** 先按[安装并启动](#安装并启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。
+
+**终端 1：启动服务。** 若已有服务占用 `8000` 端口，请先按 `Ctrl+C` 停止，再在仓库根目录运行以下命令，并保持此终端运行：
 
 ```sh
 python -m mockdock --文档 examples/retry-sequence.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 前两次返回 HTTP 503（`temporarily-unavailable`），第三次返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。在另一个终端连续发送三次真实请求：
+服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 首次返回 HTTP 503（`temporarily-unavailable`），随后返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。
+
+**终端 2：重置并发送两次请求。** 在仓库根目录打开另一个终端，激活同一虚拟环境后复制执行。先重置进度，即使之前已在页面或命令行请求过此路由，也能从 HTTP 503 开始：
 
 ```sh
-curl -i http://127.0.0.1:8000/api/jobs/job-482
+python -m mockdock --管理地址 http://127.0.0.1:8000 \
+  --复位-顺序播放 'GET /api/jobs/{jobId}'
 curl -i http://127.0.0.1:8000/api/jobs/job-482
 curl -i http://127.0.0.1:8000/api/jobs/job-482
 ```
 
-前两次响应为 HTTP 503，并包含 `Retry-After: 1`；第三次为 HTTP 200，正文中的 `status` 为 `completed`。序列结束后，后续请求继续返回成功响应。
+预期结果：第一次请求返回 HTTP 503，响应头包含 `Retry-After: 1`，正文中的 `error` 为 `JOB_SERVICE_UNAVAILABLE`；第二次返回 HTTP 200，正文中的 `status` 为 `completed`。继续请求会保持 HTTP 200。`curl -i` 会同时显示响应头和正文，方便核对状态码；本例的 HTTP 503 是预期的可重试响应，不表示服务启动失败。
 
-也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `2`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始，已保存配置不变。
+也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `1`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始并返回 HTTP 503，已保存配置不变。
 
 CLI 可查看当前服务的所有顺序播放配置和进度，也可重置此路由：
 
@@ -397,11 +442,12 @@ python -m mockdock --管理地址 http://127.0.0.1:8000 \
   --复位-顺序播放 'GET /api/jobs/{jobId}'
 ```
 
-运行下面的 Python 客户端命令，可验证它读取 `Retry-After` 并在两次 HTTP 503 后重试成功，预期第三次收到 HTTP 200 和 `completed`：
+下面的命令会先重置播放进度，再运行 Python 客户端，验证它读取 `Retry-After` 并在一次 HTTP 503 后重试成功，预期第二次收到 HTTP 200 和 `completed`：
 
 ```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 \
+  --复位-顺序播放 'GET /api/jobs/{jobId}'
 python3 - <<'PY'
-import json
 import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
@@ -427,7 +473,7 @@ for attempt in range(1, 4):
 PY
 ```
 
-播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是两次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
+播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是一次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
 
 ### 自动验证连续响应
 
@@ -438,6 +484,26 @@ python3 scripts/smoke_sequential_responses.py
 ```
 
 脚本会使用临时 OpenAPI 文件和本地可用端口自动启动 Mockdock，无需另行启动服务。它会验证首个任务请求返回 HTTP 503、后续请求返回 HTTP 200、完成后保持末步响应，并检查不同路由的播放进度互不影响、重置后从首步重新开始，以及未配置序列时仍使用默认响应。脚本结束时会关闭临时服务并清理文件。
+
+也可以运行包含浏览器管理页检查的完整响应序列冒烟。需要 Node.js，并在当前 Python 环境安装 Playwright 包；脚本会复用包内的 JavaScript 驱动，无需额外安装 Node.js 版 Playwright：
+
+```sh
+python -m pip install playwright
+python scripts/smoke_response_sequence.py
+```
+
+当前环境已通过 `PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright` 指向预装的 Chromium，请保留此设置，无需重新下载浏览器。其他环境也可以将该变量指向已有浏览器缓存；只有尚未安装 Chromium 时才需要另行准备浏览器。
+
+该脚本会先通过浏览器管理页配置响应顺序、发送请求并重置，再验证任务路由依次返回 HTTP 503、HTTP 200 和保持的 HTTP 200，重置后下一次请求再次返回 HTTP 503，并检查另一条路由的序列进度与默认响应不受影响。脚本会自动启动和关闭临时服务，不需要预先启动 Mockdock。成功输出如下，其中截图路径中的占位符会替换为实际临时目录和随机文件名：
+
+```text
+浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。
+PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP
+PASS: companion sequence progresses independently; default route is unchanged
+Response-sequence smoke passed; screenshot: <临时目录>/mockdock-response-sequence-<随机后缀>.png
+```
+
+截图在脚本结束后保留，可按最后一行打印的路径打开。失败时脚本会输出错误与可用的服务日志；若已生成浏览器截图，也会保留并打印截图路径。
 
 ## 查看与重放模拟请求
 
@@ -499,7 +565,7 @@ curl 'http://127.0.0.1:8000/api/books?source=journal-smoke' \
 node tests/browser/request-log-e2e-smoke.cjs
 ```
 
-该浏览器端到端测试需要安装 `tests/browser` 中的 Playwright 依赖和 Chromium 浏览器（首次配置可在该目录运行 `npm ci && npx playwright install chromium`）。也可运行独立的 Python HTTP 冒烟测试；它会启动临时 Mockdock 服务并验证管理页、真实请求记录及清空接口，无需预先启动服务：
+该浏览器端到端测试需要 `tests/browser` 中的 Playwright 依赖，当前环境已预装 Chromium。首次配置可在该目录运行 `npm ci`。也可运行独立的 Python HTTP 冒烟测试；它会启动临时 Mockdock 服务并验证管理页、真实请求记录及清空接口，无需预先启动服务：
 
 ```sh
 python3 scripts/smoke_request_history.py
@@ -637,12 +703,11 @@ curl 'http://127.0.0.1:8000/v1/orders?source=docs&dryRun=true' \
 
 例如，使用默认示例启动服务后，在 `/docs` 找到 `GET /api/books` 并点击“发送真实请求”，页面会直接向当前 Mock 服务发送请求并展示实际状态码、响应头和响应体。也可在 `POST /api/books` 卡片中编辑 JSON 请求体并发送。点击对应接口的“查看请求日志”，可展开检查服务实际收到的查询参数、请求头和请求体。
 
-真实端到端冒烟会启动 Mock 服务并通过浏览器分别发送 GET 和 POST，核对实际响应及页面内请求日志。安装浏览器测试依赖后可运行：
+真实端到端冒烟会启动 Mock 服务并通过浏览器分别发送 GET 和 POST，核对实际响应及页面内请求日志。当前环境已预装 Chromium，在 `tests/browser` 安装 Node.js 依赖后可运行：
 
 ```sh
 cd tests/browser
 npm ci
-npx playwright install chromium
 npm run smoke
 ```
 
@@ -1118,12 +1183,11 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ## 检查与测试
 
-项目支持 Python 3.10 及更高版本。为复现 GitHub Actions 检查，请使用 Python 3.12，在仓库根目录按以下顺序运行与 CI 完全一致的命令：
+项目支持 Python 3.10 及更高版本。使用预装 Chromium 的 Python 3.12 环境，可在仓库根目录按以下顺序运行检查：
 
 ```sh
 python -m pip install -e .
 python -m pip install playwright
-python -m playwright install --with-deps chromium
 python -m unittest discover -s tests -v
 python scripts/smoke_request_response_templates.py
 python scripts/smoke_request_body_scenarios.py
@@ -1138,6 +1202,7 @@ python scripts/smoke_response_delay_preview.py
 python scripts/smoke_ci_mock_response.py
 python scripts/smoke_conditional_mock_responses.py
 python scripts/smoke_sequential_responses.py
+python scripts/smoke_response_sequence.py
 python scripts/smoke_openapi_import.py
 python scripts/smoke_openapi_export.py
 python scripts/smoke_har_import.py
@@ -1145,11 +1210,10 @@ python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
 
-下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖。在仓库根目录执行：
+下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖，当前环境已预装 Chromium。在仓库根目录执行：
 
 ```sh
 cd tests/browser
 npm ci
-npx playwright install chromium
 npm run smoke
 ```

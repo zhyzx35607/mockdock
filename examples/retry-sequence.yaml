@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: 重试响应序列示例
   version: 1.0.0
-  description: 同一路由连续返回两次可重试的服务错误，随后返回作业完成响应。
+  description: 同一路由先返回一次可重试的服务错误，随后返回作业完成响应并保持成功状态。
 servers:
   - url: http://127.0.0.1:8000
 paths:
