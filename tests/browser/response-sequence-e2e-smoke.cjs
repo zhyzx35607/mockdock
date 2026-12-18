@@ -120,6 +120,19 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/1 次', '累计 1 次请求']);
 
+    await page.locator('#request-log-tab').click();
+    await page.waitForFunction(() => {
+      const latest = document.querySelector('#request-log-list .request-record');
+      return latest?.textContent.includes('temporarily-unavailable') &&
+        latest.textContent.includes('第 1 步 / 2');
+    });
+    const latestRequest = page.locator('#request-log-list .request-record').first();
+    await latestRequest.locator('summary').click();
+    const latestRequestText = await latestRequest.innerText();
+    assert.match(latestRequestText, /原始响应[\s\S]*"variant_id": "temporarily-unavailable"/);
+    assert.match(latestRequestText, /HTTP 503/);
+    assert.match(latestRequestText, /顺序播放进度[\s\S]*第 1 步 \/ 2/);
+
     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);
     assert.equal(serverErrors.length, 2, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -22,7 +23,6 @@ BROWSER_SMOKE = ROOT / "tests" / "browser" / "response-sequence-e2e-smoke.cjs"
 STARTUP_TIMEOUT_SECONDS = 15
 REQUEST_TIMEOUT_SECONDS = 5
 BROWSER_TIMEOUT_SECONDS = 90
-PLAYWRIGHT_VERSION = "1.65.2"
 RETRY_ROUTE = "GET /api/jobs/{jobId}"
 PAYMENT_ROUTE = "GET /api/payments/{paymentId}"
 HEALTH_ROUTE = "GET /api/health/{region}"
@@ -327,6 +327,12 @@ def install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
         raise RuntimeError("Node.js and npm are required for the browser smoke")
     if not BROWSER_SMOKE.is_file():
         raise RuntimeError(f"Browser smoke script not found: {BROWSER_SMOKE}")
+    try:
+        playwright_version = version("playwright")
+    except PackageNotFoundError as error:
+        raise RuntimeError(
+            "Python Playwright must be installed before the browser smoke"
+        ) from error
 
     prefix = scratch / "npm-prefix"
     environment = os.environ.copy()
@@ -341,7 +347,7 @@ def install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
             "--no-audit",
             "--no-fund",
             "--no-save",
-            f"playwright@{PLAYWRIGHT_VERSION}",
+            f"playwright@{playwright_version}",
         ],
         cwd=ROOT,
         env=environment,
