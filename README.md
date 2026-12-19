@@ -513,6 +513,17 @@ python scripts/smoke_retry_response_sequence.py
 
 脚本成功时会打印两次 503、持续 200、重置重放、路由及服务实例隔离均已验证，并给出浏览器截图和两个服务日志的临时路径。截图和日志在脚本结束后保留；失败时也会保留已有截图和服务日志。
 
+### 重试序列评审产物
+
+以下补丁完整记录任务基线 `13a11c2` 到前两次提交 `e94f4e8` 的差异（不含本评审产物）：[查看完整差异](artifacts/retry-response-sequence/task-baseline.patch)。差异包含工作流、既有 Python 测试和浏览器脚本；既有断言均保留，随两次失败重试场景调整了对应的次数预期。浏览器脚本通过管理页选择路由、编辑和保存顺序播放配置，再点击正式的试请求发送按钮发起 HTTP 请求。
+
+浏览器截图产物：
+
+- [已保存两次失败与成功响应配置](artifacts/retry-response-sequence/retry-response-sequence-saved-configuration.png)
+- [首次 HTTP 503 后的请求进度](artifacts/retry-response-sequence/retry-response-sequence-request-progress.png)
+- [重置后的播放进度](artifacts/retry-response-sequence/retry-response-sequence-reset.png)
+- [完整页面截图](artifacts/retry-response-sequence/retry-response-sequence.png)
+
 ## 查看与重放模拟请求
 
 Mockdock 会记录近期真实请求，包括已匹配模拟路由的请求，以及路径相同但查询参数或 HTTP 方法不匹配的请求。每个运行中的服务最多保留最近 200 条；管理页面自身的轮询不会记入记录。
