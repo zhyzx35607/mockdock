@@ -177,6 +177,99 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
             path += "/selected"
         return request(self.base_url + path, method, payload)
 
+    def route_delays(self, method="GET", payload=None):
+        return request(self.base_url + "/_mockdock/route-delays", method, payload)
+
+    def restart_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.server = create_server(self.spec_path, port=0)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def test_route_delay_api_contract_and_persistence(self):
+        status, _, body = self.route_delays()
+        self.assertEqual(status, 200, body)
+        saved_route = next(
+            route for route in json.loads(body)["routes"] if route["id"] == "GET /health"
+        )
+        self.assertFalse(saved_route["configured"])
+        self.assertEqual(saved_route["latency_ms"], 0)
+
+        status, _, body = self.route_delays(
+            "POST", {"route_id": "GET /health", "latency_ms": 120000}
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["latency_ms"], 120000)
+
+        for latency_ms in (-1, 120001, 1.5, True):
+            with self.subTest(latency_ms=latency_ms):
+                status, _, body = self.route_delays(
+                    "POST", {"route_id": "GET /health", "latency_ms": latency_ms}
+                )
+                self.assertEqual(status, 400, body)
+
+        status, _, body = self.route_delays(
+            "POST", {"route_id": "GET /missing", "latency_ms": 1}
+        )
+        self.assertEqual(status, 404, body)
+
+        status, _, body = self.route_delays()
+        saved_route = next(
+            route for route in json.loads(body)["routes"] if route["id"] == "GET /health"
+        )
+        self.assertTrue(saved_route["configured"])
+        self.assertEqual(saved_route["latency_ms"], 120000)
+
+        self.restart_server()
+        status, _, body = self.route_delays()
+        saved_route = next(
+            route for route in json.loads(body)["routes"] if route["id"] == "GET /health"
+        )
+        self.assertTrue(saved_route["configured"])
+        self.assertEqual(saved_route["latency_ms"], 120000)
+
+        status, _, body = self.route_delays("DELETE", {"route_id": "GET /health"})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)["deleted"])
+        status, _, body = self.route_delays()
+        saved_route = next(
+            route for route in json.loads(body)["routes"] if route["id"] == "GET /health"
+        )
+        self.assertFalse(saved_route["configured"])
+        self.assertEqual(saved_route["latency_ms"], 0)
+
+    def test_route_delay_applies_to_selected_response_before_sending(self):
+        status, _, body = self.route_delays(
+            "POST", {"route_id": "GET /health", "latency_ms": 100}
+        )
+        self.assertEqual(status, 200, body)
+        variant = {
+            "id": "route-delay-variant",
+            "name": "路由延迟场景",
+            "status": 200,
+            "body": {"ok": True, "mode": "route-delay"},
+            "latency_ms": 80,
+            "enabled": True,
+        }
+        status, _, body = self.manage(
+            "POST", {"route_id": "GET /health", "variant": variant}
+        )
+        self.assertEqual(status, 201, body)
+        started = time.monotonic()
+        status, headers, body = request(
+            self.base_url
+            + "/health?"
+            + urlencode({"__scenario": "route-delay-variant"})
+        )
+        elapsed_ms = (time.monotonic() - started) * 1000
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), variant["body"])
+        self.assertGreaterEqual(elapsed_ms, 150)
+        self.assertGreaterEqual(int(headers["X-Mockdock-Response-Time-Ms"]), 150)
+
     def test_latency_management_api_accepts_limits_and_rejects_invalid_values(self):
         route_id = "GET /health"
         valid_variants = [
