@@ -29,6 +29,19 @@ def index_html():
     #routes { max-height: calc(100vh - 130px); overflow: auto; padding: 8px; }
     .route-export-toolbar { padding: 10px 16px; border-bottom: 1px solid #edf0f2; }
     .route-export-toolbar > button { width: 100%; }
+    .route-collection-transfer { padding: 12px 16px; border-bottom: 1px solid #edf0f2; }
+    .route-collection-title, .route-collection-list-title { color: #344754; font-size: 12px; font-weight: 650; }
+    .route-collection-actions { display: grid; gap: 7px; margin-top: 9px; }
+    .route-collection-actions button { min-height: 34px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: inherit; font-size: 12px; cursor: pointer; }
+    .route-collection-actions button:hover:not(:disabled) { background: #f4f7f8; }
+    .route-collection-actions button:disabled { opacity: .55; cursor: not-allowed; }
+    .route-collection-actions input[type=file] { width: 100%; min-width: 0; color: #71808c; font-size: 11px; }
+    #route-collection-status { display: block; min-height: 18px; margin-top: 8px; color: #71808c; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+    .route-collection-list-title { margin: 10px 0 5px; }
+    #route-collection-routes { max-height: 150px; overflow: auto; }
+    .route-collection-item { display: flex; gap: 7px; padding: 6px 4px; border-top: 1px solid #f0f2f4; }
+    .route-collection-item .method { flex-basis: 39px; font-size: 10px; }
+    .route-collection-item .route-path { font-size: 11px; }
     #postman-export-panel { margin-top: 9px; }
     #openapi-export-status { display: block; margin-top: 8px; color: #71808c; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
     #openapi-export-status.warning { color: #8a5b12; }
@@ -631,6 +644,17 @@ def index_html():
         <button id="openapi-export-button" class="secondary" type="button">导出 OpenAPI</button>
         <span id="openapi-export-status" role="status" aria-live="polite"></span>
       </div>
+      <section class="route-collection-transfer" aria-labelledby="route-collection-title">
+        <div id="route-collection-title" class="route-collection-title">路由集合迁移</div>
+        <div class="route-collection-actions">
+          <button id="route-collection-export-button" type="button">导出路由集合 JSON</button>
+          <input id="route-collection-file" type="file" accept=".json,application/json" aria-label="选择要导入的路由集合 JSON 文件">
+          <button id="route-collection-import-button" type="button" disabled>导入路由集合</button>
+        </div>
+        <span id="route-collection-status" role="status" aria-live="polite">正在读取当前路由集合…</span>
+        <div class="route-collection-list-title">当前集合路由</div>
+        <div id="route-collection-routes" aria-label="当前路由集合路由"><div class="empty">正在读取路由集合…</div></div>
+      </section>
       <nav id="routes"><div class="empty">正在读取 OpenAPI 文档…</div></nav>
     </aside>
     <article id="detail">
@@ -795,6 +819,11 @@ def index_html():
     (() => {
       const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
       const routeList = document.querySelector('#routes');
+      const routeCollectionExportButton = document.querySelector('#route-collection-export-button');
+      const routeCollectionFile = document.querySelector('#route-collection-file');
+      const routeCollectionImportButton = document.querySelector('#route-collection-import-button');
+      const routeCollectionStatus = document.querySelector('#route-collection-status');
+      const routeCollectionRoutes = document.querySelector('#route-collection-routes');
       const postmanExportButton = document.querySelector('#export-postman-collection');
       const postmanExportPanel = document.querySelector('#postman-export-panel');
       const openapiExportButton = document.querySelector('#openapi-export-button');
@@ -971,6 +1000,118 @@ def index_html():
       let chosenHarFile = null;
       let harSelectionGeneration = 0;
       let curlRequest = null;
+
+      function routeCollectionItems(bundle) {
+        if (Array.isArray(bundle)) return bundle;
+        if (bundle && Array.isArray(bundle.routes)) return bundle.routes;
+        if (bundle && bundle.collection && Array.isArray(bundle.collection.routes)) return bundle.collection.routes;
+        return [];
+      }
+
+      function renderRouteCollectionRoutes(collectionRoutes) {
+        routeCollectionRoutes.replaceChildren();
+        if (!collectionRoutes.length) {
+          routeCollectionRoutes.append(el('div', '当前集合没有路由', 'empty'));
+          return;
+        }
+        collectionRoutes.forEach(route => {
+          const item = route && typeof route === 'object' && route.route && typeof route.route === 'object'
+            ? route.route
+            : route && typeof route === 'object' ? route : { path: String(route) };
+          const method = String(item.method || item.http_method || '路由').toUpperCase();
+          const path = item.path || item.url || item.name || item.id || '未命名路由';
+          const row = el('div', undefined, 'route-collection-item');
+          row.append(el('span', method, 'method'), el('span', String(path), 'route-path'));
+          routeCollectionRoutes.append(row);
+        });
+      }
+
+      async function routeCollectionJson(response) {
+        let result = null;
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) {
+          const message = result && (result.error || result.message);
+          throw new Error(typeof message === 'string' ? message : 'HTTP ' + response.status);
+        }
+        if (result === null) throw new Error('服务器未返回有效的 JSON');
+        return result;
+      }
+
+      async function loadRouteCollection() {
+        try {
+          const response = await fetch('/_mockdock/route-collection/export');
+          const bundle = await routeCollectionJson(response);
+          const collectionRoutes = routeCollectionItems(bundle);
+          renderRouteCollectionRoutes(collectionRoutes);
+          routeCollectionStatus.textContent = '已读取当前集合，共 ' + collectionRoutes.length + ' 条路由。';
+          routeCollectionStatus.className = '';
+        } catch (error) {
+          routeCollectionStatus.textContent = '读取失败：' + error.message;
+          routeCollectionStatus.className = 'error';
+          renderRouteCollectionRoutes([]);
+        }
+      }
+
+      routeCollectionExportButton.addEventListener('click', async () => {
+        routeCollectionExportButton.disabled = true;
+        routeCollectionStatus.textContent = '正在导出路由集合…';
+        routeCollectionStatus.className = '';
+        try {
+          const response = await fetch('/_mockdock/route-collection/export');
+          const bundle = await routeCollectionJson(response);
+          const collectionRoutes = routeCollectionItems(bundle);
+          renderRouteCollectionRoutes(collectionRoutes);
+          const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = downloadUrl;
+          link.download = 'mockdock-route-collection.json';
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          routeCollectionStatus.textContent = '已导出 JSON，共 ' + collectionRoutes.length + ' 条路由。';
+        } catch (error) {
+          routeCollectionStatus.textContent = '导出失败：' + error.message;
+          routeCollectionStatus.className = 'error';
+        } finally {
+          routeCollectionExportButton.disabled = false;
+        }
+      });
+
+      routeCollectionFile.addEventListener('change', () => {
+        const file = routeCollectionFile.files && routeCollectionFile.files[0];
+        routeCollectionImportButton.disabled = !file;
+        routeCollectionStatus.textContent = file ? '已选择文件：' + file.name : '请选择要导入的 JSON 文件。';
+        routeCollectionStatus.className = '';
+      });
+
+      routeCollectionImportButton.addEventListener('click', async () => {
+        const file = routeCollectionFile.files && routeCollectionFile.files[0];
+        if (!file) return;
+        routeCollectionImportButton.disabled = true;
+        routeCollectionStatus.textContent = '正在导入路由集合…';
+        routeCollectionStatus.className = '';
+        try {
+          const bundle = JSON.parse(await file.text());
+          const response = await fetch('/_mockdock/route-collection/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bundle)
+          });
+          const result = await routeCollectionJson(response);
+          if (!Array.isArray(result.routes)) throw new Error('服务器未返回导入后的路由列表');
+          renderRouteCollectionRoutes(result.routes);
+          const imported = Number.isFinite(result.imported) ? result.imported : result.routes.length;
+          routeCollectionStatus.textContent = '已导入 ' + imported + ' 条路由；当前集合共 ' + result.routes.length + ' 条。';
+          routeCollectionFile.value = '';
+        } catch (error) {
+          routeCollectionStatus.textContent = '导入失败：' + error.message;
+          routeCollectionStatus.className = 'error';
+        } finally {
+          routeCollectionImportButton.disabled = !(routeCollectionFile.files && routeCollectionFile.files.length);
+        }
+      });
 
       postmanExportButton.addEventListener('click', () => {
         if (!postmanExportPanel.firstChild) {
@@ -7068,6 +7209,7 @@ def index_html():
         status.className = 'playground-status';
       });
       renderSavedPlaygroundPayloads();
+      loadRouteCollection();
       loadDocument();
       loadWebhookConfig();
       refreshWebhookEvents();
