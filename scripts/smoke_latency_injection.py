@@ -19,6 +19,7 @@ STARTUP_TIMEOUT_SECONDS = 10
 ROUTE_ID = "GET /api/latency-injection"
 UNCONFIGURED_ROUTE_ID = "GET /api/latency-injection/unconfigured"
 DELAY_MS = 700
+UPDATED_DELAY_MS = 1400
 MINIMUM_DELAY_DIFFERENCE_MS = 500
 
 
@@ -323,6 +324,71 @@ def _check_browser_and_http(base_url: str) -> None:
                 assert int(control_headers.get("x-mockdock-response-time-ms", "0")) < DELAY_MS // 2, (
                     f"Unconfigured route unexpectedly incurred delay: {control_headers!r}"
                 )
+
+                latency_input = page.locator("#route-delay-panel input[type='number']")
+                latency_input.fill(str(UPDATED_DELAY_MS))
+                with page.expect_response(
+                    lambda response: response.url.rstrip("/").endswith(
+                        "/_mockdock/route-delays"
+                    )
+                    and response.request.method == "POST",
+                    timeout=10000,
+                ) as update_response_info:
+                    page.locator("#route-delay-panel").get_by_role(
+                        "button", name="保存延迟"
+                    ).click()
+                update_response = update_response_info.value
+                update_result = update_response.json()
+                assert update_response.status == 200, (
+                    f"UI could not update route latency: HTTP {update_response.status}, "
+                    f"{update_result!r}"
+                )
+                assert isinstance(update_result, dict) and update_result.get("latency_ms") == UPDATED_DELAY_MS, (
+                    f"UI saved an unexpected updated route delay: {update_result!r}"
+                )
+                page.wait_for_function(
+                    "document.querySelector('#route-delay-panel')?.textContent.includes('已保存并立即生效')",
+                    timeout=10000,
+                )
+                panel = page.locator("#route-delay-panel")
+                assert "当前延迟：1400 毫秒" in panel.locator('[role="status"]').first.inner_text(), (
+                    "Management UI did not show the updated delay"
+                )
+                updated = _route_delay(base_url, ROUTE_ID)
+                assert updated.get("configured") is True and updated.get("latency_ms") == UPDATED_DELAY_MS, (
+                    f"Updated route latency differs: {updated!r}"
+                )
+
+                updated_elapsed, updated_headers, updated_body = _measure_get(
+                    base_url, "/api/latency-injection"
+                )
+                updated_control_elapsed, updated_control_headers, updated_control_body = _measure_get(
+                    base_url, "/api/latency-injection/unconfigured"
+                )
+                assert updated_body == {"route": "delayed"}, (
+                    f"Unexpected updated route response: {updated_body!r}"
+                )
+                assert updated_control_body == {"route": "unconfigured"}, (
+                    f"Unexpected control response after update: {updated_control_body!r}"
+                )
+                assert updated_elapsed - updated_control_elapsed >= MINIMUM_DELAY_DIFFERENCE_MS, (
+                    "Updated route did not incur the expected real HTTP delay: "
+                    f"updated={updated_elapsed:.0f}ms, "
+                    f"control={updated_control_elapsed:.0f}ms"
+                )
+                assert int(updated_headers.get("x-mockdock-response-time-ms", "0")) >= UPDATED_DELAY_MS, (
+                    f"Updated HTTP response omitted the new delay: {updated_headers!r}"
+                )
+                assert int(updated_headers.get("x-mockdock-response-time-ms", "0")) - int(
+                    delayed_headers.get("x-mockdock-response-time-ms", "0")
+                ) >= MINIMUM_DELAY_DIFFERENCE_MS, (
+                    "Updated route timing did not increase by the configured amount: "
+                    f"before={delayed_headers!r}, after={updated_headers!r}"
+                )
+                assert int(updated_control_headers.get("x-mockdock-response-time-ms", "0")) < DELAY_MS // 2, (
+                    f"Unconfigured route unexpectedly incurred delay after update: {updated_control_headers!r}"
+                )
+
                 control_config = _route_delay(base_url, UNCONFIGURED_ROUTE_ID)
                 assert control_config.get("configured") is False, (
                     f"Control route became configured: {control_config!r}"
@@ -356,9 +422,9 @@ def _check_browser_and_http(base_url: str) -> None:
                 assert cleared_body == {"route": "delayed"}, (
                     f"Unexpected response after clearing delay: {cleared_body!r}"
                 )
-                assert delayed_elapsed - cleared_elapsed >= MINIMUM_DELAY_DIFFERENCE_MS, (
+                assert updated_elapsed - cleared_elapsed >= MINIMUM_DELAY_DIFFERENCE_MS, (
                     "Clearing did not remove real HTTP delay: "
-                    f"before={delayed_elapsed:.0f}ms, after={cleared_elapsed:.0f}ms"
+                    f"before={updated_elapsed:.0f}ms, after={cleared_elapsed:.0f}ms"
                 )
                 assert int(cleared_headers.get("x-mockdock-response-time-ms", "0")) < DELAY_MS // 2, (
                     f"Server still applied a delay after clearing: {cleared_headers!r}"
