@@ -847,6 +847,7 @@ def index_html():
       let sequenceDraft = [];
       let savedSequences = [];
       let responseVariants = new Map();
+      let routeDelays = new Map();
       let responseTemplates = new Map();
       let orderedPlaybackRoutes = new Map();
       const orderedPlaybackDrafts = new Map();
@@ -858,6 +859,7 @@ def index_html():
       const creatingVariantFor = new Set();
       const responseVariantEditSelections = new Map();
       let responseVariantLoadError = '';
+      let routeDelayLoadError = '';
       let responseTemplateLoadError = '';
       let orderedPlaybackLoadError = '';
       let requestRuleLoadError = '';
@@ -3812,6 +3814,134 @@ def index_html():
         return route.id || route.method.toUpperCase() + ' ' + route.path;
       }
 
+      async function routeDelayApi(options) {
+        const response = await fetch('/_mockdock/route-delays', options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      async function refreshRouteDelays() {
+        const result = await routeDelayApi();
+        routeDelays = new Map((result.routes || []).map(item => [item.id, {
+          configured: item.configured === true,
+          latency_ms: item.latency_ms ?? 0
+        }]));
+        routeDelayLoadError = '';
+      }
+
+      function refreshRouteDelayPanel(route, notice = '', failed = false) {
+        const current = document.querySelector('#route-delay-panel');
+        if (current && routes[active] === route) {
+          current.replaceWith(renderRouteDelayPanel(route, notice, failed));
+        }
+      }
+
+      function renderRouteDelayPanel(route, notice = '', failed = false) {
+        const routeId = routeIdentity(route);
+        const saved = routeDelays.get(routeId);
+        const panel = el('section', undefined, 'variant-panel');
+        panel.id = 'route-delay-panel';
+        panel.append(el('h2', '固定响应延迟', 'section-title'));
+
+        const routeSelect = el('select');
+        routeSelect.setAttribute('aria-label', '选择要设置延迟的路由');
+        routes.forEach((item, index) => {
+          const option = el('option', item.method.toUpperCase() + ' ' + item.path);
+          option.value = String(index);
+          option.selected = item === route;
+          routeSelect.append(option);
+        });
+        routeSelect.value = String(routes.indexOf(route));
+        routeSelect.addEventListener('change', () => showRoute(Number(routeSelect.value)));
+        panel.append(field('路由', routeSelect, '也可从左侧路由列表切换'));
+
+        const latencyInput = el('input');
+        latencyInput.type = 'number';
+        latencyInput.min = '0';
+        latencyInput.max = '120000';
+        latencyInput.step = '1';
+        latencyInput.value = String(saved ? saved.latency_ms : 0);
+        panel.append(field('固定延迟（毫秒）', latencyInput, '请输入 0–120000 之间的整数'));
+
+        const current = el('p', saved && saved.configured
+          ? '当前延迟：' + saved.latency_ms + ' 毫秒'
+          : '当前延迟：未设置', 'variant-status');
+        current.setAttribute('role', 'status');
+        panel.append(current);
+
+        const status = el('p', notice || (routeDelayLoadError ? '读取路由延迟失败：' + routeDelayLoadError : ''), 'variant-status' + (failed || Boolean(routeDelayLoadError) ? ' error' : ''));
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        panel.append(status);
+
+        const actions = el('div', undefined, 'variant-actions');
+        const save = el('button', '保存延迟', 'send');
+        save.type = 'button';
+        const clear = el('button', '清除延迟', 'secondary');
+        clear.type = 'button';
+        clear.disabled = !(saved && saved.configured);
+        actions.append(save, clear);
+        panel.append(actions);
+
+        save.addEventListener('click', async () => {
+          const valueText = latencyInput.value.trim();
+          const latency = Number(valueText);
+          if (!valueText || !Number.isInteger(latency)) {
+            status.textContent = '延迟必须是整数毫秒';
+            status.className = 'variant-status error';
+            return;
+          }
+          if (latency < 0) {
+            status.textContent = '延迟不能为负数';
+            status.className = 'variant-status error';
+            return;
+          }
+          if (latency > 120000) {
+            status.textContent = '延迟不能超过 120000 毫秒';
+            status.className = 'variant-status error';
+            return;
+          }
+          save.disabled = true;
+          clear.disabled = true;
+          try {
+            await routeDelayApi({
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId, latency_ms: latency })
+            });
+            routeDelays.set(routeId, { configured: true, latency_ms: latency });
+            refreshRouteDelayPanel(route, '路由固定延迟已保存并立即生效');
+          } catch (error) {
+            status.textContent = '保存失败：' + error.message;
+            status.className = 'variant-status error';
+            save.disabled = false;
+            clear.disabled = !(saved && saved.configured);
+          }
+        });
+
+        clear.addEventListener('click', async () => {
+          clear.disabled = true;
+          save.disabled = true;
+          try {
+            await routeDelayApi({
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ route_id: routeId })
+            });
+            routeDelays.delete(routeId);
+            refreshRouteDelayPanel(route, '路由固定延迟已清除');
+          } catch (error) {
+            status.textContent = '清除失败：' + error.message;
+            status.className = 'variant-status error';
+            clear.disabled = false;
+            save.disabled = false;
+          }
+        });
+        return panel;
+      }
+
       function importedRoute(route) {
         const matchQuery = route.match_query || {};
         const summary = 'HAR 导入接口 · HTTP ' + route.status;
@@ -5786,6 +5916,7 @@ def index_html():
           renderShareActions(route.method, route.path, route.match_query),
           renderPostmanExportActions([routeIdentity(route)], 'Mockdock - ' + route.method.toUpperCase() + ' ' + route.path)
         );
+        detail.append(renderRouteDelayPanel(route));
         detail.append(renderResponseVariantPanel(route, responseVariantLoadError ? '读取响应变体配置失败：' + responseVariantLoadError : '', Boolean(responseVariantLoadError)));
         detail.append(renderOrderedPlaybackPanel(route));
         detail.append(renderRequestResponseRulesPanel(route, requestRuleNotice || (requestRuleLoadError ? '读取请求响应规则失败：' + requestRuleLoadError : ''), Boolean(requestRuleLoadError)));
@@ -6779,6 +6910,11 @@ def index_html():
             responseVariantLoadError = '';
           } catch (error) {
             responseVariantLoadError = error.message;
+          }
+          try {
+            await refreshRouteDelays();
+          } catch (error) {
+            routeDelayLoadError = error.message;
           }
           try {
             const ruleResult = await requestResponseRuleApi();

@@ -52,6 +52,7 @@ from mockdock.workbuddy import WorkBuddyStore, build_chat_completion_response
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 REQUEST_LOG_LIMIT = 200
 REQUEST_LOG_BODY_LIMIT = 64 * 1024
+MAX_ROUTE_DELAY_MS = 120000
 _BINARY_REQUEST_MIME_TYPES = {
     "application/octet-stream",
     "application/pdf",
@@ -560,6 +561,52 @@ def _persist_curl_routes(store_path: Path | None, routes: list[dict[str, Any]]) 
     return str(store_path)
 
 
+def _load_route_delays(
+    store_path: Path | None, routes: list[dict[str, Any]]
+) -> dict[str, int]:
+    if store_path is None or not store_path.is_file():
+        return {}
+    with store_path.open("r", encoding="utf-8") as handle:
+        saved = json.load(handle)
+    if not isinstance(saved, dict) or not isinstance(saved.get("routes"), dict):
+        raise ValueError(f"路由延迟文件格式无效：{store_path}")
+    known_route_ids = {route_id(route) for route in routes}
+    delays = {}
+    for identifier, latency_ms in saved["routes"].items():
+        if identifier not in known_route_ids:
+            continue
+        if (
+            isinstance(latency_ms, bool)
+            or not isinstance(latency_ms, int)
+            or not 0 <= latency_ms <= MAX_ROUTE_DELAY_MS
+        ):
+            raise ValueError(f"路由延迟文件包含无效延迟：{identifier}")
+        delays[identifier] = latency_ms
+    return delays
+
+
+def _persist_route_delays(
+    store_path: Path | None, delays: dict[str, int]
+) -> None:
+    if store_path is None:
+        return
+    payload = json.dumps({"routes": delays}, ensure_ascii=False, indent=2)
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    handle_fd, temporary_name = tempfile.mkstemp(
+        prefix=store_path.name + ".", suffix=".tmp", dir=store_path.parent
+    )
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+        os.replace(temporary_name, store_path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def _import_route(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("导入路由必须是对象")
@@ -831,6 +878,13 @@ def _handler(
     ]
     openapi_routes.extend(imported_routes + curl_routes)
     variant_store = ResponseVariantStore(openapi_routes, response_variants_path)
+    route_delays_path = (
+        response_variants_path.with_suffix(".route-delays.json")
+        if response_variants_path is not None
+        else None
+    )
+    route_delays = _load_route_delays(route_delays_path, openapi_routes + har_routes)
+    route_delays_lock = threading.RLock()
     rules_path = (
         response_variants_path.with_suffix(".request-response-rules.json")
         if response_variants_path is not None
@@ -1583,6 +1637,81 @@ def _handler(
                 self._send_json({"error": f"无法保存响应模板：{error}"}, 500)
                 return True
             self._send_json({"route_id": identifier, **config})
+            return True
+
+        def _route_delays_api(self, path: str, method: str) -> bool:
+            base_path = "/_mockdock/route-delays"
+            if path != base_path:
+                return False
+            if method == "GET":
+                with route_delays_lock:
+                    listed_routes = [
+                        {
+                            "id": route_id(route),
+                            "method": route["method"],
+                            "path": route["path"],
+                            "summary": route.get("summary"),
+                            "configured": route_id(route) in route_delays,
+                            "latency_ms": route_delays.get(route_id(route), 0),
+                        }
+                        for route in routes
+                    ]
+                self._send_json({"routes": listed_routes})
+                return True
+            if method not in {"POST", "DELETE"}:
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            identifier = payload.get("route_id")
+            if not isinstance(identifier, str) or not identifier.strip():
+                self._send_json({"error": "route_id 必须是非空字符串"}, 400)
+                return True
+            identifier = identifier.strip()
+            matching_route = next(
+                (route for route in routes if route_id(route) == identifier), None
+            )
+            if matching_route is None:
+                self._send_json({"error": f"未找到路由：{identifier}"}, 404)
+                return True
+            if method == "POST":
+                latency_ms = payload.get("latency_ms")
+                if isinstance(latency_ms, bool) or not isinstance(latency_ms, int):
+                    self._send_json({"error": "latency_ms 必须是整数"}, 400)
+                    return True
+                if latency_ms < 0:
+                    self._send_json({"error": "latency_ms 不能小于 0"}, 400)
+                    return True
+                if latency_ms > MAX_ROUTE_DELAY_MS:
+                    self._send_json(
+                        {"error": f"latency_ms 不能超过 {MAX_ROUTE_DELAY_MS} 毫秒"},
+                        400,
+                    )
+                    return True
+            with route_delays_lock:
+                updated_delays = dict(route_delays)
+                if method == "POST":
+                    updated_delays[identifier] = latency_ms
+                else:
+                    updated_delays.pop(identifier, None)
+                try:
+                    _persist_route_delays(route_delays_path, updated_delays)
+                except OSError as error:
+                    self._send_json({"error": f"无法保存路由延迟配置：{error}"}, 500)
+                    return True
+                route_delays.clear()
+                route_delays.update(updated_delays)
+            self._send_json(
+                {"route_id": identifier, "latency_ms": latency_ms}
+                if method == "POST"
+                else {"route_id": identifier, "latency_ms": 0, "deleted": True}
+            )
             return True
 
         def _request_response_rules_api(self, path: str, method: str) -> bool:
@@ -3066,6 +3195,8 @@ def _handler(
                 return
             if self._ordered_response_playback_api(path, method):
                 return
+            if self._route_delays_api(path, method):
+                return
             if self._response_variants_api(path, method):
                 return
             if self._webhook_capture_api(path, method):
@@ -3656,9 +3787,11 @@ def _handler(
                                 }
                             )
                 response["headers"] = response_headers
-                latency_ms = response.get("latency_ms", 0)
-                if latency_ms:
-                    time.sleep(latency_ms / 1000)
+                with route_delays_lock:
+                    route_delay_ms = route_delays.get(route_id(route), 0)
+                total_latency_ms = response.get("latency_ms", 0) + route_delay_ms
+                if total_latency_ms:
+                    time.sleep(total_latency_ms / 1000)
                 playground.dispatch(
                     {
                         "method": method,
