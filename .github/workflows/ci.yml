@@ -35,6 +35,7 @@ jobs:
       - run: python scripts/smoke_conditional_mock_responses.py
       - run: python scripts/smoke_sequential_responses.py
       - run: python scripts/smoke_response_sequence.py
+      - run: python scripts/smoke_retry_response_sequence.py
       - run: python scripts/smoke_openapi_import.py
       - run: python scripts/smoke_openapi_export.py
       - run: python scripts/smoke_har_import.py

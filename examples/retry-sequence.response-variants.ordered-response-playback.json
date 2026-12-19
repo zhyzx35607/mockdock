@@ -4,7 +4,7 @@
       "steps": [
         {
           "variant_id": "temporarily-unavailable",
-          "repeat": 1
+          "repeat": 2
         },
         {
           "variant_id": "completed",
