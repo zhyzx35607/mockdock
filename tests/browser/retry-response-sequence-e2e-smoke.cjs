@@ -5,6 +5,9 @@ const { chromium } = require(process.env.MOCKDOCK_PLAYWRIGHT_MODULE || 'playwrig
 
 const baseUrl = process.env.MOCKDOCK_BASE_URL;
 const screenshotPath = process.env.MOCKDOCK_SCREENSHOT;
+const configurationScreenshotPath = process.env.MOCKDOCK_CONFIGURATION_SCREENSHOT;
+const progressScreenshotPath = process.env.MOCKDOCK_PROGRESS_SCREENSHOT;
+const resetScreenshotPath = process.env.MOCKDOCK_RESET_SCREENSHOT;
 const routePath = '/api/jobs/{jobId}';
 const requestPath = '/api/jobs/job-482';
 const temporaryFailure = {
@@ -25,6 +28,9 @@ const completed = {
 function requireEnvironment() {
   assert(baseUrl, 'MOCKDOCK_BASE_URL must point to the already-running Mockdock service');
   assert(screenshotPath, 'MOCKDOCK_SCREENSHOT must specify where to save the browser screenshot');
+  assert(configurationScreenshotPath, 'MOCKDOCK_CONFIGURATION_SCREENSHOT must specify where to save the configuration screenshot');
+  assert(progressScreenshotPath, 'MOCKDOCK_PROGRESS_SCREENSHOT must specify where to save the progress screenshot');
+  assert(resetScreenshotPath, 'MOCKDOCK_RESET_SCREENSHOT must specify where to save the reset screenshot');
   const parsedBaseUrl = new URL(baseUrl);
   assert(['http:', 'https:'].includes(parsedBaseUrl.protocol), 'MOCKDOCK_BASE_URL must use HTTP or HTTPS');
 }
@@ -41,9 +47,9 @@ async function waitForProgress(page, parts) {
   }
 }
 
-async function saveScreenshot(page) {
-  fs.mkdirSync(path.dirname(path.resolve(screenshotPath)), { recursive: true });
-  await page.screenshot({ path: path.resolve(screenshotPath), fullPage: true });
+async function saveScreenshot(page, destination = screenshotPath) {
+  fs.mkdirSync(path.dirname(path.resolve(destination)), { recursive: true });
+  await page.screenshot({ path: path.resolve(destination), fullPage: true });
 }
 
 async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId, expectedHeaders = {}) {
@@ -128,11 +134,17 @@ async function editVariantThroughPage(page, stepIndex, status, headers, body) {
     await page.locator('#ordered-playback-save').click();
     await page.locator('#ordered-playback-status').getByText('顺序播放已保存').waitFor();
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次']);
+    assert.equal(await page.locator('#ordered-playback-variant-0').inputValue(), 'temporarily-unavailable');
+    assert.equal(await page.locator('#ordered-playback-repeat-0').inputValue(), '2');
+    assert.equal(await page.locator('#ordered-playback-variant-1').inputValue(), 'completed');
+    assert.equal(await page.locator('#ordered-playback-repeat-1').inputValue(), '1');
     assert.equal(await page.locator('#scenario-select').inputValue(), '');
+    await saveScreenshot(page, configurationScreenshotPath);
 
     await page.locator('input[data-name="jobId"]').fill('job-482');
     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable', { 'Retry-After': '1' });
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
+    await saveScreenshot(page, progressScreenshotPath);
     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable', { 'Retry-After': '1' });
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 2/2 次', '累计 2 次请求']);
     await sendViaPage(page, 200, completed, 'completed', { 'X-Job-State': 'completed' });
@@ -143,6 +155,7 @@ async function editVariantThroughPage(page, stepIndex, status, headers, body) {
     await page.locator('#ordered-playback-reset').click();
     await page.locator('#ordered-playback-status').getByText('播放进度已重置').waitFor();
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '累计 0 次请求']);
+    await saveScreenshot(page, resetScreenshotPath);
     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable', { 'Retry-After': '1' });
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
 
@@ -165,7 +178,10 @@ async function editVariantThroughPage(page, stepIndex, status, headers, body) {
     assert(serverErrors.every(error => error.status === 503 && new URL(error.url).pathname === requestPath));
 
     await saveScreenshot(page);
-    console.log('浏览器端到端烟测通过：保存两次失败序列、重试成功、保持末步并重置。');
+    console.log('浏览器端到端烟测通过：保存两次失败序列、查看 1/2 进度、重试成功、保持末步并重置为 0/2。');
+    console.log(`浏览器截图（已保存配置）：${configurationScreenshotPath}`);
+    console.log(`浏览器截图（请求进度）：${progressScreenshotPath}`);
+    console.log(`浏览器截图（重置后）：${resetScreenshotPath}`);
   } catch (error) {
     if (page && !page.isClosed()) {
       try {
