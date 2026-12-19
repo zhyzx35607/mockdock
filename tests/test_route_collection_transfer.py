@@ -188,8 +188,9 @@ class RouteCollectionTransferTest(unittest.TestCase):
         self.assertEqual(import_status, 200)
         self.assertEqual(imported["imported"], 1)
         self.assertIsInstance(imported["routes"], list)
-        self.assertEqual(len(imported["routes"]), 1)
+        self.assertEqual(len(imported["routes"]), 2)
         self.assertIn("/api/copied", json.dumps(imported["routes"]))
+        self.assertIn("/api/target-only", json.dumps(imported["routes"]))
         self.assertEqual(
             request_json(target_url + "/api/copied"), (202, alternate_body)
         )
@@ -198,7 +199,9 @@ class RouteCollectionTransferTest(unittest.TestCase):
             (203, matched_body),
         )
         _, routes = request_json(target_url + "/_mockdock/routes")
-        self.assertIn(route_id, [route["id"] for route in routes["routes"]])
+        route_ids = [route["id"] for route in routes["routes"]]
+        self.assertIn(route_id, route_ids)
+        self.assertIn("GET /api/target-only", route_ids)
 
     def test_import_rejects_malformed_bundle_without_changing_routes(self):
         base_url = self.start_server("malformed", TARGET_SPEC)

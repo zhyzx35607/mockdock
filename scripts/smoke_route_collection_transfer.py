@@ -132,6 +132,15 @@ def _transfer(source_url: str, destination_url: str) -> None:
             f"源服务路由响应异常：HTTP {source_status}，{source_response!r}"
         )
 
+    destination_marker = {"destination": True}
+    marker_status, marker_response = _json_request(
+        destination_url + "/api/destination-marker"
+    )
+    if marker_status != 202 or marker_response != destination_marker:
+        raise AssertionError(
+            f"目标服务初始路由响应异常：HTTP {marker_status}，{marker_response!r}"
+        )
+
     export_status, bundle = _json_request(
         source_url + "/_mockdock/route-collection/export"
     )
@@ -161,6 +170,14 @@ def _transfer(source_url: str, destination_url: str) -> None:
     if response_status != 202 or response_body != EXPECTED_RESPONSE:
         raise AssertionError(
             f"目标服务导入路由响应异常：HTTP {response_status}，{response_body!r}"
+        )
+
+    marker_status, marker_response = _json_request(
+        destination_url + "/api/destination-marker"
+    )
+    if marker_status != 202 or marker_response != destination_marker:
+        raise AssertionError(
+            f"导入后目标服务原有路由异常：HTTP {marker_status}，{marker_response!r}"
         )
 
 

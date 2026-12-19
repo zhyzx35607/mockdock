@@ -136,27 +136,43 @@ function captureBrowserErrors(page, label, errors) {
     await targetRoute.waitFor({ state: 'visible' });
     assert.equal(await targetPage.locator('#route-collection-routes .route-collection-item').count(), 1);
 
-    await targetPage.locator('#route-collection-file').setInputFiles(bundlePath);
+    const routeCollectionFile = targetPage.locator('#route-collection-file');
+    await routeCollectionFile.setInputFiles(bundlePath);
     const importButton = targetPage.locator('#route-collection-import-button');
     await importButton.waitFor({ state: 'enabled' });
     await importButton.click();
-    await targetPage.locator('#route-collection-status').getByText(/已导入 1 条路由/).waitFor();
+    const routeCollectionStatus = targetPage.locator('#route-collection-status');
+    await routeCollectionStatus.getByText(/已导入 1 条路由；当前集合共 2 条。/).waitFor();
     const importedRoute = targetPage.locator('#route-collection-routes .route-collection-item')
       .filter({ hasText: sourcePath });
     await importedRoute.waitFor({ state: 'visible' });
-    assert.equal(await targetPage.locator('#route-collection-routes .route-collection-item').count(), 1);
+    await targetRoute.waitFor({ state: 'visible' });
+    assert.equal(await targetPage.locator('#route-collection-routes .route-collection-item').count(), 2);
+    await targetPage.waitForFunction(() => {
+      const file = document.querySelector('#route-collection-file');
+      const button = document.querySelector('#route-collection-import-button');
+      return file && file.files.length === 0 && button && button.disabled;
+    });
+    assert.equal(await routeCollectionFile.evaluate(file => file.files.length), 0);
+    assert.equal(await importButton.isDisabled(), true);
 
     const registeredRoutes = await targetPage.evaluate(async () => {
       const response = await fetch('/_mockdock/routes');
       if (!response.ok) throw new Error(`HTTP ${response.status} reading route list`);
       return response.json();
     });
+    assert(registeredRoutes.routes.some(route => route.id === `GET ${targetPath}`));
     assert(registeredRoutes.routes.some(route => route.id === `GET ${sourcePath}`));
-    const response = await targetPage.evaluate(async routePath => {
+    const importedResponse = await targetPage.evaluate(async routePath => {
       const result = await fetch(routePath);
       return { status: result.status, body: await result.json() };
     }, sourcePath);
-    assert.deepEqual(response, { status: 200, body: sourceBody });
+    assert.deepEqual(importedResponse, { status: 200, body: sourceBody });
+    const originalResponse = await targetPage.evaluate(async routePath => {
+      const result = await fetch(routePath);
+      return { status: result.status, body: await result.json() };
+    }, targetPath);
+    assert.deepEqual(originalResponse, { status: 200, body: { target: true } });
     assert.deepEqual(browserErrors, [], 'route collection pages should not emit browser or server errors');
 
     console.log('Route-collection transfer E2E smoke passed: export, file import, and destination route listing.');
