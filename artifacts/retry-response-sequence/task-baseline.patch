@@ -1,0 +1,1138 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index e809ed0..2cc09d0 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -35,6 +35,7 @@ jobs:
+       - run: python scripts/smoke_conditional_mock_responses.py
+       - run: python scripts/smoke_sequential_responses.py
+       - run: python scripts/smoke_response_sequence.py
++      - run: python scripts/smoke_retry_response_sequence.py
+       - run: python scripts/smoke_openapi_import.py
+       - run: python scripts/smoke_openapi_export.py
+       - run: python scripts/smoke_har_import.py
+diff --git a/README.md b/README.md
+index 6b77549..c2bb795 100644
+--- a/README.md
++++ b/README.md
+@@ -115,7 +115,7 @@ python scripts/smoke_conditional_mock_responses.py
+ ## 功能与文档导航
+ 
+ - [命令行帮助](#命令行帮助) 与 [管理页面文案与操作](#管理页面文案与操作)：核对参数别名、页面入口和常用按钮。
+-- [复制即跑的 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看响应与播放进度。
++- [复制即跑的 503 → 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看两次失败后恢复成功的响应与播放进度。
+ - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
+ - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，导出选中记录为 HAR，编辑请求并重放，对比原始响应和重放响应。
+ - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
+@@ -411,7 +411,7 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --
+ 
+ ### 演示失败后重试成功
+ 
+-**复制即跑：HTTP 503 → HTTP 200。** 先按[安装并启动](#安装并启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。
++**复制即跑：HTTP 503 → HTTP 503 → HTTP 200。** 先按[安装并启动](#安装并启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。
+ 
+ **终端 1：启动服务。** 若已有服务占用 `8000` 端口，请先按 `Ctrl+C` 停止，再在仓库根目录运行以下命令，并保持此终端运行：
+ 
+@@ -419,20 +419,31 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --
+ python -m mockdock --文档 examples/retry-sequence.yaml --主机 127.0.0.1 --端口 8000
+ ```
+ 
+-服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 首次返回 HTTP 503（`temporarily-unavailable`），随后返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。
++服务启动时会读取示例中的默认配置：`GET /api/jobs/{jobId}` 连续两次返回 HTTP 503（`temporarily-unavailable`），随后返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。失败步骤重复两次，成功步骤返回一次；之后的请求继续返回 HTTP 200。
+ 
+-**终端 2：重置并发送两次请求。** 在仓库根目录打开另一个终端，激活同一虚拟环境后复制执行。先重置进度，即使之前已在页面或命令行请求过此路由，也能从 HTTP 503 开始：
++**终端 2：重置并连续请求。** 在仓库根目录打开另一个终端，激活同一虚拟环境后复制执行。先重置进度，即使之前已在页面或命令行请求过此路由，也能从 HTTP 503 开始：
+ 
+ ```sh
+ python -m mockdock --管理地址 http://127.0.0.1:8000 \
+   --复位-顺序播放 'GET /api/jobs/{jobId}'
+ curl -i http://127.0.0.1:8000/api/jobs/job-482
+ curl -i http://127.0.0.1:8000/api/jobs/job-482
++curl -i http://127.0.0.1:8000/api/jobs/job-482
++curl -i http://127.0.0.1:8000/api/jobs/job-482
+ ```
+ 
+-预期结果：第一次请求返回 HTTP 503，响应头包含 `Retry-After: 1`，正文中的 `error` 为 `JOB_SERVICE_UNAVAILABLE`；第二次返回 HTTP 200，正文中的 `status` 为 `completed`。继续请求会保持 HTTP 200。`curl -i` 会同时显示响应头和正文，方便核对状态码；本例的 HTTP 503 是预期的可重试响应，不表示服务启动失败。
++预期状态码依次为 HTTP 503、HTTP 503、HTTP 200、HTTP 200。前两次响应头包含 `Retry-After: 1`，正文中的 `error` 为 `JOB_SERVICE_UNAVAILABLE`；后两次正文中的 `status` 为 `completed`。末步会持续保持 HTTP 200。`curl -i` 会同时显示响应头和正文，方便核对状态码；本例中的 HTTP 503 是预期的可重试响应，不表示服务启动失败。
++
++也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。要演示连续两次失败后成功，依次选择 `temporarily-unavailable` 并设重复次数为 `2`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。配置保存后，点击“重置播放进度”，再连续发送四次请求：
++
++```sh
++curl -i http://127.0.0.1:8000/api/jobs/job-482
++curl -i http://127.0.0.1:8000/api/jobs/job-482
++curl -i http://127.0.0.1:8000/api/jobs/job-482
++curl -i http://127.0.0.1:8000/api/jobs/job-482
++```
+ 
+-也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `1`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始并返回 HTTP 503，已保存配置不变。
++预期状态码依次为 HTTP 503、HTTP 503、HTTP 200、HTTP 200。前两次响应的 `error` 为 `JOB_SERVICE_UNAVAILABLE`，后两次响应的 `status` 为 `completed`。网页面板会显示当前步骤、本步已返回次数和累计请求次数；保存顺序会从第 1 步重新开始，重置播放进度也会让下一次真实请求从第 1 步开始。
+ 
+ CLI 可查看当前服务的所有顺序播放配置和进度，也可重置此路由：
+ 
+@@ -442,7 +453,7 @@ python -m mockdock --管理地址 http://127.0.0.1:8000 \
+   --复位-顺序播放 'GET /api/jobs/{jobId}'
+ ```
+ 
+-下面的命令会先重置播放进度，再运行 Python 客户端，验证它读取 `Retry-After` 并在一次 HTTP 503 后重试成功，预期第二次收到 HTTP 200 和 `completed`：
++按上面的网页设置把 `temporarily-unavailable` 的重复次数设为 `2` 后，下面的命令会先重置播放进度，再运行 Python 客户端，验证它读取 `Retry-After` 并在两次 HTTP 503 后重试成功，预期第三次收到 HTTP 200 和 `completed`：
+ 
+ ```sh
+ python -m mockdock --管理地址 http://127.0.0.1:8000 \
+@@ -473,7 +484,7 @@ for attempt in range(1, 4):
+ PY
+ ```
+ 
+-播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是一次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
++播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后会继续使用已保存的重复次数和结束方式，播放进度则从第一步重新开始。示例文件初始配置为两次 503、一次 200 并保持末步。
+ 
+ ### 自动验证连续响应
+ 
+@@ -492,18 +503,15 @@ python -m pip install playwright
+ python scripts/smoke_response_sequence.py
+ ```
+ 
+-当前环境已通过 `PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright` 指向预装的 Chromium，请保留此设置，无需重新下载浏览器。其他环境也可以将该变量指向已有浏览器缓存；只有尚未安装 Chromium 时才需要另行准备浏览器。
++当前环境已预装 Chromium。若当前环境尚未安装 Chromium，可运行 `python -m playwright install chromium` 下载浏览器。
+ 
+-该脚本会先通过浏览器管理页配置响应顺序、发送请求并重置，再验证任务路由依次返回 HTTP 503、HTTP 200 和保持的 HTTP 200，重置后下一次请求再次返回 HTTP 503，并检查另一条路由的序列进度与默认响应不受影响。脚本会自动启动和关闭临时服务，不需要预先启动 Mockdock。成功输出如下，其中截图路径中的占位符会替换为实际临时目录和随机文件名：
++要完整验证“网页配置两次失败、末步保持、重置后重放”，运行专用冒烟脚本。它会启动正式 Mockdock 服务，通过浏览器保存和重置配置，再启动第二个服务实例加载已保存配置，并用真实 HTTP 请求核对状态码、响应头和正文：
+ 
+ ```text
+-浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。
+-PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP
+-PASS: companion sequence progresses independently; default route is unchanged
+-Response-sequence smoke passed; screenshot: <临时目录>/mockdock-response-sequence-<随机后缀>.png
++python scripts/smoke_retry_response_sequence.py
+ ```
+ 
+-截图在脚本结束后保留，可按最后一行打印的路径打开。失败时脚本会输出错误与可用的服务日志；若已生成浏览器截图，也会保留并打印截图路径。
++脚本成功时会打印两次 503、持续 200、重置重放、路由及服务实例隔离均已验证，并给出浏览器截图和两个服务日志的临时路径。截图和日志在脚本结束后保留；失败时也会保留已有截图和服务日志。
+ 
+ ## 查看与重放模拟请求
+ 
+@@ -1203,6 +1211,7 @@ python scripts/smoke_ci_mock_response.py
+ python scripts/smoke_conditional_mock_responses.py
+ python scripts/smoke_sequential_responses.py
+ python scripts/smoke_response_sequence.py
++python scripts/smoke_retry_response_sequence.py
+ python scripts/smoke_openapi_import.py
+ python scripts/smoke_openapi_export.py
+ python scripts/smoke_har_import.py
+diff --git a/examples/retry-sequence.response-variants.ordered-response-playback.json b/examples/retry-sequence.response-variants.ordered-response-playback.json
+index 61dbe6a..e0b5094 100644
+--- a/examples/retry-sequence.response-variants.ordered-response-playback.json
++++ b/examples/retry-sequence.response-variants.ordered-response-playback.json
+@@ -4,7 +4,7 @@
+       "steps": [
+         {
+           "variant_id": "temporarily-unavailable",
+-          "repeat": 1
++          "repeat": 2
+         },
+         {
+           "variant_id": "completed",
+diff --git a/examples/retry-sequence.yaml b/examples/retry-sequence.yaml
+index 391f712..9b1c96d 100644
+--- a/examples/retry-sequence.yaml
++++ b/examples/retry-sequence.yaml
+@@ -2,7 +2,7 @@ openapi: 3.0.3
+ info:
+   title: 重试响应序列示例
+   version: 1.0.0
+-  description: 同一路由先返回一次可重试的服务错误，随后返回作业完成响应并保持成功状态。
++  description: 同一路由连续返回两次可重试的服务错误，随后返回作业完成响应并保持成功状态。
+ servers:
+   - url: http://127.0.0.1:8000
+ paths:
+diff --git a/scripts/smoke_response_sequence.py b/scripts/smoke_response_sequence.py
+index 3c3cdf3..7626b5a 100644
+--- a/scripts/smoke_response_sequence.py
++++ b/scripts/smoke_response_sequence.py
+@@ -353,9 +353,25 @@ def run_browser_smoke(
+     base_url: str,
+     screenshot_path: Path,
+ ) -> None:
++    screenshot_paths = {
++        "configuration": screenshot_path.with_name(
++            f"{screenshot_path.stem}-saved-configuration.png"
++        ),
++        "progress": screenshot_path.with_name(
++            f"{screenshot_path.stem}-request-progress.png"
++        ),
++        "reset": screenshot_path.with_name(f"{screenshot_path.stem}-reset.png"),
++    }
+     browser_environment = environment.copy()
+     browser_environment["MOCKDOCK_BASE_URL"] = base_url
+     browser_environment["MOCKDOCK_SCREENSHOT"] = str(screenshot_path)
++    browser_environment["MOCKDOCK_CONFIGURATION_SCREENSHOT"] = str(
++        screenshot_paths["configuration"]
++    )
++    browser_environment["MOCKDOCK_PROGRESS_SCREENSHOT"] = str(
++        screenshot_paths["progress"]
++    )
++    browser_environment["MOCKDOCK_RESET_SCREENSHOT"] = str(screenshot_paths["reset"])
+     result = subprocess.run(
+         [node, str(BROWSER_SMOKE)],
+         cwd=BROWSER_SMOKE.parent,
+@@ -376,6 +392,16 @@ def run_browser_smoke(
+         raise AssertionError(
+             f"Browser smoke succeeded without writing its screenshot: {screenshot_path}"
+         )
++    missing_screenshots = [
++        str(path) for path in screenshot_paths.values() if not path.is_file()
++    ]
++    if missing_screenshots:
++        raise AssertionError(
++            "Browser smoke succeeded without writing stage screenshots: "
++            + ", ".join(missing_screenshots)
++        )
++    for stage, path in screenshot_paths.items():
++        print(f"Browser screenshot ({stage}): {path}")
+ 
+ 
+ def verify_http_sequence(base_url: str) -> None:
+@@ -445,6 +471,25 @@ def verify_http_sequence(base_url: str) -> None:
+         {"current_step": 1, "total_requests": 1},
+     )
+ 
++    assert_route_response(
++        base_url,
++        "/api/jobs/job-482",
++        503,
++        retry_body,
++        "temporarily-unavailable",
++        "1",
++    )
++    assert_state(
++        base_url,
++        RETRY_ROUTE,
++        {"current_step": 1, "current_repeat": 2, "total_requests": 2},
++    )
++    assert_state(
++        base_url,
++        PAYMENT_ROUTE,
++        {"current_step": 1, "total_requests": 1},
++    )
++
+     assert_route_response(
+         base_url,
+         "/api/jobs/job-482",
+@@ -456,7 +501,7 @@ def verify_http_sequence(base_url: str) -> None:
+     assert_state(
+         base_url,
+         RETRY_ROUTE,
+-        {"current_step": 2, "current_repeat": 1, "total_requests": 2, "completed": True},
++        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "completed": True},
+     )
+     assert_state(
+         base_url,
+@@ -475,7 +520,7 @@ def verify_http_sequence(base_url: str) -> None:
+     assert_state(
+         base_url,
+         RETRY_ROUTE,
+-        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "held": True},
++        {"current_step": 2, "current_repeat": 1, "total_requests": 4, "held": True},
+     )
+ 
+     assert_route_response(
+@@ -533,7 +578,7 @@ def verify_http_sequence(base_url: str) -> None:
+     )
+     assert_state(base_url, RETRY_ROUTE, {"current_step": 1, "total_requests": 1})
+     assert_state(base_url, PAYMENT_ROUTE, {"current_step": 2, "total_requests": 2})
+-    print("PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP")
++    print("PASS: 503, 503, 200, held 200 and reset-to-503 responses verified over HTTP")
+     print("PASS: companion sequence progresses independently; default route is unchanged")
+ 
+ 
+@@ -597,20 +642,19 @@ def prepare_variants_and_companion_sequence(base_url: str) -> None:
+ 
+ 
+ def main() -> int:
++    artifact_directory = Path(
++        tempfile.mkdtemp(
++            prefix="mockdock-response-sequence-artifacts-",
++            dir=tempfile.gettempdir(),
++        )
++    )
+     with tempfile.TemporaryDirectory(
+         prefix="mockdock-response-sequence-", dir=tempfile.gettempdir()
+     ) as temporary_directory:
+         scratch = Path(temporary_directory)
+         spec_path = scratch / "openapi.yaml"
+         log_path = scratch / "mockdock.log"
+-        screenshot_handle, screenshot_name = tempfile.mkstemp(
+-            prefix="mockdock-response-sequence-",
+-            suffix=".png",
+-            dir=tempfile.gettempdir(),
+-        )
+-        os.close(screenshot_handle)
+-        screenshot_path = Path(screenshot_name)
+-        screenshot_path.unlink()
++        screenshot_path = artifact_directory / "response-sequence.png"
+         process: subprocess.Popen[bytes] | None = None
+         try:
+             spec_path.write_text(RETRY_SPEC, encoding="utf-8")
+@@ -635,14 +679,14 @@ def main() -> int:
+                 print(f"Mockdock server log:\n{details}", file=sys.stderr)
+             if screenshot_path.is_file():
+                 print(f"Browser screenshot retained at: {screenshot_path}", file=sys.stderr)
+-            else:
+-                screenshot_path.unlink(missing_ok=True)
++            print(f"Artifacts retained at: {artifact_directory}", file=sys.stderr)
+             return 1
+         finally:
+             if process is not None:
+                 stop_server(process)
+ 
+-    print(f"Response-sequence smoke passed; screenshot: {screenshot_path}")
++    print(f"Response-sequence smoke passed; artifacts: {artifact_directory}")
++    print(f"Browser screenshot (complete flow): {screenshot_path}")
+     return 0
+ 
+ 
+diff --git a/scripts/smoke_retry_response_sequence.py b/scripts/smoke_retry_response_sequence.py
+new file mode 100644
+index 0000000..0ae5214
+--- /dev/null
++++ b/scripts/smoke_retry_response_sequence.py
+@@ -0,0 +1,304 @@
++#!/usr/bin/env python3
++"""Verify a persisted retry response sequence across two Mockdock processes."""
++
++from __future__ import annotations
++
++import os
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++from typing import Any
++from urllib.error import URLError
++
++import smoke_response_sequence as smoke
++
++
++smoke.BROWSER_SMOKE = (
++    smoke.ROOT / "tests" / "browser" / "retry-response-sequence-e2e-smoke.cjs"
++)
++
++
++def assert_saved_sequence(
++    base_url: str,
++    route_id: str,
++    expected_steps: list[dict[str, object]],
++) -> None:
++    state = smoke.assert_state(
++        base_url,
++        route_id,
++        {
++            "configured": True,
++            "steps": expected_steps,
++            "mode": "hold",
++            "current_step": 1,
++            "current_repeat": 0,
++            "total_requests": 0,
++            "completed": False,
++            "held": False,
++        },
++    )
++    if state.get("requests_in_step") != 0:
++        raise AssertionError(f"Fresh playback state was not reset: {state!r}")
++
++
++def verify_second_instance(base_url: str, first_base_url: str) -> None:
++    retry_route = smoke.RETRY_ROUTE
++    payment_route = smoke.PAYMENT_ROUTE
++    retry_body = {
++        "jobId": "job-482",
++        "error": "JOB_SERVICE_UNAVAILABLE",
++        "message": "作业状态暂时无法获取，请稍后重试。",
++        "retryable": True,
++    }
++    completed_body = {
++        "jobId": "job-482",
++        "status": "completed",
++        "result": {
++            "reportId": "report-731",
++            "downloadUrl": "/api/reports/report-731",
++        },
++    }
++    payment_pending = {"status": "processing"}
++    payment_settled = {"status": "settled"}
++    retry_steps = [
++        {"variant_id": "temporarily-unavailable", "repeat": 2},
++        {"variant_id": "completed", "repeat": 1},
++    ]
++    payment_steps = [
++        {"variant_id": "payment-processing", "repeat": 1},
++        {"variant_id": "payment-settled", "repeat": 1},
++    ]
++
++    assert_saved_sequence(base_url, retry_route, retry_steps)
++    assert_saved_sequence(base_url, payment_route, payment_steps)
++    first_instance_state = {
++        "current_step": 1,
++        "current_repeat": 1,
++        "requests_in_step": 1,
++        "total_requests": 1,
++        "completed": False,
++        "held": False,
++    }
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++    smoke.assert_state(
++        first_base_url,
++        payment_route,
++        {"current_step": 1, "total_requests": 0},
++    )
++
++    smoke.assert_route_response(
++        base_url,
++        "/api/jobs/job-482",
++        503,
++        retry_body,
++        "temporarily-unavailable",
++        "1",
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {"current_step": 1, "current_repeat": 1, "total_requests": 1},
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++
++    smoke.assert_route_response(
++        base_url,
++        "/api/payments/payment-200",
++        202,
++        payment_pending,
++        "payment-processing",
++        None,
++    )
++    smoke.assert_state(
++        base_url,
++        payment_route,
++        {"current_step": 1, "current_repeat": 1, "total_requests": 1},
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {"current_step": 1, "total_requests": 1},
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++    smoke.assert_state(
++        first_base_url,
++        payment_route,
++        {"current_step": 1, "total_requests": 0},
++    )
++
++    smoke.assert_route_response(
++        base_url,
++        "/api/jobs/job-482",
++        503,
++        retry_body,
++        "temporarily-unavailable",
++        "1",
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {"current_step": 1, "current_repeat": 2, "total_requests": 2},
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++
++    smoke.assert_route_response(
++        base_url,
++        "/api/jobs/job-482",
++        200,
++        completed_body,
++        "completed",
++        None,
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {
++            "current_step": 2,
++            "current_repeat": 1,
++            "total_requests": 3,
++            "completed": True,
++            "held": False,
++        },
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++
++    smoke.assert_route_response(
++        base_url,
++        "/api/jobs/job-482",
++        200,
++        completed_body,
++        "completed",
++        None,
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {
++            "current_step": 2,
++            "current_repeat": 1,
++            "total_requests": 4,
++            "completed": True,
++            "held": True,
++        },
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++
++    smoke.assert_route_response(
++        base_url,
++        "/api/payments/payment-200",
++        200,
++        payment_settled,
++        "payment-settled",
++        None,
++    )
++    smoke.assert_state(
++        base_url,
++        payment_route,
++        {
++            "current_step": 2,
++            "current_repeat": 1,
++            "total_requests": 2,
++            "completed": True,
++        },
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {"current_step": 2, "total_requests": 4, "held": True},
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++
++    smoke.reset_sequence(base_url, retry_route)
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {"current_step": 1, "current_repeat": 0, "total_requests": 0},
++    )
++    smoke.assert_state(
++        base_url,
++        payment_route,
++        {"current_step": 2, "total_requests": 2, "completed": True},
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++    smoke.assert_route_response(
++        base_url,
++        "/api/jobs/job-482",
++        503,
++        retry_body,
++        "temporarily-unavailable",
++        "1",
++    )
++    smoke.assert_state(
++        base_url,
++        retry_route,
++        {"current_step": 1, "current_repeat": 1, "total_requests": 1},
++    )
++    smoke.assert_state(first_base_url, retry_route, first_instance_state)
++
++    print("PASS: second process loaded the saved two-failure retry sequence")
++    print("PASS: 503 → 503 → 200 → held 200 and reset-to-503 verified")
++    print("PASS: payment and retry routes advance independently")
++    print("PASS: second process playback leaves first process progress unchanged")
++
++
++def main() -> int:
++    artifact_directory = Path(
++        tempfile.mkdtemp(
++            prefix="mockdock-retry-response-sequence-",
++            dir=tempfile.gettempdir(),
++        )
++    )
++    spec_path = artifact_directory / "openapi.yaml"
++    first_log_path = artifact_directory / "mockdock-a.log"
++    second_log_path = artifact_directory / "mockdock-b.log"
++    screenshot_path = artifact_directory / "retry-response-sequence.png"
++    first_process: subprocess.Popen[bytes] | None = None
++    second_process: subprocess.Popen[bytes] | None = None
++
++    try:
++        spec_path.write_text(smoke.RETRY_SPEC, encoding="utf-8")
++        node, browser_environment = smoke.prepare_playwright()
++        first_process, first_base_url = smoke.start_server(spec_path, first_log_path)
++        smoke.prepare_variants_and_companion_sequence(first_base_url)
++
++        smoke.run_browser_smoke(
++            node,
++            browser_environment,
++            first_base_url,
++            screenshot_path,
++        )
++
++        second_process, second_base_url = smoke.start_server(spec_path, second_log_path)
++        verify_second_instance(second_base_url, first_base_url)
++    except (
++        AssertionError,
++        FileNotFoundError,
++        OSError,
++        RuntimeError,
++        subprocess.SubprocessError,
++        URLError,
++    ) as error:
++        print(f"Retry response-sequence smoke failed: {error}", file=sys.stderr)
++        for log_path in (first_log_path, second_log_path):
++            if log_path.is_file():
++                details = log_path.read_text(encoding="utf-8", errors="replace")
++                print(f"Mockdock log {log_path}:\n{details}", file=sys.stderr)
++        print(f"Artifacts retained at: {artifact_directory}", file=sys.stderr)
++        if screenshot_path.is_file():
++            print(f"Browser screenshot: {screenshot_path}", file=sys.stderr)
++        return 1
++    finally:
++        if second_process is not None:
++            smoke.stop_server(second_process)
++        if first_process is not None:
++            smoke.stop_server(first_process)
++
++    print(f"Retry response-sequence smoke passed; artifacts: {artifact_directory}")
++    print(f"Browser screenshot: {screenshot_path}")
++    print(f"Service logs: {first_log_path}, {second_log_path}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/browser/response-sequence-e2e-smoke.cjs b/tests/browser/response-sequence-e2e-smoke.cjs
+index cb5e85e..7c81563 100644
+--- a/tests/browser/response-sequence-e2e-smoke.cjs
++++ b/tests/browser/response-sequence-e2e-smoke.cjs
+@@ -5,6 +5,9 @@ const { chromium } = require(process.env.MOCKDOCK_PLAYWRIGHT_MODULE || 'playwrig
+ 
+ const baseUrl = process.env.MOCKDOCK_BASE_URL;
+ const screenshotPath = process.env.MOCKDOCK_SCREENSHOT;
++const configurationScreenshotPath = process.env.MOCKDOCK_CONFIGURATION_SCREENSHOT;
++const progressScreenshotPath = process.env.MOCKDOCK_PROGRESS_SCREENSHOT;
++const resetScreenshotPath = process.env.MOCKDOCK_RESET_SCREENSHOT;
+ const routePath = '/api/jobs/{jobId}';
+ const requestPath = '/api/jobs/job-482';
+ const temporaryFailure = {
+@@ -25,6 +28,9 @@ const completed = {
+ function requireEnvironment() {
+   assert(baseUrl, 'MOCKDOCK_BASE_URL must point to the already-running Mockdock service');
+   assert(screenshotPath, 'MOCKDOCK_SCREENSHOT must specify where to save the browser screenshot');
++  assert(configurationScreenshotPath, 'MOCKDOCK_CONFIGURATION_SCREENSHOT must specify where to save the configuration screenshot');
++  assert(progressScreenshotPath, 'MOCKDOCK_PROGRESS_SCREENSHOT must specify where to save the progress screenshot');
++  assert(resetScreenshotPath, 'MOCKDOCK_RESET_SCREENSHOT must specify where to save the reset screenshot');
+   const parsedBaseUrl = new URL(baseUrl);
+   assert(['http:', 'https:'].includes(parsedBaseUrl.protocol), 'MOCKDOCK_BASE_URL must use HTTP or HTTPS');
+ }
+@@ -41,9 +47,9 @@ async function waitForProgress(page, parts) {
+   }
+ }
+ 
+-async function saveScreenshot(page) {
+-  fs.mkdirSync(path.dirname(path.resolve(screenshotPath)), { recursive: true });
+-  await page.screenshot({ path: path.resolve(screenshotPath), fullPage: true });
++async function saveScreenshot(page, destination = screenshotPath) {
++  fs.mkdirSync(path.dirname(path.resolve(destination)), { recursive: true });
++  await page.screenshot({ path: path.resolve(destination), fullPage: true });
+ }
+ 
+ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId) {
+@@ -101,29 +107,38 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
+     await page.locator('#ordered-response-playback').waitFor();
+     await page.locator('#ordered-playback-add-step').click();
+     await page.locator('#ordered-playback-variant-0').selectOption('temporarily-unavailable');
+-    await page.locator('#ordered-playback-repeat-0').fill('1');
++    await page.locator('#ordered-playback-repeat-0').fill('2');
+     await page.locator('#ordered-playback-add-step').click();
+     await page.locator('#ordered-playback-variant-1').selectOption('completed');
+     await page.locator('#ordered-playback-repeat-1').fill('1');
+     await page.locator('#ordered-playback-mode').selectOption('hold');
+     await page.locator('#ordered-playback-save').click();
+     await page.locator('#ordered-playback-status').getByText('顺序播放已保存').waitFor();
+-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/1 次']);
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次']);
++    assert.equal(await page.locator('#ordered-playback-variant-0').inputValue(), 'temporarily-unavailable');
++    assert.equal(await page.locator('#ordered-playback-repeat-0').inputValue(), '2');
++    assert.equal(await page.locator('#ordered-playback-variant-1').inputValue(), 'completed');
++    assert.equal(await page.locator('#ordered-playback-repeat-1').inputValue(), '1');
+     assert.equal(await page.locator('#scenario-select').inputValue(), '');
++    await saveScreenshot(page, configurationScreenshotPath);
+ 
+     await page.locator('input[data-name="jobId"]').fill('job-482');
+     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
+-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/1 次', '累计 1 次请求']);
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
++    await saveScreenshot(page, progressScreenshotPath);
++    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 2/2 次', '累计 2 次请求']);
+     await sendViaPage(page, 200, completed, 'completed');
+-    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '累计 2 次请求']);
++    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '累计 3 次请求']);
+     await sendViaPage(page, 200, completed, 'completed');
+-    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 3 次请求']);
++    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 4 次请求']);
+ 
+     await page.locator('#ordered-playback-reset').click();
+     await page.locator('#ordered-playback-status').getByText('播放进度已重置').waitFor();
+-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/1 次', '累计 0 次请求']);
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '累计 0 次请求']);
++    await saveScreenshot(page, resetScreenshotPath);
+     await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
+-    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/1 次', '累计 1 次请求']);
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
+ 
+     await page.locator('#request-log-tab').click();
+     await page.waitForFunction(() => {
+@@ -140,11 +155,14 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
+ 
+     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
+     assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);
+-    assert.equal(serverErrors.length, 2, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);
++    assert.equal(serverErrors.length, 3, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);
+     assert(serverErrors.every(error => error.status === 503 && new URL(error.url).pathname === requestPath));
+ 
+     await saveScreenshot(page);
+-    console.log('浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。');
++    console.log('浏览器端到端烟测通过：保存配置、查看 1/2 进度、重置为 0/2、两次 HTTP 503 后持续 HTTP 200，并验证重置后再次返回 HTTP 503。');
++    console.log(`浏览器截图（已保存配置）：${configurationScreenshotPath}`);
++    console.log(`浏览器截图（请求进度）：${progressScreenshotPath}`);
++    console.log(`浏览器截图（重置后）：${resetScreenshotPath}`);
+   } catch (error) {
+     if (page && !page.isClosed()) {
+       try {
+diff --git a/tests/browser/retry-response-sequence-e2e-smoke.cjs b/tests/browser/retry-response-sequence-e2e-smoke.cjs
+new file mode 100644
+index 0000000..7134bbb
+--- /dev/null
++++ b/tests/browser/retry-response-sequence-e2e-smoke.cjs
+@@ -0,0 +1,200 @@
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const path = require('node:path');
++const { chromium } = require(process.env.MOCKDOCK_PLAYWRIGHT_MODULE || 'playwright');
++
++const baseUrl = process.env.MOCKDOCK_BASE_URL;
++const screenshotPath = process.env.MOCKDOCK_SCREENSHOT;
++const configurationScreenshotPath = process.env.MOCKDOCK_CONFIGURATION_SCREENSHOT;
++const progressScreenshotPath = process.env.MOCKDOCK_PROGRESS_SCREENSHOT;
++const resetScreenshotPath = process.env.MOCKDOCK_RESET_SCREENSHOT;
++const routePath = '/api/jobs/{jobId}';
++const requestPath = '/api/jobs/job-482';
++const temporaryFailure = {
++  jobId: 'job-482',
++  error: 'JOB_SERVICE_UNAVAILABLE',
++  message: '作业状态暂时无法获取，请稍后重试。',
++  retryable: true
++};
++const completed = {
++  jobId: 'job-482',
++  status: 'completed',
++  result: {
++    reportId: 'report-731',
++    downloadUrl: '/api/reports/report-731'
++  }
++};
++
++function requireEnvironment() {
++  assert(baseUrl, 'MOCKDOCK_BASE_URL must point to the already-running Mockdock service');
++  assert(screenshotPath, 'MOCKDOCK_SCREENSHOT must specify where to save the browser screenshot');
++  assert(configurationScreenshotPath, 'MOCKDOCK_CONFIGURATION_SCREENSHOT must specify where to save the configuration screenshot');
++  assert(progressScreenshotPath, 'MOCKDOCK_PROGRESS_SCREENSHOT must specify where to save the progress screenshot');
++  assert(resetScreenshotPath, 'MOCKDOCK_RESET_SCREENSHOT must specify where to save the reset screenshot');
++  const parsedBaseUrl = new URL(baseUrl);
++  assert(['http:', 'https:'].includes(parsedBaseUrl.protocol), 'MOCKDOCK_BASE_URL must use HTTP or HTTPS');
++}
++
++async function waitForProgress(page, parts) {
++  try {
++    await page.waitForFunction(expected => {
++      const text = document.querySelector('#ordered-playback-progress')?.textContent || '';
++      return expected.every(part => text.includes(part));
++    }, parts, { timeout: 5000 });
++  } catch (error) {
++    const current = await page.locator('#ordered-playback-progress').innerText();
++    throw new Error(`${error.message}; current playback progress: ${current}`);
++  }
++}
++
++async function saveScreenshot(page, destination = screenshotPath) {
++  fs.mkdirSync(path.dirname(path.resolve(destination)), { recursive: true });
++  await page.screenshot({ path: path.resolve(destination), fullPage: true });
++}
++
++async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId, expectedHeaders = {}) {
++  const responsePromise = page.waitForResponse(response => {
++    const url = new URL(response.url());
++    return url.pathname === requestPath && response.request().method() === 'GET';
++  });
++  await page.locator('#detail .actions button.send').click();
++  const response = await responsePromise;
++  assert.equal(response.status(), expectedStatus);
++  assert.equal(response.headers()['x-mockdock-scenario-id'], expectedVariantId);
++  for (const [name, value] of Object.entries(expectedHeaders)) {
++    assert.equal(response.headers()[name.toLowerCase()], value);
++  }
++  assert.deepEqual(await response.json(), expectedBody);
++
++  await page.waitForFunction(({ status, body }) => {
++    const statusText = document.querySelector('#response-status')?.textContent || '';
++    const bodyText = document.querySelector('#detail > section.response > pre')?.textContent || '';
++    if (!statusText.startsWith(`${status} `)) return false;
++    try {
++      return JSON.stringify(JSON.parse(bodyText)) === JSON.stringify(body);
++    } catch {
++      return false;
++    }
++  }, { status: expectedStatus, body: expectedBody }, { timeout: 5000 });
++  assert.match(await page.locator('#response-status').innerText(), new RegExp(`^${expectedStatus} `));
++  assert.deepEqual(
++    JSON.parse(await page.locator('#detail > section.response > pre').innerText()),
++    expectedBody
++  );
++}
++
++async function editVariantThroughPage(page, stepIndex, status, headers, body) {
++  await page.locator(`#ordered-playback-edit-${stepIndex}`).click();
++  await page.locator('#response-variant-editor').waitFor();
++  await page.locator('#response-variant-status-code').fill(String(status));
++  await page.locator('#response-variant-headers').fill(JSON.stringify(headers, null, 2));
++  await page.locator('#response-variant-body').fill(JSON.stringify(body, null, 2));
++  await page.locator('#response-variant-save').click();
++  await page.locator('#response-variant-status').getByText('响应场景已保存').waitFor();
++  await page.locator(`#ordered-playback-edit-${stepIndex}`).waitFor();
++}
++
++(async () => {
++  requireEnvironment();
++  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
++  let page;
++  const pageErrors = [];
++  const consoleErrors = [];
++  const serverErrors = [];
++
++  try {
++    page = await browser.newPage();
++    page.on('pageerror', error => pageErrors.push(error.message));
++    page.on('console', message => {
++      if (message.type() === 'error' && !message.text().includes('server responded with a status of 503')) {
++        consoleErrors.push(message.text());
++      }
++    });
++    page.on('response', response => {
++      if (response.status() >= 500) {
++        serverErrors.push({ status: response.status(), url: response.url() });
++      }
++    });
++
++    await page.goto(new URL('/', baseUrl).href, { waitUntil: 'domcontentloaded' });
++    await page.locator('#routes button.route').filter({ hasText: routePath }).click();
++    await page.locator('#ordered-response-playback').waitFor();
++
++    assert.equal(await page.locator('#ordered-playback-steps .playback-step').count(), 0);
++    await page.locator('#ordered-playback-add-step').click();
++    await page.locator('#ordered-playback-variant-0').selectOption('temporarily-unavailable');
++    await page.locator('#ordered-playback-repeat-0').fill('2');
++    await page.locator('#ordered-playback-add-step').click();
++    await page.locator('#ordered-playback-variant-1').selectOption('completed');
++    await page.locator('#ordered-playback-repeat-1').fill('1');
++
++    await editVariantThroughPage(page, 0, 503, { 'Retry-After': '1' }, temporaryFailure);
++    await editVariantThroughPage(page, 1, 200, { 'X-Job-State': 'completed' }, completed);
++    await page.locator('#ordered-playback-mode').selectOption('hold');
++    await page.locator('#ordered-playback-save').click();
++    await page.locator('#ordered-playback-status').getByText('顺序播放已保存').waitFor();
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次']);
++    assert.equal(await page.locator('#ordered-playback-variant-0').inputValue(), 'temporarily-unavailable');
++    assert.equal(await page.locator('#ordered-playback-repeat-0').inputValue(), '2');
++    assert.equal(await page.locator('#ordered-playback-variant-1').inputValue(), 'completed');
++    assert.equal(await page.locator('#ordered-playback-repeat-1').inputValue(), '1');
++    assert.equal(await page.locator('#scenario-select').inputValue(), '');
++    await saveScreenshot(page, configurationScreenshotPath);
++
++    await page.locator('input[data-name="jobId"]').fill('job-482');
++    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable', { 'Retry-After': '1' });
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
++    await saveScreenshot(page, progressScreenshotPath);
++    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable', { 'Retry-After': '1' });
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 2/2 次', '累计 2 次请求']);
++    await sendViaPage(page, 200, completed, 'completed', { 'X-Job-State': 'completed' });
++    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '累计 3 次请求']);
++    await sendViaPage(page, 200, completed, 'completed', { 'X-Job-State': 'completed' });
++    await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 4 次请求']);
++
++    await page.locator('#ordered-playback-reset').click();
++    await page.locator('#ordered-playback-status').getByText('播放进度已重置').waitFor();
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '累计 0 次请求']);
++    await saveScreenshot(page, resetScreenshotPath);
++    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable', { 'Retry-After': '1' });
++    await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
++
++    await page.locator('#request-log-tab').click();
++    await page.waitForFunction(() => {
++      const latest = document.querySelector('#request-log-list .request-record');
++      return latest?.textContent.includes('temporarily-unavailable') &&
++        latest.textContent.includes('第 1 步 / 2');
++    });
++    const latestRequest = page.locator('#request-log-list .request-record').first();
++    await latestRequest.locator('summary').click();
++    const latestRequestText = await latestRequest.innerText();
++    assert.match(latestRequestText, /原始响应[\s\S]*"variant_id": "temporarily-unavailable"/);
++    assert.match(latestRequestText, /HTTP 503/);
++    assert.match(latestRequestText, /顺序播放进度[\s\S]*第 1 步 \/ 2/);
++
++    assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
++    assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);
++    assert.equal(serverErrors.length, 3, `unexpected HTTP 5xx responses: ${JSON.stringify(serverErrors)}`);
++    assert(serverErrors.every(error => error.status === 503 && new URL(error.url).pathname === requestPath));
++
++    await saveScreenshot(page);
++    console.log('浏览器端到端烟测通过：保存两次失败序列、查看 1/2 进度、重试成功、保持末步并重置为 0/2。');
++    console.log(`浏览器截图（已保存配置）：${configurationScreenshotPath}`);
++    console.log(`浏览器截图（请求进度）：${progressScreenshotPath}`);
++    console.log(`浏览器截图（重置后）：${resetScreenshotPath}`);
++  } catch (error) {
++    if (page && !page.isClosed()) {
++      try {
++        await saveScreenshot(page);
++      } catch (screenshotError) {
++        console.error(`Unable to capture browser failure screenshot: ${screenshotError.message}`);
++      }
++    }
++    throw error;
++  } finally {
++    await browser.close();
++  }
++})().catch(error => {
++  console.error(error);
++  process.exitCode = 1;
++});
+diff --git a/tests/test_ordered_response_playback_smoke.py b/tests/test_ordered_response_playback_smoke.py
+index 0c51179..1f3d186 100644
+--- a/tests/test_ordered_response_playback_smoke.py
++++ b/tests/test_ordered_response_playback_smoke.py
+@@ -28,6 +28,15 @@ paths:
+             application/json:
+               example:
+                 status: processing
++  /users/{user_id}:
++    get:
++      responses:
++        '200':
++          description: 默认用户状态
++          content:
++            application/json:
++              example:
++                status: pending
+ """
+ 
+ 
+@@ -75,12 +84,12 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
+         self.thread.join(timeout=2)
+         self.tempdir.cleanup()
+ 
+-    def _create_variant(self, variant_id, status, body):
++    def _create_variant(self, variant_id, status, body, route_id=None):
+         code, result = request_json(
+             self.base_url + "/_mockdock/response-variants",
+             "POST",
+             {
+-                "route_id": self.route_id,
++                "route_id": route_id or self.route_id,
+                 "variant": {
+                     "id": variant_id,
+                     "name": variant_id,
+@@ -94,15 +103,22 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
+         return result["variant"]["id"]
+ 
+     def _configure(self, mode):
++        self._configure_route(
++            self.route_id,
++            [
++                {"variant_id": self.processing_id, "repeat": 2},
++                {"variant_id": self.success_id, "repeat": 1},
++            ],
++            mode,
++        )
++
++    def _configure_route(self, route_id, steps, mode):
+         code, result = request_json(
+             self.base_url + "/_mockdock/ordered-response-playback",
+             "PUT",
+             {
+-                "route_id": self.route_id,
+-                "steps": [
+-                    {"variant_id": self.processing_id, "repeat": 2},
+-                    {"variant_id": self.success_id, "repeat": 1},
+-                ],
++                "route_id": route_id,
++                "steps": steps,
+                 "mode": mode,
+             },
+         )
+@@ -110,11 +126,14 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
+         self.assertEqual(result["mode"], mode)
+ 
+     def _state(self):
++        return self._state_for_route(self.route_id)
++
++    def _state_for_route(self, route_id):
+         code, result = request_json(
+             self.base_url + "/_mockdock/ordered-response-playback"
+         )
+         self.assertEqual(code, 200)
+-        return next(item for item in result["routes"] if item["id"] == self.route_id)
++        return next(item for item in result["routes"] if item["id"] == route_id)
+ 
+     def _request_and_assert_progress(
+         self,
+@@ -171,6 +190,120 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
+         reset_state = self._request_and_assert_progress(202, processing, 1, 1, 1)
+         self.assertFalse(reset_state["held"])
+ 
++    def test_progress_is_independent_between_routes(self):
++        user_route_id = "GET /users/{user_id}"
++        pending_id = self._create_variant(
++            "pending", 202, {"status": "pending"}, user_route_id
++        )
++        active_id = self._create_variant(
++            "active", 200, {"status": "active"}, user_route_id
++        )
++        self._configure_route(
++            self.route_id,
++            [
++                {"variant_id": self.processing_id, "repeat": 2},
++                {"variant_id": self.success_id, "repeat": 1},
++            ],
++            "hold",
++        )
++        self._configure_route(
++            user_route_id,
++            [
++                {"variant_id": active_id, "repeat": 1},
++                {"variant_id": pending_id, "repeat": 1},
++            ],
++            "hold",
++        )
++
++        code, body = request_json(self.base_url + "/orders/order-001")
++        self.assertEqual((code, body), (202, {"status": "processing"}))
++        self.assertEqual(self._state()["total_requests"], 1)
++
++        code, body = request_json(self.base_url + "/users/user-001")
++        self.assertEqual((code, body), (200, {"status": "active"}))
++        self.assertEqual(self._state_for_route(user_route_id)["total_requests"], 1)
++        self.assertEqual(self._state()["total_requests"], 1)
++
++        code, body = request_json(self.base_url + "/orders/order-002")
++        self.assertEqual((code, body), (202, {"status": "processing"}))
++        order_state = self._state()
++        self.assertEqual(order_state["current_step"], 1)
++        self.assertEqual(order_state["requests_in_step"], 2)
++        self.assertEqual(order_state["total_requests"], 2)
++        user_state = self._state_for_route(user_route_id)
++        self.assertEqual(user_state["current_step"], 1)
++        self.assertEqual(user_state["total_requests"], 1)
++
++        code, body = request_json(self.base_url + "/users/user-002")
++        self.assertEqual((code, body), (202, {"status": "pending"}))
++        user_state = self._state_for_route(user_route_id)
++        self.assertEqual(user_state["current_step"], 2)
++        self.assertEqual(user_state["total_requests"], 2)
++        self.assertEqual(self._state()["total_requests"], 2)
++
++    def test_playback_cursors_are_independent_across_service_instances(self):
++        self._configure("hold")
++        playback_config = self.spec_path.with_suffix(
++            ".response-variants.ordered-response-playback.json"
++        )
++        self.assertTrue(playback_config.is_file())
++
++        second_server = create_server(
++            self.spec_path,
++            port=0,
++            har_store_path=Path(self.tempdir.name) / "second-har-routes.json",
++        )
++        second_thread = threading.Thread(
++            target=second_server.serve_forever, daemon=True
++        )
++        second_thread.start()
++        second_base_url = (
++            f"http://127.0.0.1:{second_server.server_address[1]}"
++        )
++
++        try:
++            code, body = request_json(self.base_url + "/orders/order-001")
++            self.assertEqual((code, body), (202, {"status": "processing"}))
++            self.assertEqual(self._state()["total_requests"], 1)
++
++            code, listing = request_json(
++                second_base_url + "/_mockdock/ordered-response-playback"
++            )
++            self.assertEqual(code, 200)
++            second_state = next(
++                item for item in listing["routes"] if item["id"] == self.route_id
++            )
++            self.assertEqual(second_state["total_requests"], 0)
++            self.assertEqual(second_state["current_step"], 1)
++
++            code, body = request_json(second_base_url + "/orders/order-002")
++            self.assertEqual((code, body), (202, {"status": "processing"}))
++            self.assertEqual(self._state_for_route(self.route_id)["total_requests"], 1)
++
++            code, body = request_json(self.base_url + "/orders/order-003")
++            self.assertEqual((code, body), (202, {"status": "processing"}))
++            code, body = request_json(self.base_url + "/orders/order-004")
++            self.assertEqual((code, body), (200, {"status": "success"}))
++            self.assertEqual(self._state()["total_requests"], 3)
++
++            code, body = request_json(second_base_url + "/orders/order-005")
++            self.assertEqual((code, body), (202, {"status": "processing"}))
++            code, listing = request_json(
++                second_base_url + "/_mockdock/ordered-response-playback"
++            )
++            self.assertEqual(code, 200)
++            second_state = next(
++                item for item in listing["routes"] if item["id"] == self.route_id
++            )
++            self.assertEqual(second_state["current_step"], 1)
++            self.assertEqual(second_state["requests_in_step"], 2)
++            self.assertEqual(second_state["total_requests"], 2)
++            self.assertEqual(self._state()["total_requests"], 3)
++        finally:
++            second_server.shutdown()
++            second_server.server_close()
++            second_thread.join(timeout=2)
++
+     def test_har_route_keeps_its_saved_response_when_playback_is_configured(self):
+         self._configure("hold")
+         har = {
+diff --git a/tests/test_smoke_response_sequence.py b/tests/test_smoke_response_sequence.py
+index d8b3067..c3033cb 100644
+--- a/tests/test_smoke_response_sequence.py
++++ b/tests/test_smoke_response_sequence.py
+@@ -73,7 +73,7 @@ class ResponseSequenceSmokeTest(unittest.TestCase):
+                     base_url,
+                     smoke.RETRY_ROUTE,
+                     [
+-                        {"variant_id": "temporarily-unavailable", "repeat": 1},
++                        {"variant_id": "temporarily-unavailable", "repeat": 2},
+                         {"variant_id": "completed", "repeat": 1},
+                     ],
+                 )
+@@ -120,10 +120,16 @@ class ResponseSequenceSmokeTest(unittest.TestCase):
+             self.assertIsNotNone(process.poll())
+             self.assertFalse(spec_path.parent.exists())
+             self.assertEqual(len(screenshots), 1)
+-            self.assertEqual(list(Path(directory).iterdir()), screenshots)
++            artifact_directories = list(
++                Path(directory).glob("mockdock-response-sequence-artifacts-*")
++            )
++            self.assertEqual(len(artifact_directories), 1)
++            self.assertEqual(list(artifact_directories[0].iterdir()), screenshots)
++            self.assertEqual(screenshots[0].read_bytes(), b"browser failure evidence")
+             self.assertIn("intentional browser failure", stderr.getvalue())
+             self.assertIn("Mockdock server log:", stderr.getvalue())
+             self.assertIn("Browser screenshot retained at:", stderr.getvalue())
++            self.assertIn("Artifacts retained at:", stderr.getvalue())
+ 
+ 
+ if __name__ == "__main__":

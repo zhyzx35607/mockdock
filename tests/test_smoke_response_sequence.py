@@ -73,7 +73,7 @@ class ResponseSequenceSmokeTest(unittest.TestCase):
                     base_url,
                     smoke.RETRY_ROUTE,
                     [
-                        {"variant_id": "temporarily-unavailable", "repeat": 1},
+                        {"variant_id": "temporarily-unavailable", "repeat": 2},
                         {"variant_id": "completed", "repeat": 1},
                     ],
                 )
@@ -120,10 +120,16 @@ class ResponseSequenceSmokeTest(unittest.TestCase):
             self.assertIsNotNone(process.poll())
             self.assertFalse(spec_path.parent.exists())
             self.assertEqual(len(screenshots), 1)
-            self.assertEqual(list(Path(directory).iterdir()), screenshots)
+            artifact_directories = list(
+                Path(directory).glob("mockdock-response-sequence-artifacts-*")
+            )
+            self.assertEqual(len(artifact_directories), 1)
+            self.assertEqual(list(artifact_directories[0].iterdir()), screenshots)
+            self.assertEqual(screenshots[0].read_bytes(), b"browser failure evidence")
             self.assertIn("intentional browser failure", stderr.getvalue())
             self.assertIn("Mockdock server log:", stderr.getvalue())
             self.assertIn("Browser screenshot retained at:", stderr.getvalue())
+            self.assertIn("Artifacts retained at:", stderr.getvalue())
 
 
 if __name__ == "__main__":

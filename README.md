@@ -115,7 +115,7 @@ python scripts/smoke_conditional_mock_responses.py
 ## 功能与文档导航
 
 - [命令行帮助](#命令行帮助) 与 [管理页面文案与操作](#管理页面文案与操作)：核对参数别名、页面入口和常用按钮。
-- [复制即跑的 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看响应与播放进度。
+- [复制即跑的 503 → 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看两次失败后恢复成功的响应与播放进度。
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，导出选中记录为 HAR，编辑请求并重放，对比原始响应和重放响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
@@ -411,7 +411,7 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 ### 演示失败后重试成功
 
-**复制即跑：HTTP 503 → HTTP 200。** 先按[安装并启动](#安装并启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。
+**复制即跑：HTTP 503 → HTTP 503 → HTTP 200。** 先按[安装并启动](#安装并启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。
 
 **终端 1：启动服务。** 若已有服务占用 `8000` 端口，请先按 `Ctrl+C` 停止，再在仓库根目录运行以下命令，并保持此终端运行：
 
@@ -419,20 +419,31 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 python -m mockdock --文档 examples/retry-sequence.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-服务启动时会读取示例中的配置：`GET /api/jobs/{jobId}` 首次返回 HTTP 503（`temporarily-unavailable`），随后返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。
+服务启动时会读取示例中的默认配置：`GET /api/jobs/{jobId}` 连续两次返回 HTTP 503（`temporarily-unavailable`），随后返回 HTTP 200（`completed`），播放模式为 `hold`（保持最后一步）。失败步骤重复两次，成功步骤返回一次；之后的请求继续返回 HTTP 200。
 
-**终端 2：重置并发送两次请求。** 在仓库根目录打开另一个终端，激活同一虚拟环境后复制执行。先重置进度，即使之前已在页面或命令行请求过此路由，也能从 HTTP 503 开始：
+**终端 2：重置并连续请求。** 在仓库根目录打开另一个终端，激活同一虚拟环境后复制执行。先重置进度，即使之前已在页面或命令行请求过此路由，也能从 HTTP 503 开始：
 
 ```sh
 python -m mockdock --管理地址 http://127.0.0.1:8000 \
   --复位-顺序播放 'GET /api/jobs/{jobId}'
 curl -i http://127.0.0.1:8000/api/jobs/job-482
 curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
 ```
 
-预期结果：第一次请求返回 HTTP 503，响应头包含 `Retry-After: 1`，正文中的 `error` 为 `JOB_SERVICE_UNAVAILABLE`；第二次返回 HTTP 200，正文中的 `status` 为 `completed`。继续请求会保持 HTTP 200。`curl -i` 会同时显示响应头和正文，方便核对状态码；本例的 HTTP 503 是预期的可重试响应，不表示服务启动失败。
+预期状态码依次为 HTTP 503、HTTP 503、HTTP 200、HTTP 200。前两次响应头包含 `Retry-After: 1`，正文中的 `error` 为 `JOB_SERVICE_UNAVAILABLE`；后两次正文中的 `status` 为 `completed`。末步会持续保持 HTTP 200。`curl -i` 会同时显示响应头和正文，方便核对状态码；本例中的 HTTP 503 是预期的可重试响应，不表示服务启动失败。
 
-也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。需要调整序列时，依次选择 `temporarily-unavailable` 并设重复次数为 `1`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。面板会显示当前步骤、本步已返回次数和累计请求次数；点击“重置播放进度”后，下一次真实请求从第一步开始并返回 HTTP 503，已保存配置不变。
+也可以在网页中配置、查看和重置播放进度。打开 <http://127.0.0.1:8000/>，进入 `GET /api/jobs/{jobId}` 路由详情的“按顺序播放”面板。要演示连续两次失败后成功，依次选择 `temporarily-unavailable` 并设重复次数为 `2`，再选择 `completed` 并设重复次数为 `1`，将结束方式设为“保持最后一步”，然后点击“保存顺序”。配置保存后，点击“重置播放进度”，再连续发送四次请求：
+
+```sh
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+curl -i http://127.0.0.1:8000/api/jobs/job-482
+```
+
+预期状态码依次为 HTTP 503、HTTP 503、HTTP 200、HTTP 200。前两次响应的 `error` 为 `JOB_SERVICE_UNAVAILABLE`，后两次响应的 `status` 为 `completed`。网页面板会显示当前步骤、本步已返回次数和累计请求次数；保存顺序会从第 1 步重新开始，重置播放进度也会让下一次真实请求从第 1 步开始。
 
 CLI 可查看当前服务的所有顺序播放配置和进度，也可重置此路由：
 
@@ -442,7 +453,7 @@ python -m mockdock --管理地址 http://127.0.0.1:8000 \
   --复位-顺序播放 'GET /api/jobs/{jobId}'
 ```
 
-下面的命令会先重置播放进度，再运行 Python 客户端，验证它读取 `Retry-After` 并在一次 HTTP 503 后重试成功，预期第二次收到 HTTP 200 和 `completed`：
+按上面的网页设置把 `temporarily-unavailable` 的重复次数设为 `2` 后，下面的命令会先重置播放进度，再运行 Python 客户端，验证它读取 `Retry-After` 并在两次 HTTP 503 后重试成功，预期第三次收到 HTTP 200 和 `completed`：
 
 ```sh
 python -m mockdock --管理地址 http://127.0.0.1:8000 \
@@ -473,7 +484,7 @@ for attempt in range(1, 4):
 PY
 ```
 
-播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后，配置仍是一次 503、一次 200 并保持末步，播放进度则从第一步重新开始。
+播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后会继续使用已保存的重复次数和结束方式，播放进度则从第一步重新开始。示例文件初始配置为两次 503、一次 200 并保持末步。
 
 ### 自动验证连续响应
 
@@ -492,18 +503,26 @@ python -m pip install playwright
 python scripts/smoke_response_sequence.py
 ```
 
-当前环境已通过 `PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright` 指向预装的 Chromium，请保留此设置，无需重新下载浏览器。其他环境也可以将该变量指向已有浏览器缓存；只有尚未安装 Chromium 时才需要另行准备浏览器。
+当前环境已预装 Chromium。若当前环境尚未安装 Chromium，可运行 `python -m playwright install chromium` 下载浏览器。
 
-该脚本会先通过浏览器管理页配置响应顺序、发送请求并重置，再验证任务路由依次返回 HTTP 503、HTTP 200 和保持的 HTTP 200，重置后下一次请求再次返回 HTTP 503，并检查另一条路由的序列进度与默认响应不受影响。脚本会自动启动和关闭临时服务，不需要预先启动 Mockdock。成功输出如下，其中截图路径中的占位符会替换为实际临时目录和随机文件名：
+要完整验证“网页配置两次失败、末步保持、重置后重放”，运行专用冒烟脚本。它会启动正式 Mockdock 服务，通过浏览器保存和重置配置，再启动第二个服务实例加载已保存配置，并用真实 HTTP 请求核对状态码、响应头和正文：
 
 ```text
-浏览器端到端烟测通过：配置响应顺序、重试、完成、重置并再次重试。
-PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP
-PASS: companion sequence progresses independently; default route is unchanged
-Response-sequence smoke passed; screenshot: <临时目录>/mockdock-response-sequence-<随机后缀>.png
+python scripts/smoke_retry_response_sequence.py
 ```
 
-截图在脚本结束后保留，可按最后一行打印的路径打开。失败时脚本会输出错误与可用的服务日志；若已生成浏览器截图，也会保留并打印截图路径。
+脚本成功时会打印两次 503、持续 200、重置重放、路由及服务实例隔离均已验证，并给出浏览器截图和两个服务日志的临时路径。截图和日志在脚本结束后保留；失败时也会保留已有截图和服务日志。
+
+### 重试序列评审产物
+
+以下补丁完整记录任务基线 `13a11c2` 到前两次提交 `e94f4e8` 的差异（不含本评审产物）：[查看完整差异](artifacts/retry-response-sequence/task-baseline.patch)。差异包含工作流、既有 Python 测试和浏览器脚本；既有断言均保留，随两次失败重试场景调整了对应的次数预期。浏览器脚本通过管理页选择路由、编辑和保存顺序播放配置，再点击正式的试请求发送按钮发起 HTTP 请求。
+
+浏览器截图产物：
+
+- [已保存两次失败与成功响应配置](artifacts/retry-response-sequence/retry-response-sequence-saved-configuration.png)
+- [首次 HTTP 503 后的请求进度](artifacts/retry-response-sequence/retry-response-sequence-request-progress.png)
+- [重置后的播放进度](artifacts/retry-response-sequence/retry-response-sequence-reset.png)
+- [完整页面截图](artifacts/retry-response-sequence/retry-response-sequence.png)
 
 ## 查看与重放模拟请求
 
@@ -1203,6 +1222,7 @@ python scripts/smoke_ci_mock_response.py
 python scripts/smoke_conditional_mock_responses.py
 python scripts/smoke_sequential_responses.py
 python scripts/smoke_response_sequence.py
+python scripts/smoke_retry_response_sequence.py
 python scripts/smoke_openapi_import.py
 python scripts/smoke_openapi_export.py
 python scripts/smoke_har_import.py

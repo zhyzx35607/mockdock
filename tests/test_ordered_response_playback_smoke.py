@@ -28,6 +28,15 @@ paths:
             application/json:
               example:
                 status: processing
+  /users/{user_id}:
+    get:
+      responses:
+        '200':
+          description: 默认用户状态
+          content:
+            application/json:
+              example:
+                status: pending
 """
 
 
@@ -75,12 +84,12 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         self.thread.join(timeout=2)
         self.tempdir.cleanup()
 
-    def _create_variant(self, variant_id, status, body):
+    def _create_variant(self, variant_id, status, body, route_id=None):
         code, result = request_json(
             self.base_url + "/_mockdock/response-variants",
             "POST",
             {
-                "route_id": self.route_id,
+                "route_id": route_id or self.route_id,
                 "variant": {
                     "id": variant_id,
                     "name": variant_id,
@@ -94,15 +103,22 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         return result["variant"]["id"]
 
     def _configure(self, mode):
+        self._configure_route(
+            self.route_id,
+            [
+                {"variant_id": self.processing_id, "repeat": 2},
+                {"variant_id": self.success_id, "repeat": 1},
+            ],
+            mode,
+        )
+
+    def _configure_route(self, route_id, steps, mode):
         code, result = request_json(
             self.base_url + "/_mockdock/ordered-response-playback",
             "PUT",
             {
-                "route_id": self.route_id,
-                "steps": [
-                    {"variant_id": self.processing_id, "repeat": 2},
-                    {"variant_id": self.success_id, "repeat": 1},
-                ],
+                "route_id": route_id,
+                "steps": steps,
                 "mode": mode,
             },
         )
@@ -110,11 +126,14 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
         self.assertEqual(result["mode"], mode)
 
     def _state(self):
+        return self._state_for_route(self.route_id)
+
+    def _state_for_route(self, route_id):
         code, result = request_json(
             self.base_url + "/_mockdock/ordered-response-playback"
         )
         self.assertEqual(code, 200)
-        return next(item for item in result["routes"] if item["id"] == self.route_id)
+        return next(item for item in result["routes"] if item["id"] == route_id)
 
     def _request_and_assert_progress(
         self,
@@ -170,6 +189,120 @@ class OrderedResponsePlaybackSmokeTest(unittest.TestCase):
 
         reset_state = self._request_and_assert_progress(202, processing, 1, 1, 1)
         self.assertFalse(reset_state["held"])
+
+    def test_progress_is_independent_between_routes(self):
+        user_route_id = "GET /users/{user_id}"
+        pending_id = self._create_variant(
+            "pending", 202, {"status": "pending"}, user_route_id
+        )
+        active_id = self._create_variant(
+            "active", 200, {"status": "active"}, user_route_id
+        )
+        self._configure_route(
+            self.route_id,
+            [
+                {"variant_id": self.processing_id, "repeat": 2},
+                {"variant_id": self.success_id, "repeat": 1},
+            ],
+            "hold",
+        )
+        self._configure_route(
+            user_route_id,
+            [
+                {"variant_id": active_id, "repeat": 1},
+                {"variant_id": pending_id, "repeat": 1},
+            ],
+            "hold",
+        )
+
+        code, body = request_json(self.base_url + "/orders/order-001")
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        self.assertEqual(self._state()["total_requests"], 1)
+
+        code, body = request_json(self.base_url + "/users/user-001")
+        self.assertEqual((code, body), (200, {"status": "active"}))
+        self.assertEqual(self._state_for_route(user_route_id)["total_requests"], 1)
+        self.assertEqual(self._state()["total_requests"], 1)
+
+        code, body = request_json(self.base_url + "/orders/order-002")
+        self.assertEqual((code, body), (202, {"status": "processing"}))
+        order_state = self._state()
+        self.assertEqual(order_state["current_step"], 1)
+        self.assertEqual(order_state["requests_in_step"], 2)
+        self.assertEqual(order_state["total_requests"], 2)
+        user_state = self._state_for_route(user_route_id)
+        self.assertEqual(user_state["current_step"], 1)
+        self.assertEqual(user_state["total_requests"], 1)
+
+        code, body = request_json(self.base_url + "/users/user-002")
+        self.assertEqual((code, body), (202, {"status": "pending"}))
+        user_state = self._state_for_route(user_route_id)
+        self.assertEqual(user_state["current_step"], 2)
+        self.assertEqual(user_state["total_requests"], 2)
+        self.assertEqual(self._state()["total_requests"], 2)
+
+    def test_playback_cursors_are_independent_across_service_instances(self):
+        self._configure("hold")
+        playback_config = self.spec_path.with_suffix(
+            ".response-variants.ordered-response-playback.json"
+        )
+        self.assertTrue(playback_config.is_file())
+
+        second_server = create_server(
+            self.spec_path,
+            port=0,
+            har_store_path=Path(self.tempdir.name) / "second-har-routes.json",
+        )
+        second_thread = threading.Thread(
+            target=second_server.serve_forever, daemon=True
+        )
+        second_thread.start()
+        second_base_url = (
+            f"http://127.0.0.1:{second_server.server_address[1]}"
+        )
+
+        try:
+            code, body = request_json(self.base_url + "/orders/order-001")
+            self.assertEqual((code, body), (202, {"status": "processing"}))
+            self.assertEqual(self._state()["total_requests"], 1)
+
+            code, listing = request_json(
+                second_base_url + "/_mockdock/ordered-response-playback"
+            )
+            self.assertEqual(code, 200)
+            second_state = next(
+                item for item in listing["routes"] if item["id"] == self.route_id
+            )
+            self.assertEqual(second_state["total_requests"], 0)
+            self.assertEqual(second_state["current_step"], 1)
+
+            code, body = request_json(second_base_url + "/orders/order-002")
+            self.assertEqual((code, body), (202, {"status": "processing"}))
+            self.assertEqual(self._state_for_route(self.route_id)["total_requests"], 1)
+
+            code, body = request_json(self.base_url + "/orders/order-003")
+            self.assertEqual((code, body), (202, {"status": "processing"}))
+            code, body = request_json(self.base_url + "/orders/order-004")
+            self.assertEqual((code, body), (200, {"status": "success"}))
+            self.assertEqual(self._state()["total_requests"], 3)
+
+            code, body = request_json(second_base_url + "/orders/order-005")
+            self.assertEqual((code, body), (202, {"status": "processing"}))
+            code, listing = request_json(
+                second_base_url + "/_mockdock/ordered-response-playback"
+            )
+            self.assertEqual(code, 200)
+            second_state = next(
+                item for item in listing["routes"] if item["id"] == self.route_id
+            )
+            self.assertEqual(second_state["current_step"], 1)
+            self.assertEqual(second_state["requests_in_step"], 2)
+            self.assertEqual(second_state["total_requests"], 2)
+            self.assertEqual(self._state()["total_requests"], 3)
+        finally:
+            second_server.shutdown()
+            second_server.server_close()
+            second_thread.join(timeout=2)
 
     def test_har_route_keeps_its_saved_response_when_playback_is_configured(self):
         self._configure("hold")

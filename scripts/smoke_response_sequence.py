@@ -353,9 +353,25 @@ def run_browser_smoke(
     base_url: str,
     screenshot_path: Path,
 ) -> None:
+    screenshot_paths = {
+        "configuration": screenshot_path.with_name(
+            f"{screenshot_path.stem}-saved-configuration.png"
+        ),
+        "progress": screenshot_path.with_name(
+            f"{screenshot_path.stem}-request-progress.png"
+        ),
+        "reset": screenshot_path.with_name(f"{screenshot_path.stem}-reset.png"),
+    }
     browser_environment = environment.copy()
     browser_environment["MOCKDOCK_BASE_URL"] = base_url
     browser_environment["MOCKDOCK_SCREENSHOT"] = str(screenshot_path)
+    browser_environment["MOCKDOCK_CONFIGURATION_SCREENSHOT"] = str(
+        screenshot_paths["configuration"]
+    )
+    browser_environment["MOCKDOCK_PROGRESS_SCREENSHOT"] = str(
+        screenshot_paths["progress"]
+    )
+    browser_environment["MOCKDOCK_RESET_SCREENSHOT"] = str(screenshot_paths["reset"])
     result = subprocess.run(
         [node, str(BROWSER_SMOKE)],
         cwd=BROWSER_SMOKE.parent,
@@ -376,6 +392,16 @@ def run_browser_smoke(
         raise AssertionError(
             f"Browser smoke succeeded without writing its screenshot: {screenshot_path}"
         )
+    missing_screenshots = [
+        str(path) for path in screenshot_paths.values() if not path.is_file()
+    ]
+    if missing_screenshots:
+        raise AssertionError(
+            "Browser smoke succeeded without writing stage screenshots: "
+            + ", ".join(missing_screenshots)
+        )
+    for stage, path in screenshot_paths.items():
+        print(f"Browser screenshot ({stage}): {path}")
 
 
 def verify_http_sequence(base_url: str) -> None:
@@ -448,15 +474,15 @@ def verify_http_sequence(base_url: str) -> None:
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
-        200,
-        completed_body,
-        "completed",
-        None,
+        503,
+        retry_body,
+        "temporarily-unavailable",
+        "1",
     )
     assert_state(
         base_url,
         RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 2, "completed": True},
+        {"current_step": 1, "current_repeat": 2, "total_requests": 2},
     )
     assert_state(
         base_url,
@@ -475,7 +501,26 @@ def verify_http_sequence(base_url: str) -> None:
     assert_state(
         base_url,
         RETRY_ROUTE,
-        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "held": True},
+        {"current_step": 2, "current_repeat": 1, "total_requests": 3, "completed": True},
+    )
+    assert_state(
+        base_url,
+        PAYMENT_ROUTE,
+        {"current_step": 1, "total_requests": 1},
+    )
+
+    assert_route_response(
+        base_url,
+        "/api/jobs/job-482",
+        200,
+        completed_body,
+        "completed",
+        None,
+    )
+    assert_state(
+        base_url,
+        RETRY_ROUTE,
+        {"current_step": 2, "current_repeat": 1, "total_requests": 4, "held": True},
     )
 
     assert_route_response(
@@ -533,7 +578,7 @@ def verify_http_sequence(base_url: str) -> None:
     )
     assert_state(base_url, RETRY_ROUTE, {"current_step": 1, "total_requests": 1})
     assert_state(base_url, PAYMENT_ROUTE, {"current_step": 2, "total_requests": 2})
-    print("PASS: 503, 200, 200 and reset-to-503 responses verified over HTTP")
+    print("PASS: 503, 503, 200, held 200 and reset-to-503 responses verified over HTTP")
     print("PASS: companion sequence progresses independently; default route is unchanged")
 
 
@@ -597,20 +642,19 @@ def prepare_variants_and_companion_sequence(base_url: str) -> None:
 
 
 def main() -> int:
+    artifact_directory = Path(
+        tempfile.mkdtemp(
+            prefix="mockdock-response-sequence-artifacts-",
+            dir=tempfile.gettempdir(),
+        )
+    )
     with tempfile.TemporaryDirectory(
         prefix="mockdock-response-sequence-", dir=tempfile.gettempdir()
     ) as temporary_directory:
         scratch = Path(temporary_directory)
         spec_path = scratch / "openapi.yaml"
         log_path = scratch / "mockdock.log"
-        screenshot_handle, screenshot_name = tempfile.mkstemp(
-            prefix="mockdock-response-sequence-",
-            suffix=".png",
-            dir=tempfile.gettempdir(),
-        )
-        os.close(screenshot_handle)
-        screenshot_path = Path(screenshot_name)
-        screenshot_path.unlink()
+        screenshot_path = artifact_directory / "response-sequence.png"
         process: subprocess.Popen[bytes] | None = None
         try:
             spec_path.write_text(RETRY_SPEC, encoding="utf-8")
@@ -635,14 +679,14 @@ def main() -> int:
                 print(f"Mockdock server log:\n{details}", file=sys.stderr)
             if screenshot_path.is_file():
                 print(f"Browser screenshot retained at: {screenshot_path}", file=sys.stderr)
-            else:
-                screenshot_path.unlink(missing_ok=True)
+            print(f"Artifacts retained at: {artifact_directory}", file=sys.stderr)
             return 1
         finally:
             if process is not None:
                 stop_server(process)
 
-    print(f"Response-sequence smoke passed; screenshot: {screenshot_path}")
+    print(f"Response-sequence smoke passed; artifacts: {artifact_directory}")
+    print(f"Browser screenshot (complete flow): {screenshot_path}")
     return 0
 
 
