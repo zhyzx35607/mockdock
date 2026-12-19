@@ -99,9 +99,10 @@ curl 'http://127.0.0.1:8000/api/books?source=quick-start' \
 
 ```sh
 python scripts/smoke_request_header_scenarios.py
+python scripts/smoke_request_variants.py
 ```
 
-脚本会创建临时 OpenAPI 文件，启动临时 Mockdock 服务，再通过真实 HTTP 请求验证请求头规则命中、规则未命中时的默认响应和请求日志。脚本结束时会关闭服务并清理临时文件，无需预先启动 Mockdock。
+第一个脚本会创建临时 OpenAPI 文件，启动临时 Mockdock 服务，再通过真实 HTTP 请求验证请求头规则命中、规则未命中时的默认响应和请求日志。第二个脚本验证同一路由可按查询参数或请求头选择不同响应，并在条件均未命中时返回默认响应。两个脚本都会自动关闭服务并清理临时文件，无需预先启动 Mockdock。
 
 如需验证完整条件响应流程，首次运行前在当前 Python 环境安装 Playwright 包，再运行浏览器冒烟脚本。当前环境已预装 Chromium：
 
