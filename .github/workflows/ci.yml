@@ -40,6 +40,7 @@ jobs:
       - run: python scripts/smoke_retry_response_sequence.py
       - run: python scripts/smoke_openapi_import.py
       - run: python scripts/smoke_openapi_export.py
+      - run: python scripts/smoke_route_collection_transfer.py
       - run: python scripts/smoke_har_import.py
       - run: python scripts/smoke_acceptance_cases.py
       - run: python -m compileall -q mockdock tests

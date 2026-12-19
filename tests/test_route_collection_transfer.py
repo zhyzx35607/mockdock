@@ -93,6 +93,7 @@ class RouteCollectionTransferTest(unittest.TestCase):
         target_url = self.start_server("target", TARGET_SPEC)
         route_id = "GET /api/copied"
         alternate_body = {"origin": "transferred configuration", "enabled": True}
+        matched_body = {"origin": "request-matched configuration", "mode": "special"}
 
         created_status, created = request_json(
             source_url + "/_mockdock/response-variants",
@@ -110,14 +111,60 @@ class RouteCollectionTransferTest(unittest.TestCase):
         )
         self.assertEqual(created_status, 201)
         self.assertEqual(created["variant"]["id"], "transferred")
+        matched_status, matched = request_json(
+            source_url + "/_mockdock/response-variants",
+            "POST",
+            {
+                "route_id": route_id,
+                "variant": {
+                    "id": "request-matched",
+                    "name": "Request matched response",
+                    "status": 203,
+                    "headers": {},
+                    "body": matched_body,
+                },
+            },
+        )
+        self.assertEqual(matched_status, 201)
+        self.assertEqual(matched["variant"]["id"], "request-matched")
         selected_status, _ = request_json(
             source_url + "/_mockdock/response-variants/selected",
             "PUT",
             {"route_id": route_id, "variant_id": "transferred"},
         )
         self.assertEqual(selected_status, 200)
+        rules_status, rules = request_json(
+            source_url + "/_mockdock/request-response-rules",
+            "PUT",
+            {
+                "route_id": route_id,
+                "default_response_id": "transferred",
+                "rules": [
+                    {
+                        "id": "match-special-mode",
+                        "name": "Special mode",
+                        "enabled": True,
+                        "response_variant_id": "request-matched",
+                        "conditions": [
+                            {
+                                "source": "query",
+                                "key": "mode",
+                                "op": "equals",
+                                "value": "special",
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(rules_status, 200)
+        self.assertEqual(rules["rules"][0]["id"], "match-special-mode")
         self.assertEqual(
             request_json(source_url + "/api/copied"), (202, alternate_body)
+        )
+        self.assertEqual(
+            request_json(source_url + "/api/copied?mode=special"),
+            (203, matched_body),
         )
 
         export_status, bundle = request_json(
@@ -132,6 +179,8 @@ class RouteCollectionTransferTest(unittest.TestCase):
         self.assertEqual(exported_route["route"]["path"], "/api/copied")
         self.assertIsInstance(exported_route["config"], dict)
         self.assertIn("transferred", json.dumps(exported_route["config"]))
+        self.assertIn("match-special-mode", json.dumps(exported_route["config"]))
+        self.assertIn("request-matched", json.dumps(exported_route["config"]))
 
         import_status, imported = request_json(
             target_url + "/_mockdock/route-collection/import", "POST", bundle
@@ -143,6 +192,10 @@ class RouteCollectionTransferTest(unittest.TestCase):
         self.assertIn("/api/copied", json.dumps(imported["routes"]))
         self.assertEqual(
             request_json(target_url + "/api/copied"), (202, alternate_body)
+        )
+        self.assertEqual(
+            request_json(target_url + "/api/copied?mode=special"),
+            (203, matched_body),
         )
         _, routes = request_json(target_url + "/_mockdock/routes")
         self.assertIn(route_id, [route["id"] for route in routes["routes"]])
