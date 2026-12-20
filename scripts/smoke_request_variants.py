@@ -131,6 +131,13 @@ def _check_response(
         f"请求 {target} 选择的响应变体为 {actual_variant!r}，"
         f"预期 {expected_variant!r}"
     )
+    print("请求变体实测：" + json.dumps({
+        "请求": f"GET {target}",
+        "条件请求头": {"X-Plan": headers["X-Plan"]} if "X-Plan" in headers else {},
+        "状态码": status,
+        "响应": body,
+        "命中变体": actual_variant,
+    }, ensure_ascii=False))
 
 
 def _check_variants(base_url: str) -> None:
@@ -183,6 +190,14 @@ def _check_variants(base_url: str) -> None:
         base_url,
         "/api/request-variants?mode=slow",
         {"X-Plan": "silver"},
+        200,
+        {"state": "default"},
+        None,
+    )
+    _check_response(
+        base_url,
+        "/api/request-variants",
+        {},
         200,
         {"state": "default"},
         None,

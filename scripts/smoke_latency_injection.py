@@ -145,6 +145,12 @@ def _route_delay(base_url: str, identifier: str) -> dict[str, object]:
         None,
     )
     assert route is not None, f"Route delay API is missing {identifier}: {result!r}"
+    print("延迟配置核验：" + json.dumps({
+        "状态码": status,
+        "路由": identifier,
+        "已配置": route.get("configured"),
+        "延迟毫秒": route.get("latency_ms"),
+    }, ensure_ascii=False))
     return route
 
 
@@ -153,6 +159,13 @@ def _measure_get(base_url: str, path: str) -> tuple[float, dict[str, str], objec
     status, headers, body = _request_json(base_url + path)
     elapsed_ms = (time.perf_counter() - started) * 1000
     assert status == 200, f"GET {path} returned HTTP {status}: {body!r}"
+    print("延迟请求实测：" + json.dumps({
+        "请求": f"GET {path}",
+        "状态码": status,
+        "响应": body,
+        "耗时毫秒": round(elapsed_ms, 1),
+        "服务端耗时毫秒": headers.get("x-mockdock-response-time-ms"),
+    }, ensure_ascii=False))
     return elapsed_ms, headers, body
 
 
@@ -421,6 +434,10 @@ def _check_browser_and_http(base_url: str) -> None:
                 )
                 assert cleared_body == {"route": "delayed"}, (
                     f"Unexpected response after clearing delay: {cleared_body!r}"
+                )
+                assert delayed_elapsed - cleared_elapsed >= MINIMUM_DELAY_DIFFERENCE_MS, (
+                    "Clearing did not remove real HTTP delay: "
+                    f"before={delayed_elapsed:.0f}ms, after={cleared_elapsed:.0f}ms"
                 )
                 assert updated_elapsed - cleared_elapsed >= MINIMUM_DELAY_DIFFERENCE_MS, (
                     "Clearing did not remove real HTTP delay: "
