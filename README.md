@@ -1226,9 +1226,11 @@ python scripts/smoke_request_history_replay.py
 python scripts/smoke_request_replay_edit.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
+python scripts/smoke_latency_injection.py
 python scripts/smoke_response_delay_preview.py
 python scripts/smoke_ci_mock_response.py
 python scripts/smoke_conditional_mock_responses.py
+python scripts/smoke_request_variants.py
 python scripts/smoke_sequential_responses.py
 python scripts/smoke_response_sequence.py
 python scripts/smoke_retry_response_sequence.py
@@ -1238,6 +1240,17 @@ python scripts/smoke_har_import.py
 python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
+
+`python -m unittest discover -s tests -v` 是 GitHub Actions 使用的完整单元测试命令。`smoke_request_variants.py` 会启动临时服务并实际发送四次 HTTP 请求：查询参数命中返回 `201`，请求头命中返回 `202`，条件均未命中和不带条件参数／请求头时均回退到 `200` 默认响应。`smoke_latency_injection.py` 会通过管理页面将路由延迟从 `700` 毫秒修改为 `1400` 毫秒，再清除延迟；每一步都用真实 HTTP 请求核对响应内容、状态与耗时，并确认未配置延迟的对照路由不受影响。两项脚本仅输出合成请求的状态码、响应正文及白名单配置／耗时字段，自动启动并关闭服务、清理临时文件，可单独复验：
+
+```sh
+python scripts/smoke_request_variants.py
+python scripts/smoke_latency_injection.py
+```
+
+如需单独检查真实 GET、POST 请求与请求日志中的敏感字段脱敏，可运行 `python -m unittest discover -s tests -p 'test_smoke.py' -v`；请求历史记录与清空操作也可通过 `python scripts/smoke_request_history.py` 复验。
+
+本轮失败来源、异常栈、具体补丁及完整工作流复验输出见 `docs/验收记录/CI全绿修复与接口匹配复核.md`。该记录区分远端失败元数据与本地同提交复现，不将其他分支缺失的接口集合导入导出实现记为本分支已修复。
 
 下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖，当前环境已预装 Chromium。在仓库根目录执行：
 
