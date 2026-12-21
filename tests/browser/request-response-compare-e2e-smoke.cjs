@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 
 const baseUrl = process.env.MOCKDOCK_BASE_URL;
 const screenshotPath = process.env.MOCKDOCK_SCREENSHOT;
+const browserExecutable = process.env.MOCKDOCK_BROWSER_EXECUTABLE;
 
 async function readRequestHistory() {
   const response = await fetch(`${baseUrl}/_mockdock/request-log`);
@@ -21,6 +22,8 @@ function requestIdSet(requests) {
 (async () => {
   assert(baseUrl, 'MOCKDOCK_BASE_URL must point to the running Mockdock service');
   assert(screenshotPath, 'MOCKDOCK_SCREENSHOT must point to the browser artifact path');
+  assert(browserExecutable, 'MOCKDOCK_BROWSER_EXECUTABLE must point to a system browser');
+  assert(fs.existsSync(browserExecutable), `system browser does not exist: ${browserExecutable}`);
   let browser;
   const pageErrors = [];
   const consoleErrors = [];
@@ -34,7 +37,11 @@ function requestIdSet(requests) {
     assert(expectedByPath.has('/api/compare/fast'));
     assert(expectedByPath.has('/api/compare/slow'));
 
-    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: browserExecutable,
+      args: ['--no-sandbox'],
+    });
     const page = await browser.newPage();
     page.on('pageerror', error => pageErrors.push(error.message));
     page.on('console', message => {

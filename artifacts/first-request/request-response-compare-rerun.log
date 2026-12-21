@@ -1,0 +1,5 @@
+Request-response comparison browser smoke passed.
+Browser screenshot (comparison): /data/factory-workspaces/auto-20261222-mockdock-request-response-ci-repair/artifacts/first-request/request-response-compare/request-response-compare.png
+Seeded comparison records: 1, 2
+Artifacts: /data/factory-workspaces/auto-20261222-mockdock-request-response-ci-repair/artifacts/first-request/request-response-compare
+退出状态：0

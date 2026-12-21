@@ -24,6 +24,18 @@ BODY_SENTINEL = "curl-copy-body-secret-sentinel"
 COOKIE_SENTINEL = "curl-copy-cookie-secret-sentinel"
 
 
+def _select_temp_root(root: Path) -> Path:
+    candidates = [Path("/tmp"), Path("/var/tmp"), root / ".tmp-request-curl-copy"]
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        if os.access(candidate, os.W_OK | os.X_OK):
+            return candidate
+    raise RuntimeError("No writable short temporary directory found.")
+
+
 NODE_SMOKE = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -434,7 +446,12 @@ def _run_browser_smoke(
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     node, browser_directory, browser_executable = _check_browser_dependencies(root)
-    with tempfile.TemporaryDirectory(prefix="mockdock-request-curl-copy-") as temporary_directory:
+    temporary_root = _select_temp_root(root)
+    tempfile.tempdir = str(temporary_root)
+    os.environ["TMPDIR"] = str(temporary_root)
+    with tempfile.TemporaryDirectory(
+        prefix="md-curl-copy-", dir=str(temporary_root)
+    ) as temporary_directory:
         scratch = Path(temporary_directory)
         spec_path = scratch / "request-curl-copy-openapi.yaml"
         output_path = scratch / "server.log"

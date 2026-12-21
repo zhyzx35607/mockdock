@@ -46,6 +46,38 @@ FIXTURES = (
 )
 
 
+def _select_temp_root() -> Path:
+    candidates = [Path("/tmp"), Path("/var/tmp"), ROOT / ".tmp-request-response-compare"]
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        if os.access(candidate, os.W_OK | os.X_OK):
+            return candidate
+    raise RuntimeError("No writable short temporary directory found.")
+
+
+def _find_browser_executable() -> str:
+    candidates = [
+        os.environ.get("MOCKDOCK_BROWSER_EXECUTABLE"),
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        executable = candidate if Path(candidate).is_file() else shutil.which(candidate)
+        if executable and Path(executable).is_file():
+            return executable
+    raise RuntimeError(
+        "No system browser found; set MOCKDOCK_BROWSER_EXECUTABLE or install "
+        "google-chrome/chromium."
+    )
+
+
 def _write_spec(path: Path) -> None:
     path.write_text(
         """openapi: 3.0.3
@@ -267,6 +299,7 @@ def _install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
         for part in (str(prefix / "node_modules"), existing_node_path)
         if part
     )
+    environment["MOCKDOCK_BROWSER_EXECUTABLE"] = _find_browser_executable()
     return node, environment
 
 
@@ -303,17 +336,16 @@ def _run_browser_smoke(
 
 
 def main() -> int:
-    artifact_directory = Path(
-        tempfile.mkdtemp(
-            prefix="mockdock-request-response-compare-artifacts-",
-            dir=tempfile.gettempdir(),
-        )
-    )
+    artifact_directory = ROOT / "artifacts" / "first-request" / "request-response-compare"
+    artifact_directory.mkdir(parents=True, exist_ok=True)
     screenshot_path = artifact_directory / "request-response-compare.png"
     output_path = artifact_directory / "server.log"
+    temporary_root = _select_temp_root()
+    tempfile.tempdir = str(temporary_root)
+    os.environ["TMPDIR"] = str(temporary_root)
     try:
         with tempfile.TemporaryDirectory(
-            prefix="mockdock-request-response-compare-", dir=tempfile.gettempdir()
+            prefix="md-compare-", dir=str(temporary_root)
         ) as directory:
             scratch = Path(directory)
             spec_path = scratch / "request-response-compare-openapi.yaml"
