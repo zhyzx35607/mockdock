@@ -1,0 +1,93 @@
+$ python3 -m venv .venv
+$ python -m pip install -e .
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Obtaining file:///data/factory-tmp/auto-20261221-mockdock-first-request-experience/mockdock-readme-verify-9goXvv/project
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
+  Using cached https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+Building wheels for collected packages: mockdock
+  Building editable for mockdock (pyproject.toml): started
+  Building editable for mockdock (pyproject.toml): finished with status 'done'
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=32573 sha256=17663877b5f002a8eb70c8d286538602c8fd253a061a0332ef502c42e4aed59e
+  Stored in directory: /data/factory-tmp/auto-20261221-mockdock-first-request-experience/pip-ephem-wheel-cache-12gvucsf/wheels/bc/1e/ea/f3413f748b39856eb3bc5a464eea1083af51d5c6bccf88e560
+Successfully built mockdock
+Installing collected packages: PyYAML, mockdock
+Successfully installed PyYAML-6.0.5 mockdock-0.1.0
+Selected local port: 56177
+$ python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 56177
+$ curl -i -X POST http://127.0.0.1:56177/api/books -H ... -d ...
+HTTP/1.0 201 Created
+Server: Mockdock/0.1.0 Python/3.12.3
+Date: Mon, 21 Dec 2026 06:06:00 GMT
+Content-Type: application/json; charset=utf-8
+X-Mockdock-Response-Name: default
+X-Mockdock-Scenario-Name: default
+X-Mockdock-Scenario-Id: default
+X-Mockdock-Match-Source: default
+X-Mockdock-Response-Time-Ms: 1
+Content-Length: 65
+
+{
+  "id": "book-003",
+  "title": "新书",
+  "author": "李四"
+}
+README 示例响应核对通过
+$ curl http://127.0.0.1:56177/_mockdock/request-log
+{
+  "requests": [
+    {
+      "id": 1,
+      "timestamp": "2026-12-21T06:06:00.339+00:00",
+      "method": "POST",
+      "path": "/api/books",
+      "route": "/api/books",
+      "query": {},
+      "headers": {
+        "Host": "127.0.0.1:56177",
+        "User-Agent": "curl/8.5.0",
+        "Accept": "*/*",
+        "Content-Type": "application/json",
+        "Content-Length": "36"
+      },
+      "body_type": "json",
+      "body": {
+        "title": "新书",
+        "author": "李四"
+      },
+      "body_replayable": true,
+      "body_replay_reason": null,
+      "status": 201,
+      "response": {
+        "id": "default",
+        "name": "default"
+      },
+      "matched_rule": null,
+      "response_details": {
+        "status": 201,
+        "headers": {
+          "X-Mockdock-Response-Name": "default",
+          "X-Mockdock-Scenario-Name": "default",
+          "X-Mockdock-Scenario-Id": "default",
+          "X-Mockdock-Match-Source": "default",
+          "X-Mockdock-Response-Time-Ms": "1"
+        },
+        "body": {
+          "id": "book-003",
+          "title": "新书",
+          "author": "李四"
+        },
+        "body_type": "json",
+        "body_exists": true
+      }
+    }
+  ]
+}
+README 示例请求记录核对通过

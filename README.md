@@ -2,29 +2,43 @@
 
 Mockdock 根据 OpenAPI 文档或浏览器导出的 HAR 文件创建本地模拟 API。通过管理网页可以编辑路由和响应、发送真实 HTTP 请求、查看请求记录，并一键重放历史请求或修改请求后重放。它还支持响应场景、请求规则、业务状态、多步流程和 Webhook，也可以将路由导出为 OpenAPI 3.x 文档或 Postman 集合。
 
-## 安装并启动
+## 首次安装与启动
 
-需要 Python 3.10 或更高版本。在仓库根目录创建虚拟环境、安装项目，然后启动内置 OpenAPI 示例：
+需要 Python 3.10 或更高版本。打开终端进入仓库根目录，创建并启用虚拟环境后安装 Mockdock：
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install -e .
-mockdock --spec examples/openapi.yaml --host 127.0.0.1 --port 8000
+python -m pip install -e .
 ```
 
-Windows PowerShell 可用 `.venv\Scripts\Activate.ps1` 激活虚拟环境。也可以跳过虚拟环境，但建议在隔离环境中安装依赖。
+Windows PowerShell 可将第一条命令改为 `py -m venv .venv`，并用 `.venv\Scripts\Activate.ps1` 启用虚拟环境；然后同样运行 `python -m pip install -e .`。
 
-服务启动后，打开 <http://127.0.0.1:8000/> 查看并编辑路由。示例中的 `GET /users` 支持成功、空结果和业务错误场景；`GET /api/books`、`POST /api/books` 等接口展示 OpenAPI 响应示例的使用方式。也可以直接发送请求：
+在仓库根目录启动仓库自带的 OpenAPI 示例：
 
 ```sh
-curl -i http://127.0.0.1:8000/users
-curl -i -X POST http://127.0.0.1:8000/api/books \
-  -H 'Content-Type: application/json' \
-  -d '{"title":"星际旅行","author":"林晓"}'
+python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-如需使用中文参数，可将命令写成 `python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000`。安装后，`mockdock` 与 `python -m mockdock` 使用相同的命令行入口；后者不依赖安装生成的 `mockdock` 命令是否在 `PATH` 中。
+启动命令会在前台运行服务。保持这个终端开启，在浏览器访问 <http://127.0.0.1:8000/> 管理路由；也可在另一个终端发送 JSON 请求：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/api/books \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"新书","author":"李四"}'
+```
+
+示例接口返回 HTTP 201，JSON 正文如下：
+
+```json
+{
+  "id": "book-003",
+  "title": "新书",
+  "author": "李四"
+}
+```
+
+结束使用时，在运行服务的终端按 `Ctrl+C`。如果启动时报端口 `8000` 已被占用，不必结束其他程序；将启动命令的端口改为未占用的端口（例如 `--端口 8001`），之后把浏览器和请求地址中的 `8000` 一并改成 `8001`。
 
 ## 命令行帮助
 
