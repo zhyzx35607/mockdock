@@ -1,0 +1,3 @@
+首次请求实跑通过：隔离安装、正式 CLI、真实 HTTP 响应、Chromium 页面与响应记录均已核对。
+完整记录：artifacts/first-request/execution.log
+首次体验截图：artifacts/first-request/first-request.png

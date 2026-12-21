@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+import re
+import shlex
 import sys
+from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -499,6 +501,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     address, port = server.server_address[:2]
     print(f"Mockdock 已启动：http://{address}:{port}/")
+    browser_host = "127.0.0.1" if address in {"0.0.0.0", "::"} else address
+    if ":" in browser_host and not browser_host.startswith("["):
+        browser_host = f"[{browser_host}]"
+    base_url = f"http://{browser_host}:{port}"
+    print(f"请求示例：{_startup_request_example(document, base_url)}")
+    print(f"管理页面：{base_url}/")
     if args.scenario:
         print(f"全局默认场景：{args.scenario}")
     try:
@@ -508,6 +516,36 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         server.server_close()
     return 0
+
+
+def _startup_request_example(document: dict[str, object], base_url: str) -> str:
+    paths = document.get("paths", {})
+    methods = ("get", "post", "put", "patch", "delete", "options", "head", "trace")
+    route = None
+    if isinstance(paths, dict):
+        for method in methods:
+            route = next(
+                (
+                    (method, path)
+                    for path, path_item in paths.items()
+                    if isinstance(path, str)
+                    and isinstance(path_item, dict)
+                    and isinstance(path_item.get(method), dict)
+                ),
+                None,
+            )
+            if route is not None:
+                break
+    if route is None:
+        return f"curl -i {shlex.quote(base_url + '/_mockdock/routes')}"
+
+    method, path = route
+    example_path = re.sub(r"\{[^{}]+\}", "1", path)
+    request_url = base_url + urllib.parse.quote(example_path, safe="/%:@!$&'()*+,;=-._~")
+    command = "curl -i"
+    if method != "get":
+        command += f" -X {method.upper()}"
+    return f"{command} {shlex.quote(request_url)}"
 
 
 def _read_json_input(value: str, label: str) -> object:

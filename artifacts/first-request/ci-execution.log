@@ -1,0 +1,672 @@
+本地完整 CI 执行记录
+日期：2026-12-21T07:16:34Z
+Python：Python 3.12.3
+
+$ python -m pip install -e .
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Obtaining file:///data/factory-workspaces/auto-20261221-mockdock-first-request-experience
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
+  Downloading https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 76.8 kB/s eta 0:00:00
+Building wheels for collected packages: mockdock
+  Building editable for mockdock (pyproject.toml): started
+  Building editable for mockdock (pyproject.toml): finished with status 'done'
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=33430 sha256=0dd303203362600467ccea47cde67f5c1661c96fdc61329ccefe69c523b58d12
+  Stored in directory: /data/factory-tmp/auto-20261221-mockdock-first-request-experience/pip-ephem-wheel-cache-rb4x3ebp/wheels/4e/3c/f7/fc9877715ad574557d368fa419e2038af26b27082c26498080
+Successfully built mockdock
+Installing collected packages: PyYAML, mockdock
+Successfully installed PyYAML-6.0.5 mockdock-0.1.0
+退出状态：0
+
+$ python -m pip install playwright
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Collecting playwright
+  Downloading https://mirrors.aliyun.com/pypi/packages/0b/55/27d1c79fe0f0b9d4049fa74913ae5f27cf5ffddb71d2416b17f532aed987/playwright-1.66.1-py3-none-manylinux1_x86_64.whl (54.8 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.8/54.8 MB 79.2 kB/s eta 0:00:00
+Collecting greenlet<4.0.0,>=3.1.1 (from playwright)
+  Downloading https://mirrors.aliyun.com/pypi/packages/66/6a/1594f3869c57c149abdb380492529e04d4c0229b5e4d79572c5bd0aaa673/greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 84.4 kB/s eta 0:00:00
+Installing collected packages: greenlet, playwright
+Successfully installed greenlet-3.5.6 playwright-1.66.1
+退出状态：0
+
+$ python -m playwright install --with-deps chromium
+Installing dependencies...
+Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:4 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:5 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:6 http://security.ubuntu.com/ubuntu noble-security InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+退出状态：0
+
+$ python -m unittest discover -s tests -v
+test_run_cases_compares_recursive_object_subsets (test_acceptance_cases.AcceptanceCasesTest.test_run_cases_compares_recursive_object_subsets) ... ok
+test_run_cases_reports_status_and_exact_array_differences (test_acceptance_cases.AcceptanceCasesTest.test_run_cases_reports_status_and_exact_array_differences) ... ok
+test_save_and_load_cases_preserves_chinese_json (test_acceptance_cases.AcceptanceCasesTest.test_save_and_load_cases_preserves_chinese_json) ... ok
+test_validation_errors_are_clear_and_chinese (test_acceptance_cases.AcceptanceCasesTest.test_validation_errors_are_clear_and_chinese) ... ok
+test_get_examples_escape_special_url_and_header_values (test_code_snippets.CodeSnippetGeneratorTest.test_get_examples_escape_special_url_and_header_values) ... ok
+test_post_examples_include_body_and_selected_scenario (test_code_snippets.CodeSnippetGeneratorTest.test_post_examples_include_body_and_selected_scenario) ... ok
+test_data_urlencode_file_references_request_pasted_content (test_curl_import.CurlImportTest.test_data_urlencode_file_references_request_pasted_content) ... ok
+test_parses_data_urlencode_values_and_get_query (test_curl_import.CurlImportTest.test_parses_data_urlencode_values_and_get_query) ... ok
+test_parses_method_query_headers_and_json_body (test_curl_import.CurlImportTest.test_parses_method_query_headers_and_json_body) ... ok
+test_imported_route_runs_through_curl_and_survives_restart (test_curl_import_smoke.CurlImportSmokeTest.test_imported_route_runs_through_curl_and_survives_restart) ... ok
+test_empty_response_text_is_marked_as_missing_body (test_har_import.HarParserTest.test_empty_response_text_is_marked_as_missing_body) ... ok
+test_imports_and_replays_selected_routes_over_http (test_har_import.HarParserTest.test_imports_and_replays_selected_routes_over_http) ... ok
+test_parses_json_queries_and_marks_missing_response_body (test_har_import.HarParserTest.test_parses_json_queries_and_marks_missing_response_body) ... ok
+test_latency_management_api_accepts_limits_and_rejects_invalid_values (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_latency_management_api_accepts_limits_and_rejects_invalid_values) ... ok
+test_normal_delayed_and_text_error_scenarios_over_http (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_normal_delayed_and_text_error_scenarios_over_http) ... ok
+test_random_delay_range_and_trial_elapsed_over_http (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_random_delay_range_and_trial_elapsed_over_http) ... ok
+test_route_delay_api_contract_and_persistence (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_route_delay_api_contract_and_persistence) ... ok
+test_route_delay_applies_to_selected_response_before_sending (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_route_delay_applies_to_selected_response_before_sending) ... ok
+test_imports_two_local_specs_and_returns_browsable_changes (test_openapi_contract_diff_smoke.OpenAPIContractDiffSmokeTest.test_imports_two_local_specs_and_returns_browsable_changes) ... ok
+test_file_export_preserves_routes_parameters_request_body_and_responses (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_file_export_preserves_routes_parameters_request_body_and_responses) ... ok
+test_missing_response_example_is_exported_with_chinese_warning (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_missing_response_example_is_exported_with_chinese_warning) ... ok
+test_missing_response_marker_survives_imported_route_persistence (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_missing_response_marker_survives_imported_route_persistence) ... ok
+test_stdout_export_is_directly_parseable_and_inherits_metadata (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_stdout_export_is_directly_parseable_and_inherits_metadata) ... ok
+test_batch_conflicts_are_rejected_without_registering_routes (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_batch_conflicts_are_rejected_without_registering_routes) ... ok
+test_distinct_methods_and_static_paths_coexist_with_static_priority (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_distinct_methods_and_static_paths_coexist_with_static_priority) ... ok
+test_existing_routes_reject_equivalent_templates_and_trailing_slashes (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_existing_routes_reject_equivalent_templates_and_trailing_slashes) ... ok
+test_imported_routes_are_callable_after_restarting_with_same_store (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_imported_routes_are_callable_after_restarting_with_same_store) ... ok
+test_loading_saved_routes_skips_equivalent_routes (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_loading_saved_routes_skips_equivalent_routes) ... ok
+test_save_failure_rolls_back_routes_and_allows_retry (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_save_failure_rolls_back_routes_and_allows_retry) ... ok
+test_import_save_and_call_get_and_post_routes (test_openapi_import_e2e_smoke.OpenAPIImportEndToEndSmokeTests.test_import_save_and_call_get_and_post_routes) ... ok
+test_local_path_item_reference_generates_route (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_local_path_item_reference_generates_route) ... ok
+test_openapi_31_response_schema_examples_with_nullable_type (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_openapi_31_response_schema_examples_with_nullable_type) ... ok
+test_schema_without_examples_generates_nested_response_sample (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_schema_without_examples_generates_nested_response_sample) ... ok
+test_yaml_and_json_generate_editable_routes (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_yaml_and_json_generate_editable_routes) ... ok
+test_default_rules_and_latency_survive_playback_configuration_and_clear (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_default_rules_and_latency_survive_playback_configuration_and_clear) ... ok
+test_har_route_keeps_its_saved_response_when_playback_is_configured (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_har_route_keeps_its_saved_response_when_playback_is_configured) ... ok
+test_hold_loop_reset_and_live_progress (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_hold_loop_reset_and_live_progress) ... [mockdock] "POST /_mockdock/curl/preview HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/routes HTTP/1.1" 201 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "POST /v1/orders?expand=items&tag=red&tag=blue HTTP/1.1" 201 -
+[mockdock] "POST /v1/orders?expand=items&tag=red&tag=blue HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/har/preview HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/har/import HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /api/search?term=caf%C3%A9&tag=red&tag=green HTTP/1.1" 206 -
+[mockdock] "POST /api/items?dry_run=1 HTTP/1.1" 201 -
+[mockdock] "GET /api/message HTTP/1.1" 200 -
+[mockdock] "GET /api/search?term=other&tag=red&tag=green HTTP/1.1" 404 -
+[mockdock] "GET /api/search?term=caf%C3%A9&tag=red&tag=green HTTP/1.1" 206 -
+[mockdock] "GET /api/message HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+[mockdock] "GET /health HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "GET /health?__scenario=random-delay HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "GET /health?__scenario=slow HTTP/1.1" 200 -
+[mockdock] "GET /health?__scenario=slow HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "GET /health?__scenario=upstream-error HTTP/1.1" 503 -
+[mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+[mockdock] "GET /health HTTP/1.1" 503 -
+[mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+[mockdock] "GET /health HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 404 -
+[mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "DELETE /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "GET /health?__scenario=route-delay-variant HTTP/1.1" 200 -
+[mockdock] "GET / HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi-diff HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+[mockdock] "GET /items/special HTTP/1.1" 200 -
+[mockdock] "GET /items/123 HTTP/1.1" 200 -
+[mockdock] "POST /items/123/ HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+[mockdock] "GET /items/another HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+[mockdock] "GET /persisted/123 HTTP/1.1" 202 -
+[mockdock] "GET /persisted/456 HTTP/1.1" 202 -
+[mockdock] "POST /persisted HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /saved/123 HTTP/1.1" 200 -
+[mockdock] "GET /saved/static HTTP/1.1" 200 -
+[mockdock] "POST /items/123 HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 500 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /transient/123 HTTP/1.1" 404 -
+[mockdock] "POST /transient HTTP/1.1" 404 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+[mockdock] "GET /transient/123 HTTP/1.1" 200 -
+[mockdock] "POST /transient HTTP/1.1" 201 -
+[mockdock] "GET / HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/preview HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+[mockdock] "GET /api/books HTTP/1.1" 202 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "POST /api/books HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/openapi/preview HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 200 -
+[mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "DELETE /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/har/import HTTP/1.1" 200 -
+[mockdock] "GET /har-jobs/7?state=recent HTTP/1.1" 206 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -ok
+test_management_api_rejects_invalid_steps_and_unknown_routes (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_management_api_rejects_invalid_steps_and_unknown_routes) ... ok
+test_playback_cursors_are_independent_across_service_instances (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_playback_cursors_are_independent_across_service_instances) ... ok
+test_playback_precedes_rules_and_explicit_choices_do_not_advance (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_playback_precedes_rules_and_explicit_choices_do_not_advance) ... ok
+test_progress_is_independent_between_routes (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_progress_is_independent_between_routes) ... ok
+test_exported_collection_is_usable_and_reports_invalid_selection (test_postman_export_smoke.PostmanExportSmokeTest.test_exported_collection_is_usable_and_reports_invalid_selection) ... ok
+test_selection_normalizes_method_but_preserves_path_case (test_postman_export_smoke.PostmanExportSmokeTest.test_selection_normalizes_method_but_preserves_path_case) ... ok
+test_form_body_encodes_arrays_and_chinese_text (test_request_examples_smoke.RequestExamplesSmokeTest.test_form_body_encodes_arrays_and_chinese_text) ... ok
+test_generated_values_match_spec_and_run_through_cli_server (test_request_examples_smoke.RequestExamplesSmokeTest.test_generated_values_match_spec_and_run_through_cli_server) ... ok
+test_numeric_samples_respect_openapi_exclusive_bounds (test_request_examples_smoke.RequestExamplesSmokeTest.test_numeric_samples_respect_openapi_exclusive_bounds) ... ok
+test_plain_text_body_preserves_example_text (test_request_examples_smoke.RequestExamplesSmokeTest.test_plain_text_body_preserves_example_text) ... ok
+test_request_body_required_marker_follows_resolved_definition (test_request_examples_smoke.RequestExamplesSmokeTest.test_request_body_required_marker_follows_resolved_definition) ... ok
+test_exports_har_12_and_redacts_nested_values_without_mutating_records (test_request_history_har.RequestHistoryHarTest.test_exports_har_12_and_redacts_nested_values_without_mutating_records) ... ok
+test_exports_non_json_response_body_as_saved_text (test_request_history_har.RequestHistoryHarTest.test_exports_non_json_response_body_as_saved_text) ... ok
+test_preserves_saved_non_json_bodies_and_represents_missing_response (test_request_history_har.RequestHistoryHarTest.test_preserves_saved_non_json_bodies_and_represents_missing_response) ... ok
+test_redacts_query_in_saved_path_and_har_header_lists (test_request_history_har.RequestHistoryHarTest.test_redacts_query_in_saved_path_and_har_header_lists) ... ok
+test_redacts_sensitive_fields_in_legacy_text_bodies (test_request_history_har.RequestHistoryHarTest.test_redacts_sensitive_fields_in_legacy_text_bodies) ... ok
+test_empty_edits_replay_recorded_request_without_changing_routes (test_request_history_replay.RequestHistoryReplayHTTPTest.test_empty_edits_replay_recorded_request_without_changing_routes) ... ok
+test_request_history_displays_actual_response_duration_and_missing_duration (test_request_history_replay.RequestHistoryReplayHTTPTest.test_request_history_displays_actual_response_duration_and_missing_duration) ... ok
+test_edited_json_null_is_encoded_as_json_null (test_request_history_replay.RequestHistoryReplayTest.test_edited_json_null_is_encoded_as_json_null) ... ok
+test_explicit_none_body_type_sends_no_body (test_request_history_replay.RequestHistoryReplayTest.test_explicit_none_body_type_sends_no_body) ... ok
+test_redacts_json_style_sensitive_fields_embedded_in_text (test_request_history_replay.RequestHistoryReplayTest.test_redacts_json_style_sensitive_fields_embedded_in_text) ... ok
+test_redacts_nested_sensitive_json_embedded_in_text (test_request_history_replay.RequestHistoryReplayTest.test_redacts_nested_sensitive_json_embedded_in_text) ... ok
+test_redacts_sensitive_fields_in_text_json (test_request_history_replay.RequestHistoryReplayTest.test_redacts_sensitive_fields_in_text_json) ... ok
+test_rejects_dot_segments_and_ambiguous_encoded_paths (test_request_history_replay.RequestHistoryReplayTest.test_rejects_dot_segments_and_ambiguous_encoded_paths) ... ok
+test_rejects_double_encoded_path_controls_and_admin_route (test_request_history_replay.RequestHistoryReplayTest.test_rejects_double_encoded_path_controls_and_admin_route) ... ok
+test_unedited_source_without_body_remains_bodyless (test_request_history_replay.RequestHistoryReplayTest.test_unedited_source_without_body_remains_bodyless) ... ok
+test_capture_request_log_as_route_scoped_rule (test_request_response_rules.RequestResponseRulesSmokeTest.test_capture_request_log_as_route_scoped_rule) ... ok
+test_disabled_rules_and_saved_default_after_clearing (test_request_response_rules.RequestResponseRulesSmokeTest.test_disabled_rules_and_saved_default_after_clearing) ... ok
+test_exists_conditions_and_try_request_header_isolation (test_request_response_rules.RequestResponseRulesSmokeTest.test_exists_conditions_and_try_request_header_isolation) ... 
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/ordered-response-playback/reset HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 404 -
+[mockdock] "DELETE /_mockdock/ordered-response-playback HTTP/1.1" 404 -
+[mockdock] "POST /_mockdock/ordered-response-playback/reset HTTP/1.1" 404 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+[mockdock] "GET /orders/order-004 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-005 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002?__mockdock_variant=processing HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002?__scenario=processing HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /users/user-001 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /users/user-002 HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/postman-export HTTP/1.1" 200 -
+[mockdock] "GET /api/widgets?q=%E8%93%9D%E8%89%B2%E9%83%A8%E4%BB%B6 HTTP/1.1" 200 -
+[mockdock] "POST /api/widgets HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/postman-export HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/postman-export HTTP/1.1" 404 -
+[mockdock] "POST /api/items?category=hardware&tag=first&tag=second HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /api/items?category=hardware&tag=first&tag=second HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/request-log/1/replay HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "POST /api/items HTTP/1.1" 200 -
+[mockdock] "GET /api/items HTTP/1.1" 405 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET / HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/webhook/config HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
+[mockdock] "GET /__mockdock/openapi HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/stateful-scenarios HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/response-templates HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/code-examples HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/code-examples HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+[mockdock] "POST /accounts?probe=capture-probe&access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/request-log/1/capture-rule HTTP/1.1" 201 -
+[mockdock] "POST /accounts?probe=capture-probe&access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D HTTP/1.1" 202 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/request-log/987654321/capture-rule HTTP/1.1" 404 -
+[mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /accounts?probe=unavailable HTTP/1.1" 405 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/request-log/3/capture-rule HTTP/1.1" 409 -
+[mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "POST /accounts?user_id= HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 422 -ok
+test_first_match_conditions_default_and_restart (test_request_response_rules.RequestResponseRulesSmokeTest.test_first_match_conditions_default_and_restart) ... ok
+test_invalid_method_conditions_preserve_saved_rules (test_request_response_rules.RequestResponseRulesSmokeTest.test_invalid_method_conditions_preserve_saved_rules) ... ok
+test_method_conditions_use_business_request_method (test_request_response_rules.RequestResponseRulesSmokeTest.test_method_conditions_use_business_request_method) ... ok
+test_real_route_and_try_preview_render_request_variables (test_response_templates_smoke.ResponseTemplatesSmokeTest.test_real_route_and_try_preview_render_request_variables) ... ok
+test_existing_scenario_ids_survive_persistence (test_response_variants.ResponseVariantsSmokeTest.test_existing_scenario_ids_survive_persistence) ... ok
+test_har_query_identity_and_text_response_defaults (test_response_variants.ResponseVariantsSmokeTest.test_har_query_identity_and_text_response_defaults) ... ok
+test_manage_select_and_persist_responses (test_response_variants.ResponseVariantsSmokeTest.test_manage_select_and_persist_responses) ... ok
+setUpClass (test_scenarios_smoke.ScenarioSmokeTest) ... ERROR
+test_saved_example_reloads_and_transfers_response_fields (test_sequence_smoke.SequenceSmokeTest.test_saved_example_reloads_and_transfers_response_fields) ... ok
+test_routes_web_page_and_mock_responses (test_smoke.MockServerSmokeTest.test_routes_web_page_and_mock_responses) ... ok
+test_http_sequence_and_route_isolation_with_a_real_service (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_http_sequence_and_route_isolation_with_a_real_service) ... ok
+test_main_cleans_up_real_service_and_keeps_browser_failure_evidence (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_main_cleans_up_real_service_and_keeps_browser_failure_evidence) ... ok
+test_prepare_playwright_reports_missing_bundled_driver (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reports_missing_bundled_driver) ... ok
+test_prepare_playwright_reports_missing_node (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reports_missing_node) ... ok
+test_prepare_playwright_reports_missing_python_package (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reports_missing_python_package) ... ok
+test_prepare_playwright_reuses_the_bundled_driver_without_npm (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reuses_the_bundled_driver_without_npm) ... ok
+test_create_read_patch_delete_and_reset_collection (test_stateful_collections_smoke.StatefulCollectionsSmokeTest.test_create_read_patch_delete_and_reset_collection) ... ok
+test_create_query_manual_state_and_reset (test_stateful_scenarios_smoke.StatefulScenariosSmokeTest.test_create_query_manual_state_and_reset) ... ok
+test_capture_curl_requests_and_create_route_draft (test_webhook_capture_smoke.WebhookCaptureSmokeTest.test_capture_curl_requests_and_create_route_draft) ... ok
+test_existing_capture_store_is_redacted_when_loaded (test_webhook_capture_smoke.WebhookCaptureSmokeTest.test_existing_capture_store_is_redacted_when_loaded) ... ok
+test_send_replay_and_inspect_local_receiver_response (test_webhook_playground_smoke.WebhookPlaygroundSmokeTest.test_send_replay_and_inspect_local_receiver_response) ... ok
+test_configure_capture_and_replay_failed_callback (test_webhook_smoke.WebhookSmokeTest.test_configure_capture_and_replay_failed_callback) ... ok
+test_record_redacts_and_persists_replays_and_exports_json (test_workbuddy_model_replay.WorkBuddyModelReplayTest.test_record_redacts_and_persists_replays_and_exports_json) ... ok
+test_state_exposes_models_and_update_changes_selected_values (test_workbuddy_model_replay.WorkBuddyModelReplayTest.test_state_exposes_models_and_update_changes_selected_values) ... ok
+
+======================================================================
+ERROR: setUpClass (test_scenarios_smoke.ScenarioSmokeTest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261221-mockdock-first-request-experience/tests/test_scenarios_smoke.py", line 109, in setUpClass
+    raise RuntimeError("mockdock 未能在 8 秒内启动")
+RuntimeError: mockdock 未能在 8 秒内启动
+
+----------------------------------------------------------------------
+Ran 89 tests in 126.902s
+
+FAILED (errors=1)
+
+[mockdock] "POST /accounts HTTP/1.1" 422 -
+[mockdock] "POST /accounts HTTP/1.1" 422 -
+[mockdock] "POST /accounts HTTP/1.1" 422 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 400 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 409 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "POST /accounts?user_id=42 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /accounts?user_id=42 HTTP/1.1" 200 -
+[mockdock] "POST /accounts?user_id=42&__mockdock_variant=query-only HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "POST /accounts?user_id=99 HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /accounts?user_id=99&__scenario=alternate HTTP/1.1" 200 -
+[mockdock] "GET /legacy?__scenario=alternate HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts?user_id=42 HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "POST /accounts HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /legacy HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /legacy HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/routes HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/response-templates HTTP/1.1" 200 -
+[mockdock] "POST /users/Ada?locale=zh-CN HTTP/1.1" 200 -
+[mockdock] "POST /users/Ada HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/response-templates HTTP/1.1" 200 -
+[mockdock] "POST /users/Grace?locale=ja-JP HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+[mockdock] "GET / HTTP/1.1" 200 -
+[mockdock] "GET /items HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+[mockdock] "GET /items HTTP/1.1" 204 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+[mockdock] "GET /items HTTP/1.1" 422 -
+[mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /items HTTP/1.1" 429 -
+[mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+[mockdock] "DELETE /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+[mockdock] "GET /items HTTP/1.1" 429 -
+[mockdock] "GET / HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+[mockdock] "GET /api/books HTTP/1.1" 200 -
+[mockdock] "GET /api/books/book-001 HTTP/1.1" 200 -
+[mockdock] "GET /api/books?q=%E9%93%B6%E6%B2%B3&page=2&access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D HTTP/1.1" 200 -
+[mockdock] "POST /api/books HTTP/1.1" 201 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET / HTTP/1.1" 200 -
+[mockdock] "DELETE /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/stateful-collections HTTP/1.1" 201 -
+[mockdock] "POST /api/books HTTP/1.1" 201 -
+[mockdock] "GET /api/books HTTP/1.1" 200 -
+[mockdock] "GET /api/books/2 HTTP/1.1" 200 -
+[mockdock] "PATCH /api/books/2 HTTP/1.1" 200 -
+[mockdock] "GET /api/books/2 HTTP/1.1" 200 -
+[mockdock] "DELETE /api/books/2 HTTP/1.1" 200 -
+[mockdock] "GET /api/books/2 HTTP/1.1" 404 -
+[mockdock] "GET /_mockdock/stateful-collections/21e5713b-a675-4772-a98e-182394adb204/records HTTP/1.1" 200 -
+[mockdock] "POST /api/books HTTP/1.1" 201 -
+[mockdock] "POST /_mockdock/stateful-collections/21e5713b-a675-4772-a98e-182394adb204/reset HTTP/1.1" 200 -
+[mockdock] "GET /api/books HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/stateful-scenarios HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/stateful-scenarios HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "PUT /_mockdock/state HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/state/reset HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "POST /orders HTTP/1.1" 201 -
+[mockdock] "GET /_mockdock/state HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+[mockdock] "POST /_mockdock/state/reset HTTP/1.1" 200 -
+[mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+sys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='utf-8'>
+sys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='utf-8'>
+退出状态：1
+
+$ python scripts/smoke_mockdock_first_request.py

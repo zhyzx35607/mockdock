@@ -1,0 +1,8 @@
+远端 CI 失败记录（原始 Actions job 日志）
+run: 50752945740
+job: 156613814946
+step: 8 / Run python scripts/smoke_mockdock_first_request.py
+started: 2026-12-21T07:39:31Z
+completed: 2026-12-21T07:39:31Z
+conclusion: failure
+root cause: [Errno 13] Permission denied: /root/.cache/ms-playwright

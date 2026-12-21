@@ -228,6 +228,11 @@ def index_html():
     .route-request-history { margin: 18px 0; padding: 16px; border: 1px solid #e1e7eb; border-radius: 7px; background: #fff; }
     .route-request-history h2 { margin: 0 0 10px; }
     .route-request-history .request-record { margin-top: 8px; }
+    .first-request-guide { margin: 14px 0 18px; padding: 14px 16px; border: 1px solid #d5e9e2; border-radius: 7px; background: #f3faf7; }
+    .first-request-guide h3 { margin: 0 0 6px; color: #315548; font-size: 14px; }
+    .first-request-guide p { margin: 6px 0; color: #52616d; font-size: 13px; line-height: 1.6; }
+    .first-request-endpoint { display: inline-block; margin: 3px 0; padding: 5px 8px; border-radius: 4px; color: #24543f; background: #e4f1ec; font: 12px/1.5 "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+    .first-request-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .request-target-url { width: 100%; }
     .sequence-view { max-width: 1440px; margin: 0 auto; padding: 22px; }
     .sequence-panel { padding: 24px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
@@ -5933,6 +5938,20 @@ def index_html():
 
         detail.append(el('h2', '试请求', 'section-title'));
 
+        const firstRequestGuide = el('section', undefined, 'first-request-guide');
+        firstRequestGuide.append(
+          el('h3', '第一次试请求？'),
+          el('p', '先用当前接口的请求示例看看模拟响应：'),
+          el('code', route.method.toUpperCase() + ' ' + route.path, 'first-request-endpoint'),
+          el('p', '发送后可在试请求结果中查看响应，并在“实际收到的请求”中查看记录。')
+        );
+        const exampleSendButton = el('button', '发送示例请求', 'send');
+        exampleSendButton.type = 'button';
+        const firstRequestActions = el('div', undefined, 'first-request-actions');
+        firstRequestActions.append(exampleSendButton);
+        firstRequestGuide.append(firstRequestActions);
+        detail.append(firstRequestGuide);
+
         const requestExample = route.request_examples || { parameters: [] };
         const targetUrlInput = el('input');
         targetUrlInput.type = 'url';
@@ -6663,6 +6682,10 @@ def index_html():
         }
 
         sendButton.addEventListener('click', sendRequest);
+        exampleSendButton.addEventListener('click', () => {
+          fillButton.click();
+          sendRequest();
+        });
         scenarioSelect.addEventListener('change', () => {
           replayingRecordedRequest = false;
           sendRequest();
