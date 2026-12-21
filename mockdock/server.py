@@ -16,7 +16,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlsplit
+from urllib.parse import (
+    parse_qs,
+    parse_qsl,
+    quote,
+    unquote,
+    unquote_plus,
+    urlencode,
+    urlsplit,
+)
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import yaml
@@ -174,6 +182,15 @@ def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
         return unavailable("请求体不是有效的 UTF-8 文本，无法安全重放")
     if _contains_request_log_control_characters(text):
         return unavailable("请求体包含控制字符，无法安全重放")
+
+    if "&" in text:
+        safe_segments = []
+        for segment in text.split("&"):
+            name, separator, value = segment.partition("=")
+            if separator and _is_sensitive_example_name(unquote_plus(name)):
+                segment = name + separator + REDACTED_VALUE
+            safe_segments.append(segment)
+        text = "&".join(safe_segments)
 
     def redact_sensitive_line(match: re.Match[str]) -> str:
         if not _is_sensitive_example_name(match.group("key")):
