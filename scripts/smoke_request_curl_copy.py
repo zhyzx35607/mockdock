@@ -132,7 +132,7 @@ async function assertPageRedacted(page) {
     }
     await assertPageRedacted(page);
 
-    await record.screenshot({ path: screenshotPath });
+    await page.screenshot({ path: screenshotPath, fullPage: true });
     const screenshot = fs.readFileSync(screenshotPath);
     assert(screenshot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
       'request-log screenshot is a valid PNG');
@@ -412,12 +412,15 @@ def _run_browser_smoke(
     browser_executable: Path,
     base_url: str,
     screenshot_path: Path,
+    scratch: Path,
 ) -> None:
     environment = os.environ.copy()
     environment["MOCKDOCK_CHROMIUM_EXECUTABLE"] = str(browser_executable)
+    environment["NODE_PATH"] = str(browser_directory / "node_modules")
+    environment["TMPDIR"] = "."
     result = subprocess.run(
         [node, "-e", NODE_SMOKE, base_url, str(screenshot_path)],
-        cwd=browser_directory,
+        cwd=scratch,
         env=environment,
         capture_output=True,
         text=True,
@@ -438,7 +441,7 @@ def main() -> int:
         scratch = Path(temporary_directory)
         spec_path = scratch / "request-curl-copy-openapi.yaml"
         output_path = scratch / "server.log"
-        screenshot_path = scratch / "request-log.png"
+        screenshot_path = Path(tempfile.gettempdir()) / "mockdock-request-curl-copy-evidence.png"
         _write_spec(spec_path)
         environment = os.environ.copy()
         environment["TMPDIR"] = str(scratch)
@@ -471,7 +474,9 @@ def main() -> int:
                     browser_executable,
                     base_url,
                     screenshot_path,
+                    scratch,
                 )
+                print(f"已保存脱敏浏览器截图：{screenshot_path}")
             finally:
                 _stop_server(process)
     return 0

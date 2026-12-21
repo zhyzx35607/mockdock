@@ -1240,9 +1240,10 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 
 ```sh
 python -m pip install -e .
-python -m pip install playwright
+python -m pip install "playwright==1.65.2"
 npm ci --prefix tests/browser
 python -m unittest discover -s tests -v
+python scripts/smoke_mockdock_first_request.py
 python scripts/smoke_request_response_templates.py
 python scripts/smoke_request_body_scenarios.py
 python scripts/smoke_request_header_scenarios.py
@@ -1267,6 +1268,8 @@ python scripts/smoke_har_import.py
 python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
+
+`python scripts/smoke_mockdock_request_curl_copy.py` 会真实启动 Mockdock、打开请求详情并点击复制入口，再执行复制出的 `curl` 命令；检查会核对 POST 方法、路径、重复查询参数和正文，并确认请求头、查询参数及正文中的敏感值仍已脱敏。脚本将 Chromium 的临时目录限制在测试 scratch 目录内，避免较长的工作区路径触发浏览器 Unix socket 路径上限，并把经脱敏断言核验的请求详情截图保存在 `$TMPDIR/mockdock-request-curl-copy-evidence.png`。
 
 `python -m unittest discover -s tests -v` 是 GitHub Actions 使用的完整单元测试命令。`smoke_request_variants.py` 会启动临时服务并实际发送四次 HTTP 请求：查询参数命中返回 `201`，请求头命中返回 `202`，条件均未命中和不带条件参数／请求头时均回退到 `200` 默认响应。`smoke_latency_injection.py` 会通过管理页面将路由延迟从 `700` 毫秒修改为 `1400` 毫秒，再清除延迟；每一步都用真实 HTTP 请求核对响应内容、状态与耗时，并确认未配置延迟的对照路由不受影响。两项脚本仅输出合成请求的状态码、响应正文及白名单配置／耗时字段，自动启动并关闭服务、清理临时文件，可单独复验：
 
