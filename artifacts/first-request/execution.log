@@ -1,10 +1,10 @@
 Mockdock 首次请求端到端实跑记录
 
-$ /tmp/mockdock-ci-venv-round2/bin/python -m venv /tmp/mockdock-first-request-wu950cn2/venv
+$ /data/factory-workspaces/auto-20261222-mockdock-request-response-ci-repair/.ci-venv/bin/python -m venv /tmp/mockdock-first-request-gv95nnzv/venv
 退出状态：0
-$ /tmp/mockdock-first-request-wu950cn2/venv/bin/python -m pip install -e .
+$ /tmp/mockdock-first-request-gv95nnzv/venv/bin/python -m pip install -e .
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Obtaining file:///tmp/mockdock-first-request-wu950cn2/project
+Obtaining file:///tmp/mockdock-first-request-gv95nnzv/project
   Installing build dependencies: started
   Installing build dependencies: finished with status 'done'
   Checking if build backend supports build_editable: started
@@ -14,34 +14,22 @@ Obtaining file:///tmp/mockdock-first-request-wu950cn2/project
   Preparing editable metadata (pyproject.toml): started
   Preparing editable metadata (pyproject.toml): finished with status 'done'
 Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
-  Downloading https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
-     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 255.2 kB/s eta 0:00:00
+  Using cached https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
 Building wheels for collected packages: mockdock
   Building editable for mockdock (pyproject.toml): started
   Building editable for mockdock (pyproject.toml): finished with status 'done'
-  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=32729 sha256=dbf1c035dd8879cb2911988193114553ce4e2f5e13915c4484e2861e324e5c28
-  Stored in directory: /tmp/mockdock-first-request-wu950cn2/pip-ephem-wheel-cache-px3gi6a3/wheels/6a/85/6f/d11804d0c80253ae2109fa9c18adb2cbb5de9542c80fe36f41
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=32731 sha256=8194f7c96ae8c997cf03b61ada86a2e2a498064c8460e6dfb0e8f9b040c8cd1c
+  Stored in directory: /tmp/mockdock-first-request-gv95nnzv/pip-ephem-wheel-cache-oei2elax/wheels/ab/05/dd/dd5900f985e2da2fafe49e835d9fa4426a9966ef55192b3350
 Successfully built mockdock
 Installing collected packages: PyYAML, mockdock
 Successfully installed PyYAML-6.0.5 mockdock-0.1.0
 退出状态：0
-$ /tmp/mockdock-first-request-wu950cn2/venv/bin/python -m pip install playwright==1.65.2
-Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Collecting playwright==1.65.2
-  Downloading https://mirrors.aliyun.com/pypi/packages/de/c3/2fc4b7da0496401ecf35c3fba50235e7f2cdbe141b42be83eb2d93f08fc5/playwright-1.65.2-py3-none-manylinux1_x86_64.whl (53.5 MB)
-     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 53.5/53.5 MB 248.4 kB/s eta 0:00:00
-Collecting greenlet<4.0.0,>=3.1.1 (from playwright==1.65.2)
-  Downloading https://mirrors.aliyun.com/pypi/packages/66/6a/1594f3869c57c149abdb380492529e04d4c0229b5e4d79572c5bd0aaa673/greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
-     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 304.8 kB/s eta 0:00:00
-Installing collected packages: greenlet, playwright
-Successfully installed greenlet-3.5.6 playwright-1.65.2
-退出状态：0
 系统浏览器：/usr/bin/google-chrome
 $ mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 0
-Mockdock 已启动：http://127.0.0.1:35271/
-请求示例：curl -i http://127.0.0.1:35271/api/books
-管理页面：http://127.0.0.1:35271/
-$ POST http://127.0.0.1:35271/api/books
+Mockdock 已启动：http://127.0.0.1:33767/
+请求示例：curl -i http://127.0.0.1:33767/api/books
+管理页面：http://127.0.0.1:33767/
+$ POST http://127.0.0.1:33767/api/books
 HTTP 201
 {"id": "book-003", "title": "新书", "author": "李四"}
 浏览器请求记录：

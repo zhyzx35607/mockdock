@@ -267,38 +267,40 @@ def _install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
 
     environment = os.environ.copy()
     environment["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
-    environment["npm_config_cache"] = str(scratch / "npm-cache")
-    prefix = scratch / "npm-prefix"
-    install = subprocess.run(
-        [
-            npm,
-            "install",
-            "--prefix",
-            str(prefix),
-            "--no-audit",
-            "--no-fund",
-            "--no-save",
-            f"playwright@{PLAYWRIGHT_VERSION}",
-        ],
-        cwd=ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    if install.returncode != 0:
-        raise RuntimeError(
-            "Unable to prepare temporary Playwright dependency:\n"
-            f"{install.stdout.strip()}\n{install.stderr.strip()}"
+    local_playwright = BROWSER_SMOKE.parent / "node_modules" / "playwright"
+    if not local_playwright.is_dir():
+        environment["npm_config_cache"] = str(scratch / "npm-cache")
+        prefix = scratch / "npm-prefix"
+        install = subprocess.run(
+            [
+                npm,
+                "install",
+                "--prefix",
+                str(prefix),
+                "--no-audit",
+                "--no-fund",
+                "--no-save",
+                f"playwright@{PLAYWRIGHT_VERSION}",
+            ],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
         )
+        if install.returncode != 0:
+            raise RuntimeError(
+                "Unable to prepare temporary Playwright dependency:\n"
+                f"{install.stdout.strip()}\n{install.stderr.strip()}"
+            )
 
-    existing_node_path = environment.get("NODE_PATH")
-    environment["NODE_PATH"] = os.pathsep.join(
-        part
-        for part in (str(prefix / "node_modules"), existing_node_path)
-        if part
-    )
+        existing_node_path = environment.get("NODE_PATH")
+        environment["NODE_PATH"] = os.pathsep.join(
+            part
+            for part in (str(prefix / "node_modules"), existing_node_path)
+            if part
+        )
     environment["MOCKDOCK_BROWSER_EXECUTABLE"] = _find_browser_executable()
     return node, environment
 

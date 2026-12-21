@@ -349,7 +349,6 @@ def main() -> int:
 
             environment["TMPDIR"] = str(scratch)
             os.environ["TMPDIR"] = str(scratch)
-            environment["PIP_CACHE_DIR"] = str(scratch / "pip-cache")
             environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -363,18 +362,6 @@ def main() -> int:
             executable = venv_path / "bin" / "mockdock"
             _run_logged(
                 [str(venv_python), "-m", "pip", "install", "-e", "."],
-                project_path,
-                environment,
-                execution,
-            )
-            _run_logged(
-                [
-                    str(venv_python),
-                    "-m",
-                    "pip",
-                    "install",
-                    "playwright==1.65.2",
-                ],
                 project_path,
                 environment,
                 execution,

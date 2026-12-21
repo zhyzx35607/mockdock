@@ -144,7 +144,7 @@ async function assertPageRedacted(page) {
     }
     await assertPageRedacted(page);
 
-    await record.screenshot({ path: screenshotPath });
+    await page.screenshot({ path: screenshotPath, fullPage: true });
     const screenshot = fs.readFileSync(screenshotPath);
     assert(screenshot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
       'request-log screenshot is a valid PNG');
