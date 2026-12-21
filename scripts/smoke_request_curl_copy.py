@@ -65,7 +65,11 @@ async function assertPageRedacted(page) {
 (async () => {
   let browser;
   try {
-    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.MOCKDOCK_CHROMIUM_EXECUTABLE,
+      args: ['--no-sandbox']
+    });
     const context = await browser.newContext();
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseUrl });
     const page = await context.newPage();
@@ -291,7 +295,7 @@ def _stop_server(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=3)
 
 
-def _check_browser_dependencies(root: Path) -> tuple[str, Path]:
+def _check_browser_dependencies(root: Path) -> tuple[str, Path, Path]:
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("Node.js is required for the real-browser smoke test")
@@ -310,7 +314,45 @@ def _check_browser_dependencies(root: Path) -> tuple[str, Path]:
             "Playwright is unavailable in tests/browser; install the declared browser "
             "test dependencies before running this smoke."
         )
-    return node, browser_directory
+    browser_result = subprocess.run(
+        [
+            node,
+            "-e",
+            "process.stdout.write(require('playwright').chromium.executablePath())",
+        ],
+        cwd=browser_directory,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if browser_result.returncode != 0:
+        raise RuntimeError(
+            "Unable to locate the Chromium executable for tests/browser Playwright: "
+            f"{browser_result.stderr.strip()}"
+        )
+    browser_executable = Path(browser_result.stdout.strip())
+    if not browser_executable.is_file():
+        python_browser_result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from playwright.sync_api import sync_playwright; "
+                "playwright = sync_playwright().start(); "
+                "print(playwright.chromium.executable_path); playwright.stop()",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=STARTUP_TIMEOUT_SECONDS,
+            check=False,
+        )
+        python_browser_executable = Path(python_browser_result.stdout.strip())
+        if python_browser_result.returncode != 0 or not python_browser_executable.is_file():
+            raise RuntimeError(
+                "Chromium is unavailable for both Node and Python Playwright; install "
+                "the browser matching the CI Playwright dependency."
+            )
+        browser_executable = python_browser_executable
+    return node, browser_directory, browser_executable
 
 
 def _send_request(base_url: str, path: str, body: bytes, headers: dict[str, str]) -> None:
@@ -364,10 +406,19 @@ def _send_seed_requests(base_url: str) -> None:
     )
 
 
-def _run_browser_smoke(node: str, browser_directory: Path, base_url: str, screenshot_path: Path) -> None:
+def _run_browser_smoke(
+    node: str,
+    browser_directory: Path,
+    browser_executable: Path,
+    base_url: str,
+    screenshot_path: Path,
+) -> None:
+    environment = os.environ.copy()
+    environment["MOCKDOCK_CHROMIUM_EXECUTABLE"] = str(browser_executable)
     result = subprocess.run(
         [node, "-e", NODE_SMOKE, base_url, str(screenshot_path)],
         cwd=browser_directory,
+        env=environment,
         capture_output=True,
         text=True,
         timeout=BROWSER_TIMEOUT_SECONDS,
@@ -382,7 +433,7 @@ def _run_browser_smoke(node: str, browser_directory: Path, base_url: str, screen
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    node, browser_directory = _check_browser_dependencies(root)
+    node, browser_directory, browser_executable = _check_browser_dependencies(root)
     with tempfile.TemporaryDirectory(prefix="mockdock-request-curl-copy-") as temporary_directory:
         scratch = Path(temporary_directory)
         spec_path = scratch / "request-curl-copy-openapi.yaml"
@@ -414,7 +465,13 @@ def main() -> int:
             try:
                 base_url = _wait_for_server(process, output_path)
                 _send_seed_requests(base_url)
-                _run_browser_smoke(node, browser_directory, base_url, screenshot_path)
+                _run_browser_smoke(
+                    node,
+                    browser_directory,
+                    browser_executable,
+                    base_url,
+                    screenshot_path,
+                )
             finally:
                 _stop_server(process)
     return 0

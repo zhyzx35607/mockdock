@@ -3749,7 +3749,7 @@ def index_html():
         }
 
         const warnings = [];
-        if (omittedSensitiveValues) warnings.push('敏感字段值已替换为“[已脱敏]”占位符，此命令可能无法完整重现原请求。若要重放，请从可信来源核实后替换占位符，并在执行前检查命令。');
+        if (omittedSensitiveValues) warnings.push('敏感字段已脱敏或移除，此命令可能无法完整重现原请求。执行前请逐项复核“[已脱敏]”占位符和已移除字段；如需完整重放，只从可信来源补入所需值，并再次检查命令。');
         if (hiddenBody || bodyUnavailableReason) warnings.push((bodyUnavailableReason || '原始非 JSON 请求体已隐藏') + '；复制的命令不包含请求体，因此不完整。请从可信来源安全补充请求体，并在执行前检查命令。');
         return { query, headers, body, hasBody, warnings, omittedSensitiveValues };
       }

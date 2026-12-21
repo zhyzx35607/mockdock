@@ -593,7 +593,9 @@ curl 'http://127.0.0.1:8000/api/books?source=journal-smoke' \
   --data-raw '{"title":"星际旅行","author":"林晓"}'
 ```
 
-回到管理页“请求日志”核对两条记录，展开第二条记录并修改请求体，再点击“编辑后重放”；检查原始响应与重放响应的对比，并确认列表中新增了记录而原记录仍保留。浏览器端到端冒烟也可验证请求记录、试请求、脱敏和清空：
+回到管理页“请求日志”核对两条记录，展开第二条记录并修改请求体，再点击“编辑后重放”；检查原始响应与重放响应的对比，并确认列表中新增了记录而原记录仍保留。浏览器端到端冒烟也可验证请求记录、试请求、脱敏和清空。
+
+也可展开记录点击“复制 cURL”，把命令粘贴到终端并在本地示例服务运行，以复现该请求。复制不会发送请求；识别出的敏感值会默认脱敏，运行前先复核命令，将“[已脱敏]”占位值替换为仅供本地测试的值或移除对应字段，勿粘贴真实凭据。
 
 ```sh
 node tests/browser/request-log-e2e-smoke.cjs
@@ -1239,12 +1241,14 @@ python3 examples/webhook_receiver.py --主机 127.0.0.1 --端口 9000
 ```sh
 python -m pip install -e .
 python -m pip install playwright
+npm ci --prefix tests/browser
 python -m unittest discover -s tests -v
 python scripts/smoke_request_response_templates.py
 python scripts/smoke_request_body_scenarios.py
 python scripts/smoke_request_header_scenarios.py
 python scripts/smoke_request_rule_capture.py
 python scripts/smoke_request_history.py
+python scripts/smoke_mockdock_request_curl_copy.py
 python scripts/smoke_request_history_replay.py
 python scripts/smoke_request_replay_edit.py
 python scripts/smoke_response_scenarios.py
