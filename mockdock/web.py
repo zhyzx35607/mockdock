@@ -174,9 +174,14 @@ def index_html():
     .request-log-export-toolbar button:disabled { color: #89959d; background: #f3f5f6; cursor: not-allowed; }
     .request-log-export-status { flex: 1; min-width: 180px; color: #71808c; font-size: 12px; }
     .request-log-export-status.error { color: #ae3434; }
+    .request-log-compare-view { margin: 0 0 16px; }
+    .request-log-compare-view-toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+    .request-log-compare-view-toolbar h2 { margin: 0 auto 0 0; color: #344754; font-size: 16px; }
+    .request-log-compare-back-button { min-height: 32px; padding: 0 10px; border: 1px solid #cfd7dd; border-radius: 5px; color: #344754; background: #fff; font: 12px inherit; cursor: pointer; }
     .request-log-compare-results { margin: 0 0 16px; }
     .request-log-compare-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .request-log-compare-column { min-width: 0; padding: 12px; border: 1px solid #dfe6ea; border-radius: 7px; background: #fbfcfd; }
+    .request-log-compare-side { margin: 0 0 6px; color: #14765b; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
     .request-log-compare-column h2 { margin: 0 0 8px; overflow-wrap: anywhere; color: #344754; font-size: 13px; }
     .request-log-compare-column h3 { margin: 12px 0 6px; color: #52616d; font-size: 12px; }
     .request-log-compare-column p { margin: 5px 0; color: #52616d; font-size: 12px; }
@@ -512,7 +517,13 @@ def index_html():
         <button id="request-log-export-clear" type="button" disabled>清除导出选择</button>
         <button id="export-request-log-har" class="primary" type="button" disabled>导出 HAR</button>
       </div>
-      <div id="request-log-compare-results" class="request-log-compare-results" hidden></div>
+      <div id="request-log-compare-view" class="request-log-compare-view" hidden>
+        <div class="request-log-compare-view-toolbar">
+          <h2>请求响应对比</h2>
+          <button id="request-log-compare-back-button" class="request-log-compare-back-button" type="button">返回请求列表</button>
+        </div>
+        <div id="request-log-compare-results" class="request-log-compare-results" hidden></div>
+      </div>
       <div id="request-log-list" class="request-log-list"><div class="empty">正在读取请求记录…</div></div>
     </article>
   </main>
