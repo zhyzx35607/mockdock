@@ -1,0 +1,971 @@
+﻿2026-12-21T07:38:33.9850173Z Current runner version: '2.338.2'
+2026-12-21T07:38:33.9873555Z ##[group]Runner Image Provisioner
+2026-12-21T07:38:33.9874480Z Hosted Compute Agent
+2026-12-21T07:38:33.9875037Z Version: 20261207.648
+2026-12-21T07:38:33.9875675Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-21T07:38:33.9876332Z Build Date: 2026-12-07T12:11:09Z
+2026-12-21T07:38:33.9877027Z Worker ID: {281988e9-95d3-41c4-b4d5-e0d21955d5f5}
+2026-12-21T07:38:33.9877674Z Region: centralus
+2026-12-21T07:38:33.9878210Z Cloud: Azure
+2026-12-21T07:38:33.9878717Z ##[endgroup]
+2026-12-21T07:38:33.9880070Z ##[group]Operating System
+2026-12-21T07:38:33.9880696Z Ubuntu
+2026-12-21T07:38:33.9881185Z 26.04.1
+2026-12-21T07:38:33.9881674Z LTS
+2026-12-21T07:38:33.9882165Z ##[endgroup]
+2026-12-21T07:38:33.9882664Z ##[group]Runner Image
+2026-12-21T07:38:33.9883205Z Image: ubuntu-26.04
+2026-12-21T07:38:33.9883758Z Version: 20261214.36.1
+2026-12-21T07:38:33.9885313Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-21T07:38:33.9886815Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2026-12-21T07:38:33.9887656Z ##[endgroup]
+2026-12-21T07:38:33.9888743Z ##[group]GITHUB_TOKEN Permissions
+2026-12-21T07:38:33.9891094Z Contents: read
+2026-12-21T07:38:33.9891762Z Metadata: read
+2026-12-21T07:38:33.9892276Z ##[endgroup]
+2026-12-21T07:38:33.9894691Z Secret source: Actions
+2026-12-21T07:38:33.9895556Z Cache mode: write
+2026-12-21T07:38:33.9896256Z Prepare workflow directory
+2026-12-21T07:38:34.0217192Z Prepare all required actions
+2026-12-21T07:38:34.0288098Z Getting action download info
+2026-12-21T07:38:34.3590591Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-21T07:38:34.4632453Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-21T07:38:34.6085484Z Complete job name: test
+2026-12-21T07:38:34.7089116Z ##[group]Run actions/checkout@v4
+2026-12-21T07:38:34.7089906Z with:
+2026-12-21T07:38:34.7090340Z   repository: zhyzx35607/mockdock
+2026-12-21T07:38:34.7093889Z   token: ***
+2026-12-21T07:38:34.7094443Z   ssh-strict: true
+2026-12-21T07:38:34.7094839Z   ssh-user: git
+2026-12-21T07:38:34.7095244Z   persist-credentials: true
+2026-12-21T07:38:34.7095684Z   clean: true
+2026-12-21T07:38:34.7096097Z   sparse-checkout-cone-mode: true
+2026-12-21T07:38:34.7096564Z   fetch-depth: 1
+2026-12-21T07:38:34.7096974Z   fetch-tags: false
+2026-12-21T07:38:34.7097373Z   show-progress: true
+2026-12-21T07:38:34.7097780Z   lfs: false
+2026-12-21T07:38:34.7098153Z   submodules: false
+2026-12-21T07:38:34.7098563Z   set-safe-directory: true
+2026-12-21T07:38:34.7099013Z   allow-unsafe-pr-checkout: false
+2026-12-21T07:38:34.7099705Z ##[endgroup]
+2026-12-21T07:38:34.8173296Z Syncing repository: zhyzx35607/mockdock
+2026-12-21T07:38:34.8176472Z ##[group]Getting Git version info
+2026-12-21T07:38:34.8177794Z Working directory is '/home/runner/work/mockdock/mockdock'
+2026-12-21T07:38:34.8179601Z [command]/usr/bin/git version
+2026-12-21T07:38:34.8180455Z git version 2.56.1
+2026-12-21T07:38:34.8186655Z ##[endgroup]
+2026-12-21T07:38:34.8196574Z Temporarily overriding HOME='/home/runner/work/_temp/5d73fbd0-d4db-4ede-9631-5f2b6abe06cd' before making global git config changes
+2026-12-21T07:38:34.8198998Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-21T07:38:34.8200914Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/mockdock/mockdock
+2026-12-21T07:38:34.8263639Z Deleting the contents of '/home/runner/work/mockdock/mockdock'
+2026-12-21T07:38:34.8267096Z ##[group]Initializing the repository
+2026-12-21T07:38:34.8272583Z [command]/usr/bin/git init /home/runner/work/mockdock/mockdock
+2026-12-21T07:38:34.8379015Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-21T07:38:34.8380977Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-21T07:38:34.8383051Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-21T07:38:34.8384534Z hint: call:
+2026-12-21T07:38:34.8385632Z hint:
+2026-12-21T07:38:34.8386690Z hint: 	git config --global init.defaultBranch <name>
+2026-12-21T07:38:34.8387763Z hint:
+2026-12-21T07:38:34.8388795Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-21T07:38:34.8390558Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-21T07:38:34.8391886Z hint:
+2026-12-21T07:38:34.8392705Z hint: 	git branch -m <name>
+2026-12-21T07:38:34.8393541Z hint:
+2026-12-21T07:38:34.8394890Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-21T07:38:34.8397443Z Initialized empty Git repository in /home/runner/work/mockdock/mockdock/.git/
+2026-12-21T07:38:34.8410010Z [command]/usr/bin/git remote add origin https://github.com/zhyzx35607/mockdock
+2026-12-21T07:38:34.8484891Z ##[endgroup]
+2026-12-21T07:38:34.8485894Z ##[group]Disabling automatic garbage collection
+2026-12-21T07:38:34.8486602Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-21T07:38:34.8514732Z ##[endgroup]
+2026-12-21T07:38:34.8516393Z ##[group]Setting up auth
+2026-12-21T07:38:34.8523414Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-21T07:38:34.8559067Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-21T07:38:34.9056365Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-21T07:38:34.9079546Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-21T07:38:34.9308613Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-21T07:38:34.9343613Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-21T07:38:34.9595866Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-21T07:38:34.9641955Z ##[endgroup]
+2026-12-21T07:38:34.9643415Z ##[group]Fetching the repository
+2026-12-21T07:38:34.9653618Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8e0fd853ff28e0b7d8f00fa961e4198b8c8cb0ed:refs/remotes/pull/96/merge
+2026-12-21T07:38:35.5988722Z From https://github.com/zhyzx35607/mockdock
+2026-12-21T07:38:35.5990616Z  * [new ref]         8e0fd853ff28e0b7d8f00fa961e4198b8c8cb0ed -> pull/96/merge
+2026-12-21T07:38:35.6001164Z ##[endgroup]
+2026-12-21T07:38:35.6002756Z ##[group]Determining the checkout info
+2026-12-21T07:38:35.6004258Z ##[endgroup]
+2026-12-21T07:38:35.6005414Z [command]/usr/bin/git sparse-checkout disable
+2026-12-21T07:38:35.6052713Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-21T07:38:35.6080969Z ##[group]Checking out the ref
+2026-12-21T07:38:35.6084858Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/96/merge
+2026-12-21T07:38:35.6357097Z Note: switching to 'refs/remotes/pull/96/merge'.
+2026-12-21T07:38:35.6359044Z 
+2026-12-21T07:38:35.6360501Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-21T07:38:35.6362973Z changes and commit them, and you can discard any commits you make in this
+2026-12-21T07:38:35.6365040Z state without impacting any branches by switching back to a branch.
+2026-12-21T07:38:35.6366183Z 
+2026-12-21T07:38:35.6366929Z If you want to create a new branch to retain commits you create, you may
+2026-12-21T07:38:35.6368898Z do so (now or later) by using -c with the switch command. Example:
+2026-12-21T07:38:35.6369964Z 
+2026-12-21T07:38:35.6370443Z   git switch -c <new-branch-name>
+2026-12-21T07:38:35.6371185Z 
+2026-12-21T07:38:35.6371870Z Or undo this operation with:
+2026-12-21T07:38:35.6372548Z 
+2026-12-21T07:38:35.6372897Z   git switch -
+2026-12-21T07:38:35.6373423Z 
+2026-12-21T07:38:35.6374496Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-21T07:38:35.6376064Z 
+2026-12-21T07:38:35.6377566Z HEAD is now at 8e0fd85 Merge f48833fe9c5358d6bb55a09bfa3597cf2502c1d1 into 7a953ab42ba63e0be4be5e96c4aa8e41899d66f9
+2026-12-21T07:38:35.6382085Z ##[endgroup]
+2026-12-21T07:38:35.6414607Z [command]/usr/bin/git log -1 --format=%H
+2026-12-21T07:38:35.6437801Z 8e0fd853ff28e0b7d8f00fa961e4198b8c8cb0ed
+2026-12-21T07:38:35.6831354Z ##[group]Run actions/setup-python@v5
+2026-12-21T07:38:35.6832608Z with:
+2026-12-21T07:38:35.6833513Z   python-version: 3.12
+2026-12-21T07:38:35.6834663Z   check-latest: false
+2026-12-21T07:38:35.6843992Z   token: ***
+2026-12-21T07:38:35.6845026Z   update-environment: true
+2026-12-21T07:38:35.6846128Z   allow-prereleases: false
+2026-12-21T07:38:35.6847231Z   freethreaded: false
+2026-12-21T07:38:35.6848246Z ##[endgroup]
+2026-12-21T07:38:35.8188558Z ##[group]Installed versions
+2026-12-21T07:38:35.9059412Z (node:2389) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-21T07:38:35.9061666Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-21T07:38:35.9063896Z Successfully set up CPython (3.12.16)
+2026-12-21T07:38:35.9065571Z ##[endgroup]
+2026-12-21T07:38:35.9269629Z ##[group]Run python -m pip install -e .
+2026-12-21T07:38:35.9271386Z [36;1mpython -m pip install -e .[0m
+2026-12-21T07:38:35.9417362Z shell: /usr/bin/bash -e {0}
+2026-12-21T07:38:35.9418690Z env:
+2026-12-21T07:38:35.9420101Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:35.9421962Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-21T07:38:35.9423603Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:35.9425010Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:35.9426272Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:35.9427508Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-21T07:38:35.9428615Z ##[endgroup]
+2026-12-21T07:38:39.6111759Z Obtaining file:///home/runner/work/mockdock/mockdock
+2026-12-21T07:38:39.6129164Z   Installing build dependencies: started
+2026-12-21T07:38:41.0045584Z   Installing build dependencies: finished with status 'done'
+2026-12-21T07:38:41.0051554Z   Checking if build backend supports build_editable: started
+2026-12-21T07:38:41.3567299Z   Checking if build backend supports build_editable: finished with status 'done'
+2026-12-21T07:38:41.3575210Z   Getting requirements to build editable: started
+2026-12-21T07:38:41.6642588Z   Getting requirements to build editable: finished with status 'done'
+2026-12-21T07:38:41.6651764Z   Preparing editable metadata (pyproject.toml): started
+2026-12-21T07:38:41.8505059Z   Preparing editable metadata (pyproject.toml): finished with status 'done'
+2026-12-21T07:38:41.9531505Z Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
+2026-12-21T07:38:41.9945221Z   Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+2026-12-21T07:38:42.0090782Z Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+2026-12-21T07:38:42.0521366Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 37.1 MB/s  0:00:00
+2026-12-21T07:38:42.0584666Z Building wheels for collected packages: mockdock
+2026-12-21T07:38:42.0592055Z   Building editable for mockdock (pyproject.toml): started
+2026-12-21T07:38:42.2787205Z   Building editable for mockdock (pyproject.toml): finished with status 'done'
+2026-12-21T07:38:42.2794862Z   /tmp/pip-build-env-7d239yyl/overlay/lib/python3.12/site-packages/setuptools/command/editable_wheel.py:354: BuildBackendWarning: Editable installation.
+2026-12-21T07:38:42.2796061Z   !!
+2026-12-21T07:38:42.2797127Z   
+2026-12-21T07:38:42.2797566Z           ********************************************************************************
+2026-12-21T07:38:42.2798418Z           Please be careful with folders in your working directory with the same
+2026-12-21T07:38:42.2799285Z           name as your package as they may take precedence during imports.
+2026-12-21T07:38:42.2800167Z           ********************************************************************************
+2026-12-21T07:38:42.2800882Z   
+2026-12-21T07:38:42.2801183Z   !!
+2026-12-21T07:38:42.2801520Z     with strategy, WheelFile(wheel_path, "w") as wheel_obj:
+2026-12-21T07:38:42.2805765Z   Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=33396 sha256=fa5edb8f5d370b51335be13b6ff72cc786339ff6dc230a26148cef81a47fbc11
+2026-12-21T07:38:42.2826128Z   Stored in directory: /tmp/pip-ephem-wheel-cache-fgva_ms0/wheels/46/b5/95/bedeeb7aad2ae4db241c60607fd10e29ed49843fc2ee9d7792
+2026-12-21T07:38:42.2847255Z Successfully built mockdock
+2026-12-21T07:38:42.3023551Z Installing collected packages: PyYAML, mockdock
+2026-12-21T07:38:42.3613019Z 
+2026-12-21T07:38:42.3621618Z Successfully installed PyYAML-6.0.5 mockdock-0.1.0
+2026-12-21T07:38:42.4291034Z ##[group]Run python -m pip install playwright
+2026-12-21T07:38:42.4291425Z [36;1mpython -m pip install playwright[0m
+2026-12-21T07:38:42.4316703Z shell: /usr/bin/bash -e {0}
+2026-12-21T07:38:42.4316965Z env:
+2026-12-21T07:38:42.4317249Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:42.4317674Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-21T07:38:42.4318084Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:42.4318456Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:42.4318825Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:42.4319197Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-21T07:38:42.4319523Z ##[endgroup]
+2026-12-21T07:38:43.3170098Z Collecting playwright
+2026-12-21T07:38:43.3746497Z   Downloading playwright-1.66.1-py3-none-manylinux1_x86_64.whl.metadata (3.9 kB)
+2026-12-21T07:38:43.5406298Z Collecting greenlet<4.0.0,>=3.1.1 (from playwright)
+2026-12-21T07:38:43.5570051Z   Downloading greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl.metadata (3.8 kB)
+2026-12-21T07:38:43.5783486Z Downloading playwright-1.66.1-py3-none-manylinux1_x86_64.whl (54.8 MB)
+2026-12-21T07:38:43.8136962Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.8/54.8 MB 279.7 MB/s  0:00:00
+2026-12-21T07:38:43.8299728Z Downloading greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
+2026-12-21T07:38:43.8349690Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 130.3 MB/s  0:00:00
+2026-12-21T07:38:43.9112192Z Installing collected packages: greenlet, playwright
+2026-12-21T07:38:44.9541109Z 
+2026-12-21T07:38:44.9552341Z Successfully installed greenlet-3.5.6 playwright-1.66.1
+2026-12-21T07:38:45.0171445Z ##[group]Run python -m playwright install --with-deps chromium
+2026-12-21T07:38:45.0171907Z [36;1mpython -m playwright install --with-deps chromium[0m
+2026-12-21T07:38:45.0194011Z shell: /usr/bin/bash -e {0}
+2026-12-21T07:38:45.0194428Z env:
+2026-12-21T07:38:45.0194712Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:45.0195130Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-21T07:38:45.0195536Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:45.0195919Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:45.0196286Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:38:45.0196656Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-21T07:38:45.0196963Z ##[endgroup]
+2026-12-21T07:38:45.3554465Z Installing dependencies...
+2026-12-21T07:38:45.3602970Z Switching to root user to install dependencies...
+2026-12-21T07:38:45.4225932Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-21T07:38:45.4526807Z Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+2026-12-21T07:38:45.4552744Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+2026-12-21T07:38:45.4636014Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+2026-12-21T07:38:45.4665483Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+2026-12-21T07:38:45.4695447Z Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]
+2026-12-21T07:38:45.4915921Z Get:7 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [1021 kB]
+2026-12-21T07:38:45.5111178Z Get:8 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [228 kB]
+2026-12-21T07:38:45.5136096Z Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [822 kB]
+2026-12-21T07:38:45.5162448Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [186 kB]
+2026-12-21T07:38:45.5182995Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [147 kB]
+2026-12-21T07:38:45.5218275Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse amd64v3 Packages [34.5 kB]
+2026-12-21T07:38:45.5245410Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [6780 B]
+2026-12-21T07:38:45.5265428Z Get:14 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main arm64 Packages [220 kB]
+2026-12-21T07:38:45.5365531Z Get:15 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main amd64 Packages [234 kB]
+2026-12-21T07:38:45.5395816Z Get:16 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [864 kB]
+2026-12-21T07:38:45.5425858Z Get:17 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [189 kB]
+2026-12-21T07:38:45.5447214Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [628 kB]
+2026-12-21T07:38:45.5925029Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [127 kB]
+2026-12-21T07:38:45.5935252Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [144 kB]
+2026-12-21T07:38:45.5947231Z Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse amd64v3 Packages [44.6 kB]
+2026-12-21T07:38:45.5957618Z Get:22 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [8320 B]
+2026-12-21T07:38:48.4704206Z Fetched 5320 kB in 0s (11.8 MB/s)
+2026-12-21T07:38:49.2195591Z Reading package lists...
+2026-12-21T07:38:49.2454893Z Reading package lists...
+2026-12-21T07:38:49.4102418Z Building dependency tree...
+2026-12-21T07:38:49.4109728Z Reading state information...
+2026-12-21T07:38:49.4452123Z libasound2t64 is already the newest version (1.2.15.3-1ubuntu1.3).
+2026-12-21T07:38:49.4453082Z libasound2t64 set to manually installed.
+2026-12-21T07:38:49.4454619Z libatk-bridge2.0-0t64 is already the newest version (2.60.4-0ubuntu0.1).
+2026-12-21T07:38:49.4455368Z libatk-bridge2.0-0t64 set to manually installed.
+2026-12-21T07:38:49.4455806Z libatk1.0-0t64 is already the newest version (2.60.4-0ubuntu0.1).
+2026-12-21T07:38:49.4456221Z libatk1.0-0t64 set to manually installed.
+2026-12-21T07:38:49.4546088Z libatspi2.0-0t64 is already the newest version (2.60.4-0ubuntu0.1).
+2026-12-21T07:38:49.4546725Z libatspi2.0-0t64 set to manually installed.
+2026-12-21T07:38:49.4547076Z libcairo2 is already the newest version (1.18.4-3).
+2026-12-21T07:38:49.4547409Z libcairo2 set to manually installed.
+2026-12-21T07:38:49.4547811Z libcups2t64 is already the newest version (2.4.16-1ubuntu1.6).
+2026-12-21T07:38:49.4548221Z libcups2t64 set to manually installed.
+2026-12-21T07:38:49.4548608Z libdbus-1-3 is already the newest version (1.16.2-2ubuntu4.1).
+2026-12-21T07:38:49.4548980Z libdbus-1-3 set to manually installed.
+2026-12-21T07:38:49.4549361Z libdrm2 is already the newest version (2.4.134-3~ubuntu0.26.04.1).
+2026-12-21T07:38:49.4550079Z libdrm2 set to manually installed.
+2026-12-21T07:38:49.4550390Z libgbm1 is already the newest version (26.2.4-1ubuntu1~26.04.1).
+2026-12-21T07:38:49.4550727Z libgbm1 set to manually installed.
+2026-12-21T07:38:49.4551050Z libglib2.0-0t64 is already the newest version (2.88.0-1ubuntu0.1).
+2026-12-21T07:38:49.4551409Z libglib2.0-0t64 set to manually installed.
+2026-12-21T07:38:49.4551750Z libnspr4 is already the newest version (2:4.38.2-1ubuntu1).
+2026-12-21T07:38:49.4552076Z libnspr4 set to manually installed.
+2026-12-21T07:38:49.4552389Z libnss3 is already the newest version (2:3.120-1ubuntu2.2).
+2026-12-21T07:38:49.4552708Z libnss3 set to manually installed.
+2026-12-21T07:38:49.4553016Z libx11-6 is already the newest version (2:1.8.13-1ubuntu0.1).
+2026-12-21T07:38:49.4553337Z libx11-6 set to manually installed.
+2026-12-21T07:38:49.4553669Z libxcb1 is already the newest version (1.17.0-2ubuntu1).
+2026-12-21T07:38:49.4553981Z libxcb1 set to manually installed.
+2026-12-21T07:38:49.4554529Z libxcomposite1 is already the newest version (1:0.4.6-1build1).
+2026-12-21T07:38:49.4554977Z libxcomposite1 set to manually installed.
+2026-12-21T07:38:49.4555290Z libxdamage1 is already the newest version (1:1.1.7-1).
+2026-12-21T07:38:49.4555601Z libxdamage1 set to manually installed.
+2026-12-21T07:38:49.4555917Z libxext6 is already the newest version (2:1.3.4-1build3).
+2026-12-21T07:38:49.4556236Z libxext6 set to manually installed.
+2026-12-21T07:38:49.4556544Z libxfixes3 is already the newest version (1:6.0.0-2build2).
+2026-12-21T07:38:49.4556872Z libxfixes3 set to manually installed.
+2026-12-21T07:38:49.4557188Z libxkbcommon0 is already the newest version (1.13.1-1).
+2026-12-21T07:38:49.4557508Z libxkbcommon0 set to manually installed.
+2026-12-21T07:38:49.4557840Z libxrandr2 is already the newest version (2:1.5.4-1build1).
+2026-12-21T07:38:49.4558164Z libxrandr2 set to manually installed.
+2026-12-21T07:38:49.4558482Z xvfb is already the newest version (2:21.1.22-1ubuntu1.3).
+2026-12-21T07:38:49.4558889Z fonts-noto-color-emoji is already the newest version (2.051-1build1).
+2026-12-21T07:38:49.4559322Z libfontconfig1 is already the newest version (2.17.1-3ubuntu1).
+2026-12-21T07:38:49.4559668Z libfontconfig1 set to manually installed.
+2026-12-21T07:38:49.4560026Z libfreetype6 is already the newest version (2.14.2+dfsg-1ubuntu0.2).
+2026-12-21T07:38:49.4560385Z libfreetype6 set to manually installed.
+2026-12-21T07:38:49.4560728Z fonts-liberation is already the newest version (1:2.1.5-3build1).
+2026-12-21T07:38:49.4561102Z fonts-liberation set to manually installed.
+2026-12-21T07:38:49.4975074Z Solving dependencies...
+2026-12-21T07:38:49.5904794Z The following additional packages will be installed:
+2026-12-21T07:38:49.5914011Z   libpangocairo-1.0-0 libpangoft2-1.0-0 xfonts-encodings xfonts-utils
+2026-12-21T07:38:49.5923561Z Recommended packages:
+2026-12-21T07:38:49.5924084Z   fonts-ipafont-mincho fonts-tlwg-loma
+2026-12-21T07:38:49.6142781Z The following NEW packages will be installed:
+2026-12-21T07:38:49.6143787Z   fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont
+2026-12-21T07:38:49.6153876Z   fonts-wqy-zenhei xfonts-cyrillic xfonts-encodings xfonts-scalable
+2026-12-21T07:38:49.6154801Z   xfonts-utils
+2026-12-21T07:38:49.6161269Z The following packages will be upgraded:
+2026-12-21T07:38:49.6167148Z   libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0
+2026-12-21T07:38:49.6349233Z 3 upgraded, 9 newly installed, 0 to remove and 48 not upgraded.
+2026-12-21T07:38:49.6349951Z Need to get 22.2 MB of archives.
+2026-12-21T07:38:49.6350567Z After this operation, 80.2 MB of additional disk space will be used.
+2026-12-21T07:38:49.6351218Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-21T07:38:49.6528399Z Get:2 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-ipafont-gothic all 00303-23ubuntu1 [3703 kB]
+2026-12-21T07:38:49.7070946Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 fonts-freefont-ttf all 20211204+svn4273-4build1 [5656 kB]
+2026-12-21T07:38:49.8800673Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-tlwg-loma-otf all 1:0.7.3-1build1 [106 kB]
+2026-12-21T07:38:49.8816968Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-unifont all 1:16.0.04-1build1 [3169 kB]
+2026-12-21T07:38:49.9175419Z Get:6 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-wqy-zenhei all 0.9.45-8build1 [7863 kB]
+2026-12-21T07:38:50.0331840Z Get:7 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libpangocairo-1.0-0 amd64 1.57.0-1ubuntu0.1 [29.3 kB]
+2026-12-21T07:38:50.0342660Z Get:8 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libpangoft2-1.0-0 amd64 1.57.0-1ubuntu0.1 [52.9 kB]
+2026-12-21T07:38:50.0356938Z Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libpango-1.0-0 amd64 1.57.0-1ubuntu0.1 [236 kB]
+2026-12-21T07:38:50.0394227Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 xfonts-encodings all 1:1.0.5-0ubuntu3 [576 kB]
+2026-12-21T07:38:50.0468390Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 xfonts-utils amd64 1:7.7+7build1 [97.3 kB]
+2026-12-21T07:38:50.0487605Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 xfonts-cyrillic all 1:1.0.5+nmu1build1 [384 kB]
+2026-12-21T07:38:50.0527675Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 xfonts-scalable all 1:1.0.3-1.3build1 [304 kB]
+2026-12-21T07:38:50.3619802Z Fetched 22.2 MB in 0s (51.4 MB/s)
+2026-12-21T07:38:50.3835050Z Selecting previously unselected package fonts-ipafont-gothic.
+2026-12-21T07:38:50.4030023Z (Reading database ... 
+2026-12-21T07:38:50.4030566Z (Reading database ... 5%
+2026-12-21T07:38:50.4031168Z (Reading database ... 10%
+2026-12-21T07:38:50.4031562Z (Reading database ... 15%
+2026-12-21T07:38:50.4032002Z (Reading database ... 20%
+2026-12-21T07:38:50.4032360Z (Reading database ... 25%
+2026-12-21T07:38:50.4032690Z (Reading database ... 30%
+2026-12-21T07:38:50.4032945Z (Reading database ... 35%
+2026-12-21T07:38:50.4033176Z (Reading database ... 40%
+2026-12-21T07:38:50.4033402Z (Reading database ... 45%
+2026-12-21T07:38:50.4033635Z (Reading database ... 50%
+2026-12-21T07:38:50.4874714Z (Reading database ... 55%
+2026-12-21T07:38:50.5878114Z (Reading database ... 60%
+2026-12-21T07:38:50.6177551Z (Reading database ... 65%
+2026-12-21T07:38:50.6484432Z (Reading database ... 70%
+2026-12-21T07:38:50.6785402Z (Reading database ... 75%
+2026-12-21T07:38:50.7918328Z (Reading database ... 80%
+2026-12-21T07:38:50.9783581Z (Reading database ... 85%
+2026-12-21T07:38:51.1856665Z (Reading database ... 90%
+2026-12-21T07:38:51.3995406Z (Reading database ... 95%
+2026-12-21T07:38:51.3995885Z (Reading database ... 100%
+2026-12-21T07:38:51.3996263Z (Reading database ... 214874 files and directories currently installed.)
+2026-12-21T07:38:51.4041473Z Preparing to unpack .../00-fonts-ipafont-gothic_00303-23ubuntu1_all.deb ...
+2026-12-21T07:38:51.4127530Z Unpacking fonts-ipafont-gothic (00303-23ubuntu1) ...
+2026-12-21T07:38:51.4856487Z Selecting previously unselected package fonts-freefont-ttf.
+2026-12-21T07:38:51.4962904Z Preparing to unpack .../01-fonts-freefont-ttf_20211204+svn4273-4build1_all.deb ...
+2026-12-21T07:38:51.4973934Z Unpacking fonts-freefont-ttf (20211204+svn4273-4build1) ...
+2026-12-21T07:38:51.5779504Z Selecting previously unselected package fonts-tlwg-loma-otf.
+2026-12-21T07:38:51.5901331Z Preparing to unpack .../02-fonts-tlwg-loma-otf_1%3a0.7.3-1build1_all.deb ...
+2026-12-21T07:38:51.5910262Z Unpacking fonts-tlwg-loma-otf (1:0.7.3-1build1) ...
+2026-12-21T07:38:51.6092956Z Selecting previously unselected package fonts-unifont.
+2026-12-21T07:38:51.6216528Z Preparing to unpack .../03-fonts-unifont_1%3a16.0.04-1build1_all.deb ...
+2026-12-21T07:38:51.6233654Z Unpacking fonts-unifont (1:16.0.04-1build1) ...
+2026-12-21T07:38:51.7240519Z Selecting previously unselected package fonts-wqy-zenhei.
+2026-12-21T07:38:51.7364623Z Preparing to unpack .../04-fonts-wqy-zenhei_0.9.45-8build1_all.deb ...
+2026-12-21T07:38:51.7550232Z Unpacking fonts-wqy-zenhei (0.9.45-8build1) ...
+2026-12-21T07:38:51.8556485Z Preparing to unpack .../05-libpangocairo-1.0-0_1.57.0-1ubuntu0.1_amd64v3.deb ...
+2026-12-21T07:38:51.8638003Z Unpacking libpangocairo-1.0-0:amd64 (1.57.0-1ubuntu0.1) over (1.57.0-1) ...
+2026-12-21T07:38:51.9087471Z Preparing to unpack .../06-libpangoft2-1.0-0_1.57.0-1ubuntu0.1_amd64v3.deb ...
+2026-12-21T07:38:51.9109548Z Unpacking libpangoft2-1.0-0:amd64 (1.57.0-1ubuntu0.1) over (1.57.0-1) ...
+2026-12-21T07:38:51.9415281Z Preparing to unpack .../07-libpango-1.0-0_1.57.0-1ubuntu0.1_amd64v3.deb ...
+2026-12-21T07:38:51.9436272Z Unpacking libpango-1.0-0:amd64 (1.57.0-1ubuntu0.1) over (1.57.0-1) ...
+2026-12-21T07:38:51.9645489Z Selecting previously unselected package xfonts-encodings.
+2026-12-21T07:38:51.9767536Z Preparing to unpack .../08-xfonts-encodings_1%3a1.0.5-0ubuntu3_all.deb ...
+2026-12-21T07:38:51.9774825Z Unpacking xfonts-encodings (1:1.0.5-0ubuntu3) ...
+2026-12-21T07:38:51.9993796Z Selecting previously unselected package xfonts-utils.
+2026-12-21T07:38:52.0115625Z Preparing to unpack .../09-xfonts-utils_1%3a7.7+7build1_amd64v3.deb ...
+2026-12-21T07:38:52.0124250Z Unpacking xfonts-utils (1:7.7+7build1) ...
+2026-12-21T07:38:52.0822775Z Selecting previously unselected package xfonts-cyrillic.
+2026-12-21T07:38:52.0947329Z Preparing to unpack .../10-xfonts-cyrillic_1%3a1.0.5+nmu1build1_all.deb ...
+2026-12-21T07:38:52.0958121Z Unpacking xfonts-cyrillic (1:1.0.5+nmu1build1) ...
+2026-12-21T07:38:52.1198550Z Selecting previously unselected package xfonts-scalable.
+2026-12-21T07:38:52.1319700Z Preparing to unpack .../11-xfonts-scalable_1%3a1.0.3-1.3build1_all.deb ...
+2026-12-21T07:38:52.1330542Z Unpacking xfonts-scalable (1:1.0.3-1.3build1) ...
+2026-12-21T07:38:52.1703779Z Setting up libpango-1.0-0:amd64 (1.57.0-1ubuntu0.1) ...
+2026-12-21T07:38:52.1728144Z Setting up fonts-wqy-zenhei (0.9.45-8build1) ...
+2026-12-21T07:38:52.1864836Z Setting up fonts-freefont-ttf (20211204+svn4273-4build1) ...
+2026-12-21T07:38:52.1880484Z Setting up fonts-tlwg-loma-otf (1:0.7.3-1build1) ...
+2026-12-21T07:38:52.1896067Z Setting up xfonts-encodings (1:1.0.5-0ubuntu3) ...
+2026-12-21T07:38:52.1911885Z Setting up fonts-ipafont-gothic (00303-23ubuntu1) ...
+2026-12-21T07:38:52.1967946Z update-alternatives: using /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf to provide /usr/share/fonts/truetype/fonts-japanese-gothic.ttf (fonts-japanese-gothic.ttf) in auto mode
+2026-12-21T07:38:52.1983023Z Setting up libpangoft2-1.0-0:amd64 (1.57.0-1ubuntu0.1) ...
+2026-12-21T07:38:52.2000566Z Setting up libpangocairo-1.0-0:amd64 (1.57.0-1ubuntu0.1) ...
+2026-12-21T07:38:52.2017884Z Setting up fonts-unifont (1:16.0.04-1build1) ...
+2026-12-21T07:38:52.2035870Z Setting up xfonts-utils (1:7.7+7build1) ...
+2026-12-21T07:38:52.2087349Z Setting up xfonts-cyrillic (1:1.0.5+nmu1build1) ...
+2026-12-21T07:38:52.2879961Z Setting up xfonts-scalable (1:1.0.3-1.3build1) ...
+2026-12-21T07:38:52.3222173Z Processing triggers for libc-bin (2.43-2ubuntu2.8) ...
+2026-12-21T07:38:52.3725667Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-21T07:38:52.3745631Z Not building database; man-db/auto-update is not 'true'.
+2026-12-21T07:38:52.3759095Z Processing triggers for fontconfig (2.17.1-3ubuntu1) ...
+2026-12-21T07:38:53.1053454Z 
+2026-12-21T07:38:53.1054085Z Running kernel seems to be up-to-date.
+2026-12-21T07:38:53.1054511Z 
+2026-12-21T07:38:53.1054668Z Restarting services...
+2026-12-21T07:38:53.1130615Z 
+2026-12-21T07:38:53.1131220Z Service restarts being deferred:
+2026-12-21T07:38:53.1134799Z  systemctl restart hosted-compute-agent.service
+2026-12-21T07:38:53.1135241Z 
+2026-12-21T07:38:53.1135413Z No containers need to be restarted.
+2026-12-21T07:38:53.1135703Z 
+2026-12-21T07:38:53.1135923Z No user sessions are running outdated binaries.
+2026-12-21T07:38:53.1136282Z 
+2026-12-21T07:38:53.1136622Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-21T07:38:54.1086042Z Downloading Chrome for Testing 161.0.8219.4 (playwright chromium v1260) from https://cdn.playwright.dev/builds/cft/161.0.8219.4/linux64/chrome-linux64.zip
+2026-12-21T07:38:54.5312695Z |                                                                                |   0% of 207.9 MiB
+2026-12-21T07:38:54.7610503Z |■■■■■■■■                                                                        |  10% of 207.9 MiB
+2026-12-21T07:38:54.8280978Z |■■■■■■■■■■■■■■■■                                                                |  20% of 207.9 MiB
+2026-12-21T07:38:54.9164216Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 207.9 MiB
+2026-12-21T07:38:54.9938053Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 207.9 MiB
+2026-12-21T07:38:55.0766316Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 207.9 MiB
+2026-12-21T07:38:55.1399682Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 207.9 MiB
+2026-12-21T07:38:55.2119738Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 207.9 MiB
+2026-12-21T07:38:55.2755593Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 207.9 MiB
+2026-12-21T07:38:55.3363437Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 207.9 MiB
+2026-12-21T07:38:55.4101320Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 207.9 MiB
+2026-12-21T07:38:58.5529461Z Chrome for Testing 161.0.8219.4 (playwright chromium v1260) downloaded to /home/runner/.cache/ms-playwright/chromium-1260
+2026-12-21T07:38:58.5534751Z Downloading FFmpeg (playwright ffmpeg v1013) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip
+2026-12-21T07:38:58.9293412Z |                                                                                |   0% of 2.2 MiB
+2026-12-21T07:38:58.9629340Z |■■■■■■■■                                                                        |  10% of 2.2 MiB
+2026-12-21T07:38:58.9757347Z |■■■■■■■■■■■■■■■■                                                                |  20% of 2.2 MiB
+2026-12-21T07:38:58.9839319Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 2.2 MiB
+2026-12-21T07:38:58.9889498Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 2.2 MiB
+2026-12-21T07:38:58.9917587Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 2.2 MiB
+2026-12-21T07:38:58.9970096Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 2.2 MiB
+2026-12-21T07:38:58.9993344Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 2.2 MiB
+2026-12-21T07:38:59.0026251Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 2.2 MiB
+2026-12-21T07:38:59.0041156Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 2.2 MiB
+2026-12-21T07:38:59.0063400Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 2.2 MiB
+2026-12-21T07:38:59.0530761Z FFmpeg (playwright ffmpeg v1013) downloaded to /home/runner/.cache/ms-playwright/ffmpeg-1013
+2026-12-21T07:38:59.0533354Z Downloading Chrome Headless Shell 161.0.8219.4 (playwright chromium-headless-shell v1260) from https://cdn.playwright.dev/builds/cft/161.0.8219.4/linux64/chrome-headless-shell-linux64.zip
+2026-12-21T07:38:59.4523259Z |                                                                                |   0% of 131.6 MiB
+2026-12-21T07:38:59.6676471Z |■■■■■■■■                                                                        |  10% of 131.6 MiB
+2026-12-21T07:38:59.7034963Z |■■■■■■■■■■■■■■■■                                                                |  20% of 131.6 MiB
+2026-12-21T07:38:59.7524492Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 131.6 MiB
+2026-12-21T07:38:59.8043530Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 131.6 MiB
+2026-12-21T07:38:59.8352630Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 131.6 MiB
+2026-12-21T07:38:59.8877447Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 131.6 MiB
+2026-12-21T07:38:59.9178866Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 131.6 MiB
+2026-12-21T07:38:59.9597985Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 131.6 MiB
+2026-12-21T07:39:00.0096084Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 131.6 MiB
+2026-12-21T07:39:00.0690827Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 131.6 MiB
+2026-12-21T07:39:02.2780070Z Chrome Headless Shell 161.0.8219.4 (playwright chromium-headless-shell v1260) downloaded to /home/runner/.cache/ms-playwright/chromium_headless_shell-1260
+2026-12-21T07:39:02.2963913Z ##[group]Run python -m unittest discover -s tests -v
+2026-12-21T07:39:02.2964539Z [36;1mpython -m unittest discover -s tests -v[0m
+2026-12-21T07:39:02.2986996Z shell: /usr/bin/bash -e {0}
+2026-12-21T07:39:02.2987249Z env:
+2026-12-21T07:39:02.2987513Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:02.2987939Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-21T07:39:02.2988348Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:02.2988708Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:02.2989072Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:02.2989440Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-21T07:39:02.2989751Z ##[endgroup]
+2026-12-21T07:39:03.0699559Z test_run_cases_compares_recursive_object_subsets (test_acceptance_cases.AcceptanceCasesTest.test_run_cases_compares_recursive_object_subsets) ... ok
+2026-12-21T07:39:03.0703458Z test_run_cases_reports_status_and_exact_array_differences (test_acceptance_cases.AcceptanceCasesTest.test_run_cases_reports_status_and_exact_array_differences) ... ok
+2026-12-21T07:39:03.0711484Z test_save_and_load_cases_preserves_chinese_json (test_acceptance_cases.AcceptanceCasesTest.test_save_and_load_cases_preserves_chinese_json) ... ok
+2026-12-21T07:39:03.0713186Z test_validation_errors_are_clear_and_chinese (test_acceptance_cases.AcceptanceCasesTest.test_validation_errors_are_clear_and_chinese) ... ok
+2026-12-21T07:39:03.0718082Z test_get_examples_escape_special_url_and_header_values (test_code_snippets.CodeSnippetGeneratorTest.test_get_examples_escape_special_url_and_header_values) ... ok
+2026-12-21T07:39:03.0726047Z test_post_examples_include_body_and_selected_scenario (test_code_snippets.CodeSnippetGeneratorTest.test_post_examples_include_body_and_selected_scenario) ... ok
+2026-12-21T07:39:03.0729897Z test_data_urlencode_file_references_request_pasted_content (test_curl_import.CurlImportTest.test_data_urlencode_file_references_request_pasted_content) ... ok
+2026-12-21T07:39:03.0735102Z test_parses_data_urlencode_values_and_get_query (test_curl_import.CurlImportTest.test_parses_data_urlencode_values_and_get_query) ... ok
+2026-12-21T07:39:03.0737219Z test_parses_method_query_headers_and_json_body (test_curl_import.CurlImportTest.test_parses_method_query_headers_and_json_body) ... ok
+2026-12-21T07:39:04.1095808Z test_imported_route_runs_through_curl_and_survives_restart (test_curl_import_smoke.CurlImportSmokeTest.test_imported_route_runs_through_curl_and_survives_restart) ... ok
+2026-12-21T07:39:04.1098031Z test_empty_response_text_is_marked_as_missing_body (test_har_import.HarParserTest.test_empty_response_text_is_marked_as_missing_body) ... ok
+2026-12-21T07:39:05.1282944Z test_imports_and_replays_selected_routes_over_http (test_har_import.HarParserTest.test_imports_and_replays_selected_routes_over_http) ... ok
+2026-12-21T07:39:05.1285011Z test_parses_json_queries_and_marks_missing_response_body (test_har_import.HarParserTest.test_parses_json_queries_and_marks_missing_response_body) ... ok
+2026-12-21T07:39:05.6928447Z test_latency_management_api_accepts_limits_and_rejects_invalid_values (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_latency_management_api_accepts_limits_and_rejects_invalid_values) ... ok
+2026-12-21T07:39:06.2471449Z test_normal_delayed_and_text_error_scenarios_over_http (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_normal_delayed_and_text_error_scenarios_over_http) ... ok
+2026-12-21T07:39:08.1441615Z test_random_delay_range_and_trial_elapsed_over_http (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_random_delay_range_and_trial_elapsed_over_http) ... ok
+2026-12-21T07:39:09.2086483Z test_route_delay_api_contract_and_persistence (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_route_delay_api_contract_and_persistence) ... ok
+2026-12-21T07:39:09.7653645Z test_route_delay_applies_to_selected_response_before_sending (test_latency_error_scenarios.LatencyErrorScenarioSmokeTest.test_route_delay_applies_to_selected_response_before_sending) ... ok
+2026-12-21T07:39:10.2779202Z test_imports_two_local_specs_and_returns_browsable_changes (test_openapi_contract_diff_smoke.OpenAPIContractDiffSmokeTest.test_imports_two_local_specs_and_returns_browsable_changes) ... ok
+2026-12-21T07:39:10.3924143Z test_file_export_preserves_routes_parameters_request_body_and_responses (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_file_export_preserves_routes_parameters_request_body_and_responses) ... ok
+2026-12-21T07:39:10.4947613Z test_missing_response_example_is_exported_with_chinese_warning (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_missing_response_example_is_exported_with_chinese_warning) ... ok
+2026-12-21T07:39:10.4950678Z test_missing_response_marker_survives_imported_route_persistence (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_missing_response_marker_survives_imported_route_persistence) ... ok
+2026-12-21T07:39:10.5976405Z test_stdout_export_is_directly_parseable_and_inherits_metadata (test_openapi_export_smoke.OpenAPIExportSmokeTest.test_stdout_export_is_directly_parseable_and_inherits_metadata) ... ok
+2026-12-21T07:39:11.1086141Z test_batch_conflicts_are_rejected_without_registering_routes (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_batch_conflicts_are_rejected_without_registering_routes) ... ok
+2026-12-21T07:39:11.6189998Z test_distinct_methods_and_static_paths_coexist_with_static_priority (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_distinct_methods_and_static_paths_coexist_with_static_priority) ... ok
+2026-12-21T07:39:12.1296493Z test_existing_routes_reject_equivalent_templates_and_trailing_slashes (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_existing_routes_reject_equivalent_templates_and_trailing_slashes) ... ok
+2026-12-21T07:39:13.1420312Z test_imported_routes_are_callable_after_restarting_with_same_store (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_imported_routes_are_callable_after_restarting_with_same_store) ... ok
+2026-12-21T07:39:13.6491502Z test_loading_saved_routes_skips_equivalent_routes (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_loading_saved_routes_skips_equivalent_routes) ... ok
+2026-12-21T07:39:14.1597298Z test_save_failure_rolls_back_routes_and_allows_retry (test_openapi_import_conflicts.OpenAPIImportConflictTests.test_save_failure_rolls_back_routes_and_allows_retry) ... ok
+2026-12-21T07:39:14.6774700Z test_import_save_and_call_get_and_post_routes (test_openapi_import_e2e_smoke.OpenAPIImportEndToEndSmokeTests.test_import_save_and_call_get_and_post_routes) ... ok
+2026-12-21T07:39:14.6776300Z test_local_path_item_reference_generates_route (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_local_path_item_reference_generates_route) ... ok
+2026-12-21T07:39:14.6778859Z test_openapi_31_response_schema_examples_with_nullable_type (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_openapi_31_response_schema_examples_with_nullable_type) ... ok
+2026-12-21T07:39:14.6781090Z test_schema_without_examples_generates_nested_response_sample (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_schema_without_examples_generates_nested_response_sample) ... ok
+2026-12-21T07:39:14.6921620Z test_yaml_and_json_generate_editable_routes (test_openapi_import_smoke.OpenAPIImportSmokeTests.test_yaml_and_json_generate_editable_routes) ... ok
+2026-12-21T07:39:15.7012346Z test_default_rules_and_latency_survive_playback_configuration_and_clear (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_default_rules_and_latency_survive_playback_configuration_and_clear) ... ok
+2026-12-21T07:39:16.2142930Z test_har_route_keeps_its_saved_response_when_playback_is_configured (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_har_route_keeps_its_saved_response_when_playback_is_configured) ... ok
+2026-12-21T07:39:16.2308224Z [mockdock] "POST /_mockdock/curl/preview HTTP/1.1" 200 -
+2026-12-21T07:39:16.2309550Z [mockdock] "POST /_mockdock/routes HTTP/1.1" 201 -
+2026-12-21T07:39:16.2310216Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2310840Z [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:16.2311503Z [mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:16.2312284Z [mockdock] "POST /v1/orders?expand=items&tag=red&tag=blue HTTP/1.1" 201 -
+2026-12-21T07:39:16.2313081Z [mockdock] "POST /v1/orders?expand=items&tag=red&tag=blue HTTP/1.1" 201 -
+2026-12-21T07:39:16.2313728Z [mockdock] "POST /_mockdock/har/preview HTTP/1.1" 200 -
+2026-12-21T07:39:16.2314704Z [mockdock] "POST /_mockdock/har/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2315118Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2315744Z [mockdock] "GET /api/search?term=caf%C3%A9&tag=red&tag=green HTTP/1.1" 206 -
+2026-12-21T07:39:16.2316723Z [mockdock] "POST /api/items?dry_run=1 HTTP/1.1" 201 -
+2026-12-21T07:39:16.2317273Z [mockdock] "GET /api/message HTTP/1.1" 200 -
+2026-12-21T07:39:16.2317898Z [mockdock] "GET /api/search?term=other&tag=red&tag=green HTTP/1.1" 404 -
+2026-12-21T07:39:16.2318696Z [mockdock] "GET /api/search?term=caf%C3%A9&tag=red&tag=green HTTP/1.1" 206 -
+2026-12-21T07:39:16.2319390Z [mockdock] "GET /api/message HTTP/1.1" 200 -
+2026-12-21T07:39:16.2319970Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2320584Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2321177Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2321659Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2322038Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2322418Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2322817Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2323507Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2323883Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2324261Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2324821Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 400 -
+2026-12-21T07:39:16.2325146Z [mockdock] "GET /health HTTP/1.1" 200 -
+2026-12-21T07:39:16.2325467Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2325810Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:16.2326120Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:16.2326507Z [mockdock] "GET /health?__scenario=random-delay HTTP/1.1" 200 -
+2026-12-21T07:39:16.2326942Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2327495Z [mockdock] "GET /health?__scenario=slow HTTP/1.1" 200 -
+2026-12-21T07:39:16.2328030Z [mockdock] "GET /health?__scenario=slow HTTP/1.1" 200 -
+2026-12-21T07:39:16.2328419Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2328809Z [mockdock] "GET /health?__scenario=upstream-error HTTP/1.1" 503 -
+2026-12-21T07:39:16.2329227Z [mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+2026-12-21T07:39:16.2329580Z [mockdock] "GET /health HTTP/1.1" 503 -
+2026-12-21T07:39:16.2329922Z [mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+2026-12-21T07:39:16.2330273Z [mockdock] "GET /health HTTP/1.1" 200 -
+2026-12-21T07:39:16.2330573Z [mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2330915Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2331260Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+2026-12-21T07:39:16.2331832Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+2026-12-21T07:39:16.2332405Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+2026-12-21T07:39:16.2332969Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 400 -
+2026-12-21T07:39:16.2333799Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 404 -
+2026-12-21T07:39:16.2334535Z [mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2335141Z [mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2335746Z [mockdock] "DELETE /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2336331Z [mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2336897Z [mockdock] "POST /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:16.2337414Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2337824Z [mockdock] "GET /health?__scenario=route-delay-variant HTTP/1.1" 200 -
+2026-12-21T07:39:16.2338188Z [mockdock] "GET / HTTP/1.1" 200 -
+2026-12-21T07:39:16.2338508Z [mockdock] "POST /_mockdock/openapi-diff HTTP/1.1" 200 -
+2026-12-21T07:39:16.2338865Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2339399Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2339746Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2340081Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2340417Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2340751Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2341084Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2341462Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2341898Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2342227Z [mockdock] "GET /items/special HTTP/1.1" 200 -
+2026-12-21T07:39:16.2342524Z [mockdock] "GET /items/123 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2342968Z [mockdock] "POST /items/123/ HTTP/1.1" 201 -
+2026-12-21T07:39:16.2343509Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2344120Z [mockdock] "GET /items/another HTTP/1.1" 200 -
+2026-12-21T07:39:16.2345073Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2345703Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2346335Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2346940Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2347476Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2347827Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2348237Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2348572Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2349066Z [mockdock] "GET /persisted/123 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2349367Z [mockdock] "GET /persisted/456 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2349669Z [mockdock] "POST /persisted HTTP/1.1" 201 -
+2026-12-21T07:39:16.2350007Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2350355Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2350660Z [mockdock] "GET /saved/123 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2350940Z [mockdock] "GET /saved/static HTTP/1.1" 200 -
+2026-12-21T07:39:16.2351227Z [mockdock] "POST /items/123 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2351538Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 500 -
+2026-12-21T07:39:16.2351940Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:16.2352446Z [mockdock] "GET /transient/123 HTTP/1.1" 404 -
+2026-12-21T07:39:16.2352914Z [mockdock] "POST /transient HTTP/1.1" 404 -
+2026-12-21T07:39:16.2353479Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2354024Z [mockdock] "GET /transient/123 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2354744Z [mockdock] "POST /transient HTTP/1.1" 201 -
+2026-12-21T07:39:16.2355211Z [mockdock] "GET / HTTP/1.1" 200 -
+2026-12-21T07:39:16.2355738Z [mockdock] "POST /_mockdock/openapi/preview HTTP/1.1" 200 -
+2026-12-21T07:39:16.2356328Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 400 -
+2026-12-21T07:39:16.2357192Z [mockdock] "POST /_mockdock/openapi/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2357579Z [mockdock] "GET /api/books HTTP/1.1" 202 -
+2026-12-21T07:39:16.2357868Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:16.2358174Z [mockdock] "POST /api/books HTTP/1.1" 201 -
+2026-12-21T07:39:16.2358497Z [mockdock] "POST /_mockdock/openapi/preview HTTP/1.1" 400 -
+2026-12-21T07:39:16.2358877Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2359255Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2359657Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2360032Z [mockdock] "GET /orders/order-003 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2360382Z [mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:16.2360777Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:16.2361220Z [mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2361604Z [mockdock] "GET /orders/order-003 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2362195Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2362978Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2363568Z [mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2364183Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2365178Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2365798Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2366336Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2366701Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2367151Z [mockdock] "DELETE /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2367523Z [mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2367834Z [mockdock] "GET /orders/order-003 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2368190Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2368588Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2368974Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2369367Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2369741Z [mockdock] "POST /_mockdock/har/import HTTP/1.1" 200 -
+2026-12-21T07:39:16.2370097Z [mockdock] "GET /har-jobs/7?state=recent HTTP/1.1" 206 -
+2026-12-21T07:39:16.2370473Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2370830Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2371308Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2371989Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2372635Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:16.2373359Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2373990Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2374765Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2375407Z [mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+2026-12-21T07:39:16.2376000Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2376598Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2377008Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2377522Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:16.2377959Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2378371Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:16.2378730Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:16.7409698Z test_hold_loop_reset_and_live_progress (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_hold_loop_reset_and_live_progress) ... ok
+2026-12-21T07:39:17.2544027Z test_management_api_rejects_invalid_steps_and_unknown_routes (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_management_api_rejects_invalid_steps_and_unknown_routes) ... ok
+2026-12-21T07:39:17.7746331Z test_playback_cursors_are_independent_across_service_instances (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_playback_cursors_are_independent_across_service_instances) ... ok
+2026-12-21T07:39:18.2909775Z test_playback_precedes_rules_and_explicit_choices_do_not_advance (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_playback_precedes_rules_and_explicit_choices_do_not_advance) ... ok
+2026-12-21T07:39:18.8124713Z test_progress_is_independent_between_routes (test_ordered_response_playback_smoke.OrderedResponsePlaybackSmokeTest.test_progress_is_independent_between_routes) ... ok
+2026-12-21T07:39:19.3224983Z test_exported_collection_is_usable_and_reports_invalid_selection (test_postman_export_smoke.PostmanExportSmokeTest.test_exported_collection_is_usable_and_reports_invalid_selection) ... ok
+2026-12-21T07:39:19.3226347Z test_selection_normalizes_method_but_preserves_path_case (test_postman_export_smoke.PostmanExportSmokeTest.test_selection_normalizes_method_but_preserves_path_case) ... ok
+2026-12-21T07:39:19.3228894Z test_form_body_encodes_arrays_and_chinese_text (test_request_examples_smoke.RequestExamplesSmokeTest.test_form_body_encodes_arrays_and_chinese_text) ... ok
+2026-12-21T07:39:19.4499357Z test_generated_values_match_spec_and_run_through_cli_server (test_request_examples_smoke.RequestExamplesSmokeTest.test_generated_values_match_spec_and_run_through_cli_server) ... ok
+2026-12-21T07:39:19.4500666Z test_numeric_samples_respect_openapi_exclusive_bounds (test_request_examples_smoke.RequestExamplesSmokeTest.test_numeric_samples_respect_openapi_exclusive_bounds) ... ok
+2026-12-21T07:39:19.4501769Z test_plain_text_body_preserves_example_text (test_request_examples_smoke.RequestExamplesSmokeTest.test_plain_text_body_preserves_example_text) ... ok
+2026-12-21T07:39:19.4503089Z test_request_body_required_marker_follows_resolved_definition (test_request_examples_smoke.RequestExamplesSmokeTest.test_request_body_required_marker_follows_resolved_definition) ... ok
+2026-12-21T07:39:19.4507325Z test_exports_har_12_and_redacts_nested_values_without_mutating_records (test_request_history_har.RequestHistoryHarTest.test_exports_har_12_and_redacts_nested_values_without_mutating_records) ... ok
+2026-12-21T07:39:19.4508964Z test_exports_non_json_response_body_as_saved_text (test_request_history_har.RequestHistoryHarTest.test_exports_non_json_response_body_as_saved_text) ... ok
+2026-12-21T07:39:19.4510733Z test_preserves_saved_non_json_bodies_and_represents_missing_response (test_request_history_har.RequestHistoryHarTest.test_preserves_saved_non_json_bodies_and_represents_missing_response) ... ok
+2026-12-21T07:39:19.4513521Z test_redacts_query_in_saved_path_and_har_header_lists (test_request_history_har.RequestHistoryHarTest.test_redacts_query_in_saved_path_and_har_header_lists) ... ok
+2026-12-21T07:39:19.4515857Z test_redacts_sensitive_fields_in_legacy_text_bodies (test_request_history_har.RequestHistoryHarTest.test_redacts_sensitive_fields_in_legacy_text_bodies) ... ok
+2026-12-21T07:39:19.9706115Z test_empty_edits_replay_recorded_request_without_changing_routes (test_request_history_replay.RequestHistoryReplayHTTPTest.test_empty_edits_replay_recorded_request_without_changing_routes) ... ok
+2026-12-21T07:39:21.5501468Z test_request_history_displays_actual_response_duration_and_missing_duration (test_request_history_replay.RequestHistoryReplayHTTPTest.test_request_history_displays_actual_response_duration_and_missing_duration) ... ok
+2026-12-21T07:39:21.5504185Z test_edited_json_null_is_encoded_as_json_null (test_request_history_replay.RequestHistoryReplayTest.test_edited_json_null_is_encoded_as_json_null) ... ok
+2026-12-21T07:39:21.5507161Z test_explicit_none_body_type_sends_no_body (test_request_history_replay.RequestHistoryReplayTest.test_explicit_none_body_type_sends_no_body) ... ok
+2026-12-21T07:39:21.5509610Z test_redacts_json_style_sensitive_fields_embedded_in_text (test_request_history_replay.RequestHistoryReplayTest.test_redacts_json_style_sensitive_fields_embedded_in_text) ... ok
+2026-12-21T07:39:21.5512339Z test_redacts_nested_sensitive_json_embedded_in_text (test_request_history_replay.RequestHistoryReplayTest.test_redacts_nested_sensitive_json_embedded_in_text) ... ok
+2026-12-21T07:39:21.5514895Z test_redacts_sensitive_fields_in_text_json (test_request_history_replay.RequestHistoryReplayTest.test_redacts_sensitive_fields_in_text_json) ... ok
+2026-12-21T07:39:21.5517123Z test_rejects_dot_segments_and_ambiguous_encoded_paths (test_request_history_replay.RequestHistoryReplayTest.test_rejects_dot_segments_and_ambiguous_encoded_paths) ... ok
+2026-12-21T07:39:21.5519753Z test_rejects_double_encoded_path_controls_and_admin_route (test_request_history_replay.RequestHistoryReplayTest.test_rejects_double_encoded_path_controls_and_admin_route) ... ok
+2026-12-21T07:39:21.5522112Z test_unedited_source_without_body_remains_bodyless (test_request_history_replay.RequestHistoryReplayTest.test_unedited_source_without_body_remains_bodyless) ... ok
+2026-12-21T07:39:22.0725390Z test_capture_request_log_as_route_scoped_rule (test_request_response_rules.RequestResponseRulesSmokeTest.test_capture_request_log_as_route_scoped_rule) ... ok
+2026-12-21T07:39:23.0895787Z test_disabled_rules_and_saved_default_after_clearing (test_request_response_rules.RequestResponseRulesSmokeTest.test_disabled_rules_and_saved_default_after_clearing) ... ok
+2026-12-21T07:39:23.6066609Z test_exists_conditions_and_try_request_header_isolation (test_request_response_rules.RequestResponseRulesSmokeTest.test_exists_conditions_and_try_request_header_isolation) ... ok
+2026-12-21T07:39:23.6185172Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6185851Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6186251Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6186623Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:23.6186992Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6187375Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6187774Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6188224Z [mockdock] "POST /_mockdock/ordered-response-playback/reset HTTP/1.1" 200 -
+2026-12-21T07:39:23.6188658Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6189236Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6189883Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6190413Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6190827Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+2026-12-21T07:39:23.6191240Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+2026-12-21T07:39:23.6191650Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+2026-12-21T07:39:23.6192061Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+2026-12-21T07:39:23.6192467Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+2026-12-21T07:39:23.6192874Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 400 -
+2026-12-21T07:39:23.6193280Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 404 -
+2026-12-21T07:39:23.6193705Z [mockdock] "DELETE /_mockdock/ordered-response-playback HTTP/1.1" 404 -
+2026-12-21T07:39:23.6194160Z [mockdock] "POST /_mockdock/ordered-response-playback/reset HTTP/1.1" 404 -
+2026-12-21T07:39:23.6194853Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6195495Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6196028Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6196399Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6196755Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6197163Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6197531Z [mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6197894Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6198251Z [mockdock] "GET /orders/order-003 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6198626Z [mockdock] "GET /orders/order-004 HTTP/1.1" 200 -
+2026-12-21T07:39:23.6198981Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6199343Z [mockdock] "GET /orders/order-005 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6199839Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6200466Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6201117Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6201612Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6202025Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6202438Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6202802Z [mockdock] "GET /orders/order-002 HTTP/1.1" 200 -
+2026-12-21T07:39:23.6203157Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6203603Z [mockdock] "GET /orders/order-002?__mockdock_variant=processing HTTP/1.1" 202 -
+2026-12-21T07:39:23.6204161Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6204848Z [mockdock] "GET /orders/order-002?__scenario=processing HTTP/1.1" 202 -
+2026-12-21T07:39:23.6205287Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6205857Z [mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6206326Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6206701Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6207053Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6207426Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6208018Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6208657Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6209300Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6209892Z [mockdock] "PUT /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6210332Z [mockdock] "GET /orders/order-001 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6210700Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6211075Z [mockdock] "GET /users/user-001 HTTP/1.1" 200 -
+2026-12-21T07:39:23.6211427Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6211828Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6212181Z [mockdock] "GET /orders/order-002 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6212537Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6212942Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6213301Z [mockdock] "GET /users/user-002 HTTP/1.1" 202 -
+2026-12-21T07:39:23.6213647Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6214210Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6214876Z [mockdock] "POST /_mockdock/postman-export HTTP/1.1" 200 -
+2026-12-21T07:39:23.6215315Z [mockdock] "GET /api/widgets?q=%E8%93%9D%E8%89%B2%E9%83%A8%E4%BB%B6 HTTP/1.1" 200 -
+2026-12-21T07:39:23.6215891Z [mockdock] "POST /api/widgets HTTP/1.1" 201 -
+2026-12-21T07:39:23.6216231Z [mockdock] "POST /_mockdock/postman-export HTTP/1.1" 200 -
+2026-12-21T07:39:23.6216594Z [mockdock] "POST /_mockdock/postman-export HTTP/1.1" 404 -
+2026-12-21T07:39:23.6217040Z [mockdock] "POST /api/items?category=hardware&tag=first&tag=second HTTP/1.1" 200 -
+2026-12-21T07:39:23.6217450Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:23.6217774Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6218398Z [mockdock] "POST /api/items?category=hardware&tag=first&tag=second HTTP/1.1" 200 -
+2026-12-21T07:39:23.6219110Z [mockdock] "POST /_mockdock/request-log/1/replay HTTP/1.1" 200 -
+2026-12-21T07:39:23.6219598Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6220006Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:23.6220305Z [mockdock] "POST /api/items HTTP/1.1" 200 -
+2026-12-21T07:39:23.6220755Z [mockdock] "GET /api/items HTTP/1.1" 405 -
+2026-12-21T07:39:23.6221081Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6221508Z [mockdock] "GET / HTTP/1.1" 200 -
+2026-12-21T07:39:23.6221787Z [mockdock] "GET /__mockdock/openapi HTTP/1.1" 200 -
+2026-12-21T07:39:23.6222112Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:23.6222442Z [mockdock] "GET /_mockdock/webhook/config HTTP/1.1" 200 -
+2026-12-21T07:39:23.6222789Z [mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
+2026-12-21T07:39:23.6223157Z [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:23.6223514Z [mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
+2026-12-21T07:39:23.6223887Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6224419Z [mockdock] "GET /_mockdock/stateful-scenarios HTTP/1.1" 200 -
+2026-12-21T07:39:23.6224810Z [mockdock] "GET /_mockdock/response-templates HTTP/1.1" 200 -
+2026-12-21T07:39:23.6225219Z [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+2026-12-21T07:39:23.6225606Z [mockdock] "POST /_mockdock/code-examples HTTP/1.1" 200 -
+2026-12-21T07:39:23.6225944Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6226284Z [mockdock] "POST /_mockdock/code-examples HTTP/1.1" 200 -
+2026-12-21T07:39:23.6226657Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6227058Z [mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+2026-12-21T07:39:23.6227597Z [mockdock] "POST /accounts?probe=capture-probe&access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D HTTP/1.1" 202 -
+2026-12-21T07:39:23.6228091Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6228695Z [mockdock] "POST /_mockdock/request-log/1/capture-rule HTTP/1.1" 201 -
+2026-12-21T07:39:23.6229508Z [mockdock] "POST /accounts?probe=capture-probe&access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D HTTP/1.1" 202 -
+2026-12-21T07:39:23.6230218Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6230656Z [mockdock] "POST /_mockdock/request-log/987654321/capture-rule HTTP/1.1" 404 -
+2026-12-21T07:39:23.6231076Z [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:23.6231467Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6231850Z [mockdock] "GET /accounts?probe=unavailable HTTP/1.1" 405 -
+2026-12-21T07:39:23.6232198Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:23.6232568Z [mockdock] "POST /_mockdock/request-log/3/capture-rule HTTP/1.1" 409 -
+2026-12-21T07:39:23.6232959Z [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:23.6233338Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6233677Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:23.6234009Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6234505Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:23.6236433Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6237036Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:23.6237544Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6238048Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:23.6238543Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6239131Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6239733Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6240238Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:23.6240710Z [mockdock] "POST /accounts?user_id= HTTP/1.1" 200 -
+2026-12-21T07:39:23.6241180Z [mockdock] "POST /accounts HTTP/1.1" 422 -
+2026-12-21T07:39:23.6241616Z [mockdock] "POST /accounts HTTP/1.1" 422 -
+2026-12-21T07:39:23.6242012Z [mockdock] "POST /accounts HTTP/1.1" 422 -
+2026-12-21T07:39:23.6242669Z [mockdock] "POST /accounts HTTP/1.1" 422 -
+2026-12-21T07:39:23.6242971Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:23.6243279Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:23.6243581Z [mockdock] "POST /_mockdock/try HTTP/1.1" 400 -
+2026-12-21T07:39:23.6243975Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6244616Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6245004Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:23.6245400Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:23.6245800Z [mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 409 -
+2026-12-21T07:39:23.6246201Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:24.6353978Z test_first_match_conditions_default_and_restart (test_request_response_rules.RequestResponseRulesSmokeTest.test_first_match_conditions_default_and_restart) ... ok
+2026-12-21T07:39:25.6798420Z test_invalid_method_conditions_preserve_saved_rules (test_request_response_rules.RequestResponseRulesSmokeTest.test_invalid_method_conditions_preserve_saved_rules) ... ok
+2026-12-21T07:39:26.2052933Z test_method_conditions_use_business_request_method (test_request_response_rules.RequestResponseRulesSmokeTest.test_method_conditions_use_business_request_method) ... ok
+2026-12-21T07:39:26.7162104Z test_real_route_and_try_preview_render_request_variables (test_response_templates_smoke.ResponseTemplatesSmokeTest.test_real_route_and_try_preview_render_request_variables) ... ok
+2026-12-21T07:39:27.2192076Z test_existing_scenario_ids_survive_persistence (test_response_variants.ResponseVariantsSmokeTest.test_existing_scenario_ids_survive_persistence) ... ok
+2026-12-21T07:39:27.7221309Z test_har_query_identity_and_text_response_defaults (test_response_variants.ResponseVariantsSmokeTest.test_har_query_identity_and_text_response_defaults) ... ok
+2026-12-21T07:39:28.7461935Z test_manage_select_and_persist_responses (test_response_variants.ResponseVariantsSmokeTest.test_manage_select_and_persist_responses) ... ok
+2026-12-21T07:39:28.8664624Z test_missing_default_keeps_openapi_response_until_selected (test_scenarios_smoke.ScenarioSmokeTest.test_missing_default_keeps_openapi_response_until_selected) ... ok
+2026-12-21T07:39:28.8700189Z test_named_scenarios_change_real_http_response (test_scenarios_smoke.ScenarioSmokeTest.test_named_scenarios_change_real_http_response) ... ok
+2026-12-21T07:39:28.8709605Z test_scenario_header_overrides_cli_default_and_query (test_scenarios_smoke.ScenarioSmokeTest.test_scenario_header_overrides_cli_default_and_query) ... ok
+2026-12-21T07:39:28.8766377Z test_web_entry_exposes_scenario_selection (test_scenarios_smoke.ScenarioSmokeTest.test_web_entry_exposes_scenario_selection) ... ok
+2026-12-21T07:39:29.1037579Z test_saved_example_reloads_and_transfers_response_fields (test_sequence_smoke.SequenceSmokeTest.test_saved_example_reloads_and_transfers_response_fields) ... ok
+2026-12-21T07:39:29.6284949Z test_routes_web_page_and_mock_responses (test_smoke.MockServerSmokeTest.test_routes_web_page_and_mock_responses) ... ok
+2026-12-21T07:39:29.7660604Z test_http_sequence_and_route_isolation_with_a_real_service (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_http_sequence_and_route_isolation_with_a_real_service) ... ok
+2026-12-21T07:39:29.8810587Z test_main_cleans_up_real_service_and_keeps_browser_failure_evidence (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_main_cleans_up_real_service_and_keeps_browser_failure_evidence) ... ok
+2026-12-21T07:39:29.8818134Z test_prepare_playwright_reports_missing_bundled_driver (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reports_missing_bundled_driver) ... ok
+2026-12-21T07:39:29.8820770Z test_prepare_playwright_reports_missing_node (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reports_missing_node) ... ok
+2026-12-21T07:39:29.8824690Z test_prepare_playwright_reports_missing_python_package (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reports_missing_python_package) ... ok
+2026-12-21T07:39:29.8844087Z test_prepare_playwright_reuses_the_bundled_driver_without_npm (test_smoke_response_sequence.ResponseSequenceSmokeTest.test_prepare_playwright_reuses_the_bundled_driver_without_npm) ... ok
+2026-12-21T07:39:30.3968178Z test_create_read_patch_delete_and_reset_collection (test_stateful_collections_smoke.StatefulCollectionsSmokeTest.test_create_read_patch_delete_and_reset_collection) ... ok
+2026-12-21T07:39:30.9130813Z test_create_query_manual_state_and_reset (test_stateful_scenarios_smoke.StatefulScenariosSmokeTest.test_create_query_manual_state_and_reset) ... ok
+2026-12-21T07:39:31.0912236Z test_capture_curl_requests_and_create_route_draft (test_webhook_capture_smoke.WebhookCaptureSmokeTest.test_capture_curl_requests_and_create_route_draft) ... ok
+2026-12-21T07:39:31.0921661Z test_existing_capture_store_is_redacted_when_loaded (test_webhook_capture_smoke.WebhookCaptureSmokeTest.test_existing_capture_store_is_redacted_when_loaded) ... ok
+2026-12-21T07:39:31.3207999Z test_send_replay_and_inspect_local_receiver_response (test_webhook_playground_smoke.WebhookPlaygroundSmokeTest.test_send_replay_and_inspect_local_receiver_response) ... ok
+2026-12-21T07:39:31.5499944Z test_configure_capture_and_replay_failed_callback (test_webhook_smoke.WebhookSmokeTest.test_configure_capture_and_replay_failed_callback) ... ok
+2026-12-21T07:39:31.5512530Z test_record_redacts_and_persists_replays_and_exports_json (test_workbuddy_model_replay.WorkBuddyModelReplayTest.test_record_redacts_and_persists_replays_and_exports_json) ... ok
+2026-12-21T07:39:31.5526045Z test_state_exposes_models_and_update_changes_selected_values (test_workbuddy_model_replay.WorkBuddyModelReplayTest.test_state_exposes_models_and_update_changes_selected_values) ... ok
+2026-12-21T07:39:31.5527711Z 
+2026-12-21T07:39:31.5528137Z ----------------------------------------------------------------------
+2026-12-21T07:39:31.5529169Z Ran 93 tests in 28.484s
+2026-12-21T07:39:31.5529565Z 
+2026-12-21T07:39:31.5529780Z OK
+2026-12-21T07:39:31.5530554Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5531691Z [mockdock] "POST /accounts?user_id=42 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5532703Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5533716Z [mockdock] "POST /accounts?user_id=42 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5535171Z [mockdock] "POST /accounts?user_id=42&__mockdock_variant=query-only HTTP/1.1" 200 -
+2026-12-21T07:39:31.5536448Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:31.5537375Z [mockdock] "POST /accounts?user_id=99 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5538419Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5539564Z [mockdock] "POST /accounts?user_id=99&__scenario=alternate HTTP/1.1" 200 -
+2026-12-21T07:39:31.5540749Z [mockdock] "GET /legacy?__scenario=alternate HTTP/1.1" 200 -
+2026-12-21T07:39:31.5542256Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5543392Z [mockdock] "POST /accounts?user_id=42 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5544518Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5545803Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5546938Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5547559Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5548192Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5548808Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5549426Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5550024Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5550636Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5551494Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5552113Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5552727Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5553346Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5553939Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5554719Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5555327Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5555916Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5556506Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5557115Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5557724Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5558350Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5558939Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5559523Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5560135Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5560772Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5561374Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 400 -
+2026-12-21T07:39:31.5561990Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5562585Z [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5563109Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:31.5563606Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5564116Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:31.5564742Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5565217Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5565757Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5566262Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:31.5566718Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5567176Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5567695Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5568214Z [mockdock] "POST /accounts HTTP/1.1" 200 -
+2026-12-21T07:39:31.5568658Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5569138Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5569670Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5570165Z [mockdock] "GET /legacy HTTP/1.1" 200 -
+2026-12-21T07:39:31.5570612Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5571293Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5571864Z [mockdock] "PUT /_mockdock/request-response-rules HTTP/1.1" 200 -
+2026-12-21T07:39:31.5572389Z [mockdock] "GET /legacy HTTP/1.1" 200 -
+2026-12-21T07:39:31.5572840Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5573336Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5573814Z [mockdock] "POST /_mockdock/routes HTTP/1.1" 201 -
+2026-12-21T07:39:31.5574545Z [mockdock] "PUT /_mockdock/response-templates HTTP/1.1" 200 -
+2026-12-21T07:39:31.5575124Z [mockdock] "POST /users/Ada?locale=zh-CN HTTP/1.1" 200 -
+2026-12-21T07:39:31.5575598Z [mockdock] "POST /users/Ada HTTP/1.1" 200 -
+2026-12-21T07:39:31.5576100Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5576646Z [mockdock] "PUT /_mockdock/response-templates HTTP/1.1" 200 -
+2026-12-21T07:39:31.5577253Z [mockdock] "POST /users/Grace?locale=ja-JP HTTP/1.1" 200 -
+2026-12-21T07:39:31.5578023Z [mockdock] "POST /_mockdock/try HTTP/1.1" 200 -
+2026-12-21T07:39:31.5578498Z [mockdock] "GET / HTTP/1.1" 200 -
+2026-12-21T07:39:31.5578929Z [mockdock] "GET /items HTTP/1.1" 200 -
+2026-12-21T07:39:31.5579445Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:31.5580061Z [mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+2026-12-21T07:39:31.5580592Z [mockdock] "GET /items HTTP/1.1" 204 -
+2026-12-21T07:39:31.5581117Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:31.5581840Z [mockdock] "PUT /_mockdock/response-variants/selected HTTP/1.1" 200 -
+2026-12-21T07:39:31.5582369Z [mockdock] "GET /items HTTP/1.1" 422 -
+2026-12-21T07:39:31.5582871Z [mockdock] "PATCH /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:31.5583364Z [mockdock] "GET /items HTTP/1.1" 429 -
+2026-12-21T07:39:31.5583844Z [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
+2026-12-21T07:39:31.5584591Z [mockdock] "DELETE /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:31.5585174Z [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:31.5585764Z [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
+2026-12-21T07:39:31.5586250Z [mockdock] "GET /items HTTP/1.1" 429 -
+2026-12-21T07:39:31.5586628Z [mockdock] "GET / HTTP/1.1" 200 -
+2026-12-21T07:39:31.5587010Z [mockdock] "GET /_mockdock/routes HTTP/1.1" 200 -
+2026-12-21T07:39:31.5587472Z [mockdock] "GET /api/books HTTP/1.1" 200 -
+2026-12-21T07:39:31.5587871Z [mockdock] "GET /api/books/book-001 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5588596Z [mockdock] "GET /api/books?q=%E9%93%B6%E6%B2%B3&page=2&access_token=%5B%E5%B7%B2%E8%84%B1%E6%95%8F%5D HTTP/1.1" 200 -
+2026-12-21T07:39:31.5589279Z [mockdock] "POST /api/books HTTP/1.1" 201 -
+2026-12-21T07:39:31.5589765Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5590227Z [mockdock] "GET / HTTP/1.1" 200 -
+2026-12-21T07:39:31.5590686Z [mockdock] "DELETE /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5591264Z [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+2026-12-21T07:39:31.5591835Z [mockdock] "POST /_mockdock/stateful-collections HTTP/1.1" 201 -
+2026-12-21T07:39:31.5592399Z [mockdock] "POST /api/books HTTP/1.1" 201 -
+2026-12-21T07:39:31.5592841Z [mockdock] "GET /api/books HTTP/1.1" 200 -
+2026-12-21T07:39:31.5593292Z [mockdock] "GET /api/books/2 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5593746Z [mockdock] "PATCH /api/books/2 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5594207Z [mockdock] "GET /api/books/2 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5594790Z [mockdock] "DELETE /api/books/2 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5595240Z [mockdock] "GET /api/books/2 HTTP/1.1" 404 -
+2026-12-21T07:39:31.5595994Z [mockdock] "GET /_mockdock/stateful-collections/583cf657-8c23-429d-8bfb-ea3cbbac547f/records HTTP/1.1" 200 -
+2026-12-21T07:39:31.5596746Z [mockdock] "POST /api/books HTTP/1.1" 201 -
+2026-12-21T07:39:31.5597481Z [mockdock] "POST /_mockdock/stateful-collections/583cf657-8c23-429d-8bfb-ea3cbbac547f/reset HTTP/1.1" 200 -
+2026-12-21T07:39:31.5598553Z [mockdock] "GET /api/books HTTP/1.1" 200 -
+2026-12-21T07:39:31.5599071Z [mockdock] "PUT /_mockdock/stateful-scenarios HTTP/1.1" 200 -
+2026-12-21T07:39:31.5599644Z [mockdock] "PUT /_mockdock/stateful-scenarios HTTP/1.1" 200 -
+2026-12-21T07:39:31.5600167Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5600631Z [mockdock] "PUT /_mockdock/state HTTP/1.1" 200 -
+2026-12-21T07:39:31.5601094Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5601574Z [mockdock] "POST /_mockdock/state/reset HTTP/1.1" 200 -
+2026-12-21T07:39:31.5602045Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5602484Z [mockdock] "POST /orders HTTP/1.1" 201 -
+2026-12-21T07:39:31.5602920Z [mockdock] "GET /_mockdock/state HTTP/1.1" 200 -
+2026-12-21T07:39:31.5603391Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:31.5603871Z [mockdock] "POST /_mockdock/state/reset HTTP/1.1" 200 -
+2026-12-21T07:39:31.5604680Z [mockdock] "GET /orders/order-001 HTTP/1.1" 200 -
+2026-12-21T07:39:31.6021724Z ##[group]Run python scripts/smoke_mockdock_first_request.py
+2026-12-21T07:39:31.6022148Z [36;1mpython scripts/smoke_mockdock_first_request.py[0m
+2026-12-21T07:39:31.6043652Z shell: /usr/bin/bash -e {0}
+2026-12-21T07:39:31.6043914Z env:
+2026-12-21T07:39:31.6044188Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:31.6044763Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-21T07:39:31.6045176Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:31.6045554Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:31.6045927Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-21T07:39:31.6046298Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-21T07:39:31.6046606Z ##[endgroup]
+2026-12-21T07:39:31.6687999Z 首次请求实跑失败：[Errno 13] Permission denied: '/root/.cache/ms-playwright'
+2026-12-21T07:39:31.6688883Z 完整记录：artifacts/first-request/execution.log
+2026-12-21T07:39:31.6793468Z ##[error]Process completed with exit code 1.
+2026-12-21T07:39:31.7040126Z Post job cleanup.
+2026-12-21T07:39:31.7906165Z [command]/usr/bin/git version
+2026-12-21T07:39:31.7949232Z git version 2.56.1
+2026-12-21T07:39:31.7989864Z Temporarily overriding HOME='/home/runner/work/_temp/0b86577a-829f-4256-a28a-ad64cb739357' before making global git config changes
+2026-12-21T07:39:31.7991427Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-21T07:39:31.7996490Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/mockdock/mockdock
+2026-12-21T07:39:31.8041358Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-21T07:39:31.8076458Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-21T07:39:31.8356589Z fatal: No url found for submodule path '.agent-clones/docs_ci' in .gitmodules
+2026-12-21T07:39:31.8429122Z ##[warning]The process '/usr/bin/git' failed with exit code 128
+2026-12-21T07:39:31.8587567Z Cleaning up orphan processes
+2026-12-21T07:39:31.8898885Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

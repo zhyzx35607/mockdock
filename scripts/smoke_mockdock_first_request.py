@@ -273,9 +273,6 @@ def main() -> int:
             environment["PIP_CACHE_DIR"] = str(scratch / "pip-cache")
             environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
-            browser_cache = Path("/root/.cache/ms-playwright")
-            if browser_cache.is_dir():
-                environment.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(browser_cache))
 
             _run_logged(
                 [sys.executable, "-m", "venv", str(venv_path)],
