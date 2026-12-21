@@ -133,6 +133,7 @@ python scripts/smoke_conditional_mock_responses.py
 - [复制即跑的 503 → 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看两次失败后恢复成功的响应与播放进度。
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，导出选中记录为 HAR，编辑请求并重放，对比原始响应和重放响应。
+- [本地发送两次请求并比较响应](#本地发送两次请求并比较响应)：用两个真实请求生成记录，在“请求日志”中选择并并列比较响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
 - [配置响应场景](#在路由详情管理响应场景)、[响应模板](#在-mock-响应中引用请求参数)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
 - [一键验证请求规则](#一键验证请求规则示例)：不启动常驻服务，运行真实 HTTP 或管理页面浏览器冒烟检查。
@@ -528,17 +529,6 @@ python scripts/smoke_retry_response_sequence.py
 
 脚本成功时会打印两次 503、持续 200、重置重放、路由及服务实例隔离均已验证，并给出浏览器截图和两个服务日志的临时路径。截图和日志在脚本结束后保留；失败时也会保留已有截图和服务日志。
 
-### 重试序列评审产物
-
-以下补丁完整记录任务基线 `13a11c2` 到前两次提交 `e94f4e8` 的差异（不含本评审产物）：[查看完整差异](artifacts/retry-response-sequence/task-baseline.patch)。差异包含工作流、既有 Python 测试和浏览器脚本；既有断言均保留，随两次失败重试场景调整了对应的次数预期。浏览器脚本通过管理页选择路由、编辑和保存顺序播放配置，再点击正式的试请求发送按钮发起 HTTP 请求。
-
-浏览器截图产物：
-
-- [已保存两次失败与成功响应配置](artifacts/retry-response-sequence/retry-response-sequence-saved-configuration.png)
-- [首次 HTTP 503 后的请求进度](artifacts/retry-response-sequence/retry-response-sequence-request-progress.png)
-- [重置后的播放进度](artifacts/retry-response-sequence/retry-response-sequence-reset.png)
-- [完整页面截图](artifacts/retry-response-sequence/retry-response-sequence.png)
-
 ## 查看与重放模拟请求
 
 Mockdock 会记录近期真实请求，包括已匹配模拟路由的请求，以及路径相同但查询参数或 HTTP 方法不匹配的请求。每个运行中的服务最多保留最近 200 条；管理页面自身的轮询不会记入记录。
@@ -553,7 +543,32 @@ Mockdock 会记录近期真实请求，包括已匹配模拟路由的请求，�
 
 ### 对比两条请求记录
 
-在“请求日志”中选择两条记录并开始对比，可并列查看两次响应的状态码和耗时，并检查响应正文的差异。如果其中一条记录已不存在，页面会提示记录缺失，无法完成比较。此操作只读取已有请求记录，不会重新发送请求，也不会新增、修改或清空请求历史。
+在“请求日志”中分别点击两条记录旁的“选择对比”，再点击“对比已选请求”，可并列查看两次响应的状态码和耗时，并检查响应正文的差异。如果其中一条记录已不存在，页面会提示记录缺失，无法完成比较。此操作只读取已有请求记录，不会重新发送请求，也不会新增、修改或清空请求历史。
+
+### 本地发送两次请求并比较响应
+
+以下命令以 macOS 或 Linux 为例。先在仓库根目录打开第一个终端，创建虚拟环境、安装项目并启动示例服务：
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+保持服务运行，再打开第二个终端，进入仓库根目录并启用同一个虚拟环境，发送两个不同的真实请求：
+
+```sh
+source .venv/bin/activate
+curl -i 'http://127.0.0.1:8000/api/books?q=银河&page=2' \
+  -H 'X-Client-Name: compare-demo'
+curl -i -X POST 'http://127.0.0.1:8000/api/books' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Client-Name: compare-demo' \
+  --data-raw '{"title":"星际旅行","author":"林晓"}'
+```
+
+浏览器打开 <http://127.0.0.1:8000/>，点击顶部导航中的“请求日志”，找到刚才生成的两条记录，分别点击“选择对比”，然后点击“对比已选请求”。页面会并列展示两条记录的请求路径、响应状态码、响应耗时和响应正文差异。对比只读取已有请求记录，不会重新发送请求、增加新记录或修改请求历史。
 
 ### 导出选中请求为 HAR
 

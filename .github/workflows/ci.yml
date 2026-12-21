@@ -28,6 +28,7 @@ jobs:
       - run: python scripts/smoke_request_header_scenarios.py
       - run: python scripts/smoke_request_rule_capture.py
       - run: python scripts/smoke_request_history.py
+      - run: python scripts/smoke_request_response_compare.py
       - run: python scripts/smoke_mockdock_request_curl_copy.py
       - run: python scripts/smoke_request_history_replay.py
       - run: python scripts/smoke_request_replay_edit.py

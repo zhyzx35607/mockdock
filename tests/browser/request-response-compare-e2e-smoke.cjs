@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { chromium } = require('playwright');
 
 const baseUrl = process.env.MOCKDOCK_BASE_URL;
+const screenshotPath = process.env.MOCKDOCK_SCREENSHOT;
 
 async function readRequestHistory() {
   const response = await fetch(`${baseUrl}/_mockdock/request-log`);
@@ -17,6 +20,7 @@ function requestIdSet(requests) {
 
 (async () => {
   assert(baseUrl, 'MOCKDOCK_BASE_URL must point to the running Mockdock service');
+  assert(screenshotPath, 'MOCKDOCK_SCREENSHOT must point to the browser artifact path');
   let browser;
   const pageErrors = [];
   const consoleErrors = [];
@@ -64,6 +68,8 @@ function requestIdSet(requests) {
     assert.equal(await compareButton.isDisabled(), false, 'comparison is enabled after two selections');
     await compareButton.click();
 
+    const comparisonView = page.locator('#request-log-compare-view');
+    await comparisonView.waitFor({ state: 'visible' });
     const results = page.locator('#request-log-compare-results');
     await results.waitFor({ state: 'visible' });
     const columns = results.locator('.request-log-compare-column');
@@ -89,6 +95,14 @@ function requestIdSet(requests) {
     const addedLines = await slowColumn.locator('.request-log-compare-line.added').allTextContents();
     assert.deepEqual(removedLines, ['  "case": "fast",', '  "accepted": true']);
     assert.deepEqual(addedLines, ['  "case": "slow",', '  "error": "conflict"']);
+
+    const resolvedScreenshotPath = path.resolve(screenshotPath);
+    fs.mkdirSync(path.dirname(resolvedScreenshotPath), { recursive: true });
+    await page.screenshot({ path: resolvedScreenshotPath, fullPage: true });
+    const screenshot = fs.readFileSync(resolvedScreenshotPath);
+    assert(screenshot.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+      'comparison screenshot is a valid PNG');
+    assert(screenshot.length > 1000, 'comparison screenshot contains the rendered result');
 
     const afterComparison = await readRequestHistory();
     assert.equal(afterComparison.length, originalRequests.length, 'comparison does not add history records');

@@ -1,10 +1,10 @@
 Mockdock 首次请求端到端实跑记录
 
-$ /tmp/mockdock-request-curl-copy-ci-venv/bin/python -m venv /data/factory-tmp/auto-20261221-mockdock-request-curl-copy/mockdock-first-request-stvd3xww/venv
+$ /data/factory-workspaces/auto-20261222-mockdock-request-comparison/.ci-venv/bin/python -m venv /data/factory-tmp/auto-20261222-mockdock-request-comparison/mockdock-first-request-8yy6e4fd/venv
 退出状态：0
-$ /data/factory-tmp/auto-20261221-mockdock-request-curl-copy/mockdock-first-request-stvd3xww/venv/bin/python -m pip install -e .
+$ /data/factory-tmp/auto-20261222-mockdock-request-comparison/mockdock-first-request-8yy6e4fd/venv/bin/python -m pip install -e .
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Obtaining file:///data/factory-tmp/auto-20261221-mockdock-request-curl-copy/mockdock-first-request-stvd3xww/project
+Obtaining file:///data/factory-tmp/auto-20261222-mockdock-request-comparison/mockdock-first-request-8yy6e4fd/project
   Installing build dependencies: started
   Installing build dependencies: finished with status 'done'
   Checking if build backend supports build_editable: started
@@ -15,32 +15,32 @@ Obtaining file:///data/factory-tmp/auto-20261221-mockdock-request-curl-copy/mock
   Preparing editable metadata (pyproject.toml): finished with status 'done'
 Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
   Downloading https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
-     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 22.7 kB/s eta 0:00:00
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 155.6 kB/s eta 0:00:00
 Building wheels for collected packages: mockdock
   Building editable for mockdock (pyproject.toml): started
   Building editable for mockdock (pyproject.toml): finished with status 'done'
-  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=32723 sha256=ca4d526f10953f58ef81deb4fe6e0b5e85bc262773a3115682ff568b6ee4aee0
-  Stored in directory: /data/factory-tmp/auto-20261221-mockdock-request-curl-copy/mockdock-first-request-stvd3xww/pip-ephem-wheel-cache-m3kb7vb8/wheels/a5/19/b2/176f7867add803b296270a17fed6f4f1c4fbc85205f354312a
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=32697 sha256=9854f4c826a593bf7d68faea64855cb0c85bb7467d7b7ed05bfdd5930403b4b9
+  Stored in directory: /data/factory-tmp/auto-20261222-mockdock-request-comparison/mockdock-first-request-8yy6e4fd/pip-ephem-wheel-cache-8ptlcf5y/wheels/bc/f7/b5/81ca2a9514675c196d931d17ed9ec5a865247cc00593d1d6aa
 Successfully built mockdock
 Installing collected packages: PyYAML, mockdock
 Successfully installed PyYAML-6.0.5 mockdock-0.1.0
 退出状态：0
-$ /data/factory-tmp/auto-20261221-mockdock-request-curl-copy/mockdock-first-request-stvd3xww/venv/bin/python -m pip install playwright
+$ /data/factory-tmp/auto-20261222-mockdock-request-comparison/mockdock-first-request-8yy6e4fd/venv/bin/python -m pip install playwright
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
 Collecting playwright
   Downloading https://mirrors.aliyun.com/pypi/packages/0b/55/27d1c79fe0f0b9d4049fa74913ae5f27cf5ffddb71d2416b17f532aed987/playwright-1.66.1-py3-none-manylinux1_x86_64.whl (54.8 MB)
-     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.8/54.8 MB 21.4 kB/s eta 0:00:00
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.8/54.8 MB 146.4 kB/s eta 0:00:00
 Collecting greenlet<4.0.0,>=3.1.1 (from playwright)
   Downloading https://mirrors.aliyun.com/pypi/packages/66/6a/1594f3869c57c149abdb380492529e04d4c0229b5e4d79572c5bd0aaa673/greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
-     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 22.6 kB/s eta 0:00:00
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 196.3 kB/s eta 0:00:00
 Installing collected packages: greenlet, playwright
 Successfully installed greenlet-3.5.6 playwright-1.66.1
 退出状态：0
 $ mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 0
-Mockdock 已启动：http://127.0.0.1:34197/
-请求示例：curl -i http://127.0.0.1:34197/api/books
-管理页面：http://127.0.0.1:34197/
-$ POST http://127.0.0.1:34197/api/books
+Mockdock 已启动：http://127.0.0.1:44667/
+请求示例：curl -i http://127.0.0.1:44667/api/books
+管理页面：http://127.0.0.1:44667/
+$ POST http://127.0.0.1:44667/api/books
 HTTP 201
 {"id": "book-003", "title": "新书", "author": "李四"}
-结果：失败：隔离环境未能导入 Playwright。
+结果：失败：请求记录的方法、路径或状态不正确：'POST' '/api/books' 'HTTP 201'

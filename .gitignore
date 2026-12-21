@@ -14,5 +14,6 @@ __pycache__/
 build/
 dist/
 .venv/
+.ci-venv/
 node_modules/
 .tmp-*/
