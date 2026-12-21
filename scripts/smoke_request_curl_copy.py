@@ -222,6 +222,30 @@ async function assertPageRedacted(page) {
     });
     await assertPageRedacted(page);
     assert.deepEqual(pageErrors, [], 'browser console, page errors, and HTTP 5xx responses are absent');
+    const evidence = JSON.stringify({
+      entry: '#request-log-tab → request summary → .request-log-curl-copy',
+      copied_curl: copiedCurl,
+      curl_exit_code: 0,
+      curl_stdout: replayOutput.trim(),
+      received: {
+        method: replayRecord.method,
+        path: replayRecord.path,
+        query: replayRecord.query,
+        body: replayRecord.body,
+        status: replayRecord.status
+      },
+      redaction: {
+        checked_surfaces: ['request log API', 'request details', 'clipboard', 'replay log', 'screenshot'],
+        secret_sentinels_absent: secrets.length,
+        unsupported_bodies: ['binary', 'oversized']
+      },
+      browser_errors: pageErrors,
+      screenshot: screenshotPath
+    }, null, 2);
+    for (const secret of secrets) {
+      assert(!evidence.includes(secret), 'acceptance evidence does not expose sensitive values');
+    }
+    console.log('Request cURL copy evidence:\n' + evidence);
     console.log('Request cURL copy smoke passed: browser clipboard replay and redaction checks.');
   } finally {
     if (browser) await browser.close();
