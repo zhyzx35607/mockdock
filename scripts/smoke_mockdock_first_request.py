@@ -37,6 +37,42 @@ EXPECTED_CREATED_BOOK = {
 }
 
 
+def _select_temp_root() -> Path:
+    candidates = [
+        Path("/tmp"),
+        Path("/var/tmp"),
+        ROOT / ".tmp-first-request",
+    ]
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        if os.access(candidate, os.W_OK | os.X_OK):
+            return candidate
+    raise RuntimeError("未找到可写的短临时目录。")
+
+
+def _find_browser_executable() -> str:
+    candidates = [
+        os.environ.get("MOCKDOCK_BROWSER_EXECUTABLE"),
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        executable = candidate if Path(candidate).is_file() else shutil.which(candidate)
+        if executable and Path(executable).is_file():
+            return executable
+    raise RuntimeError(
+        "未找到可用系统浏览器；请设置 MOCKDOCK_BROWSER_EXECUTABLE，"
+        "或安装 google-chrome/chromium。"
+    )
+
+
 def _stage_project(project_path: Path) -> None:
     project_path.mkdir()
     shutil.copy2(ROOT / "pyproject.toml", project_path / "pyproject.toml")
@@ -119,7 +155,7 @@ def _post_example_request(base_url: str) -> tuple[int, object]:
 
 
 def _check_browser_first_request(
-    base_url: str, screenshot_path: Path
+    base_url: str, screenshot_path: Path, browser_executable: str
 ) -> dict[str, object]:
     try:
         from playwright.sync_api import Error as PlaywrightError
@@ -130,7 +166,11 @@ def _check_browser_first_request(
     screenshot_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True)
+            browser = playwright.chromium.launch(
+                headless=True,
+                executable_path=browser_executable,
+                args=["--no-sandbox"],
+            )
             page = browser.new_page(viewport={"width": 1440, "height": 1500})
             console_errors: list[str] = []
             page_errors: list[str] = []
@@ -186,11 +226,30 @@ def _check_browser_first_request(
                 """,
                 timeout=REQUEST_TIMEOUT_SECONDS * 1000,
             )
-            history_row = page.locator(
+            history_rows = page.locator(
                 "#route-request-history-list .route-request-record"
-            ).filter(has_text="GET").filter(has_text="/api/books").filter(
-                has_text="HTTP 200"
-            ).first
+            )
+            history_row = (
+                history_rows
+                .filter(
+                    has=page.locator(
+                        "summary .method", has_text=re.compile(r"^GET$")
+                    )
+                )
+                .filter(
+                    has=page.locator(
+                        "summary .request-record-path",
+                        has_text=re.compile(r"^/api/books$"),
+                    )
+                )
+                .filter(
+                    has=page.locator(
+                        "summary .request-record-response-status",
+                        has_text=re.compile(r"^HTTP 200$"),
+                    )
+                )
+                .first
+            )
             history_row.wait_for(
                 state="visible", timeout=REQUEST_TIMEOUT_SECONDS * 1000
             )
@@ -273,19 +332,23 @@ def main() -> int:
     execution_path = artifact_dir / "execution.log"
     execution: list[str] = ["Mockdock 首次请求端到端实跑记录", ""]
     server_process: subprocess.Popen[bytes] | None = None
+    environment = os.environ.copy()
+    temporary_root = _select_temp_root()
+    tempfile.tempdir = str(temporary_root)
+    os.environ["TMPDIR"] = str(temporary_root)
+    environment["TMPDIR"] = str(temporary_root)
 
     try:
         with tempfile.TemporaryDirectory(
-            prefix="mockdock-first-request-"
+            prefix="mockdock-first-request-", dir=str(temporary_root)
         ) as temporary:
             scratch = Path(temporary)
             project_path = scratch / "project"
             venv_path = scratch / "venv"
             _stage_project(project_path)
 
-            environment = os.environ.copy()
             environment["TMPDIR"] = str(scratch)
-            environment["PIP_CACHE_DIR"] = str(scratch / "pip-cache")
+            os.environ["TMPDIR"] = str(scratch)
             environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -303,12 +366,8 @@ def main() -> int:
                 environment,
                 execution,
             )
-            _run_logged(
-                [str(venv_python), "-m", "pip", "install", "playwright"],
-                project_path,
-                environment,
-                execution,
-            )
+            browser_executable = _find_browser_executable()
+            execution.append(f"系统浏览器：{browser_executable}")
 
             log_path = scratch / "mockdock.log"
             execution.append(
@@ -352,7 +411,7 @@ def main() -> int:
                         )
 
                     browser_result = _check_browser_first_request(
-                        base_url, screenshot_path
+                        base_url, screenshot_path, browser_executable
                     )
                     execution.append("浏览器请求记录：")
                     execution.append(
