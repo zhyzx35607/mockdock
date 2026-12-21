@@ -198,7 +198,7 @@ def _check_browser_first_request(
             history_row.locator("summary").click()
             history_response = json.loads(
                 history_row.locator(
-                    ".request-log-response-detail"
+                    ".request-record-content > .request-log-response-detail"
                 ).first.locator("pre").inner_text()
             )
             if history_response.get("body") != EXPECTED_BOOKS:
