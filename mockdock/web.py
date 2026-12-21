@@ -925,6 +925,8 @@ def index_html():
       const requestLogCompareStatus = document.querySelector('#request-log-compare-status');
       const requestLogCompareButton = document.querySelector('#request-log-compare-button');
       const requestLogCompareClearButton = document.querySelector('#request-log-compare-clear-button');
+      const requestLogCompareView = document.querySelector('#request-log-compare-view');
+      const requestLogCompareBackButton = document.querySelector('#request-log-compare-back-button');
       const requestLogCompareResults = document.querySelector('#request-log-compare-results');
       const requestLogExportStatus = document.querySelector('#request-log-export-status');
       const requestLogExportSelectAllButton = document.querySelector('#request-log-export-select-all');
@@ -1582,6 +1584,13 @@ def index_html():
         requestLogCompareNotice = '';
         requestLogCompareResults.replaceChildren();
         requestLogCompareResults.hidden = true;
+        requestLogCompareView.hidden = true;
+      }
+
+      function hideRequestLogComparison() {
+        requestLogCompareResults.replaceChildren();
+        requestLogCompareResults.hidden = true;
+        requestLogCompareView.hidden = true;
       }
 
       function requestLogResponseDuration(response) {
@@ -1670,6 +1679,7 @@ def index_html():
           renderRequestLogComparisonColumn(leftRequest, leftResponse, diff, 'left', leftBodyText),
           renderRequestLogComparisonColumn(rightRequest, rightResponse, diff, 'right', rightBodyText)
         );
+        requestLogCompareView.hidden = false;
         requestLogCompareResults.hidden = false;
         requestLogCompareNotice = '';
         updateRequestLogCompareControls();
@@ -1684,8 +1694,7 @@ def index_html():
           selectedRequestCompareIds.push(requestId);
         }
         requestLogCompareNotice = '';
-        requestLogCompareResults.replaceChildren();
-        requestLogCompareResults.hidden = true;
+        hideRequestLogComparison();
         renderRequestLog();
       }
 
@@ -1694,8 +1703,7 @@ def index_html():
           requestLogRows.find(request => String(request.id) === requestId)
         );
         if (selectedRequests.length !== 2 || selectedRequests.some(request => !request)) {
-          requestLogCompareResults.replaceChildren();
-          requestLogCompareResults.hidden = true;
+          hideRequestLogComparison();
           requestLogCompareNotice = '所选记录已不存在。请重新选择后再比较。';
           updateRequestLogCompareControls();
           return;
@@ -2199,6 +2207,10 @@ def index_html():
       });
 
       requestLogCompareButton.addEventListener('click', compareSelectedRequestLogs);
+      requestLogCompareBackButton.addEventListener('click', () => {
+        hideRequestLogComparison();
+        renderRequestLog();
+      });
       requestLogCompareClearButton.addEventListener('click', () => {
         clearRequestLogComparison();
         updateRequestLogCompareControls();

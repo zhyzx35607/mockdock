@@ -173,8 +173,23 @@ def _check_browser_first_request(
             if response_body != EXPECTED_BOOKS:
                 raise AssertionError(f"页面响应正文不正确：{response_body!r}")
 
+            page.wait_for_function(
+                """
+                () => Array.from(document.querySelectorAll(
+                    '#route-request-history-list .route-request-record'
+                )).some(record => {
+                    const summary = record.querySelector('summary');
+                    return summary?.querySelector('.method')?.textContent?.trim() === 'GET'
+                        && summary?.querySelector('.request-record-path')?.textContent?.trim() === '/api/books'
+                        && summary?.querySelector('.request-record-response-status')?.textContent?.trim() === 'HTTP 200';
+                })
+                """,
+                timeout=REQUEST_TIMEOUT_SECONDS * 1000,
+            )
             history_row = page.locator(
                 "#route-request-history-list .route-request-record"
+            ).filter(has_text="GET").filter(has_text="/api/books").filter(
+                has_text="HTTP 200"
             ).first
             history_row.wait_for(
                 state="visible", timeout=REQUEST_TIMEOUT_SECONDS * 1000

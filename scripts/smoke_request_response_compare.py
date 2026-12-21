@@ -271,10 +271,14 @@ def _install_playwright(scratch: Path) -> tuple[str, dict[str, str]]:
 
 
 def _run_browser_smoke(
-    node: str, environment: dict[str, str], base_url: str
+    node: str,
+    environment: dict[str, str],
+    base_url: str,
+    screenshot_path: Path,
 ) -> None:
     browser_environment = environment.copy()
     browser_environment["MOCKDOCK_BASE_URL"] = base_url
+    browser_environment["MOCKDOCK_SCREENSHOT"] = str(screenshot_path)
     result = subprocess.run(
         [node, str(BROWSER_SMOKE)],
         cwd=BROWSER_SMOKE.parent,
@@ -291,48 +295,80 @@ def _run_browser_smoke(
         raise RuntimeError(f"Browser request-response comparison smoke failed:\n{details}")
     if result.stdout.strip():
         print(result.stdout.strip())
+    if not screenshot_path.is_file():
+        raise AssertionError(
+            f"Browser smoke succeeded without writing its screenshot: {screenshot_path}"
+        )
+    print(f"Browser screenshot (comparison): {screenshot_path}")
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="mockdock-request-response-compare-") as directory:
-        scratch = Path(directory)
-        spec_path = scratch / "request-response-compare-openapi.yaml"
-        output_path = scratch / "server.log"
-        _write_spec(spec_path)
-        node, browser_environment = _install_playwright(scratch)
-        server_environment = os.environ.copy()
-        server_environment["TMPDIR"] = str(scratch)
-        server_environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        with output_path.open("wb") as output:
-            process = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-u",
-                    "-m",
-                    "mockdock",
-                    "--spec",
-                    str(spec_path),
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    "0",
-                ],
-                cwd=ROOT,
-                env=server_environment,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-            )
-            try:
-                base_url = _wait_for_server(process, output_path)
-                records = _seed_and_verify_records(base_url)
-                _run_browser_smoke(node, browser_environment, base_url)
-                print(
-                    "Seeded comparison records: "
-                    + ", ".join(str(record.get("id")) for record in records)
+    artifact_directory = Path(
+        tempfile.mkdtemp(
+            prefix="mockdock-request-response-compare-artifacts-",
+            dir=tempfile.gettempdir(),
+        )
+    )
+    screenshot_path = artifact_directory / "request-response-compare.png"
+    output_path = artifact_directory / "server.log"
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="mockdock-request-response-compare-", dir=tempfile.gettempdir()
+        ) as directory:
+            scratch = Path(directory)
+            spec_path = scratch / "request-response-compare-openapi.yaml"
+            _write_spec(spec_path)
+            node, browser_environment = _install_playwright(scratch)
+            server_environment = os.environ.copy()
+            server_environment["TMPDIR"] = str(scratch)
+            server_environment["PYTHONDONTWRITEBYTECODE"] = "1"
+            with output_path.open("wb") as output:
+                process = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-u",
+                        "-m",
+                        "mockdock",
+                        "--spec",
+                        str(spec_path),
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        "0",
+                    ],
+                    cwd=ROOT,
+                    env=server_environment,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
                 )
-            finally:
-                _stop_server(process)
-    print("Request-response comparison browser smoke passed.")
+                try:
+                    base_url = _wait_for_server(process, output_path)
+                    records = _seed_and_verify_records(base_url)
+                    _run_browser_smoke(
+                        node, browser_environment, base_url, screenshot_path
+                    )
+                    print(
+                        "Seeded comparison records: "
+                        + ", ".join(str(record.get("id")) for record in records)
+                    )
+                finally:
+                    _stop_server(process)
+    except (
+        AssertionError,
+        OSError,
+        RuntimeError,
+        subprocess.SubprocessError,
+        ValueError,
+    ) as error:
+        print(f"Request-response comparison smoke failed: {error}", file=sys.stderr)
+        if output_path.is_file():
+            details = output_path.read_text(encoding="utf-8", errors="replace")
+            print(f"Mockdock server log:\n{details}", file=sys.stderr)
+        if screenshot_path.is_file():
+            print(f"Browser screenshot retained at: {screenshot_path}", file=sys.stderr)
+        print(f"Artifacts retained at: {artifact_directory}", file=sys.stderr)
+        return 1
+    print(f"Artifacts: {artifact_directory}")
     return 0
 
 
