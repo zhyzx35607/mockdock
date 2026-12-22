@@ -81,12 +81,12 @@ mockdock --help
 
 若出现“每一步都必须选择一个已启用的响应场景。”，请重新选择或启用对应场景；若出现“重复次数必须是大于 0 的整数。”，请修正次数后重新保存。试跑提示“本次试请求将按顺序播放；真实请求会推进此路由的响应序列”时，页面发送的试请求与命令行请求共享进度；重新演示前可点击“重置播放进度”。
 
-## 一键运行请求编辑与重放示例
+## 一键运行请求记录与直接重放示例
 
 安装依赖后，在仓库根目录执行：
 
 ```sh
-python scripts/smoke_request_history_replay.py
+python scripts/smoke_mockdock_request_replay.py
 ```
 
 此冒烟验证会通过真实 Chromium 浏览器操作管理页面。当前环境已预装 Chromium，首次运行前只需在当前 Python 环境安装 Playwright 包：
@@ -95,7 +95,7 @@ python scripts/smoke_request_history_replay.py
 python -m pip install playwright
 ```
 
-脚本会自动创建临时 OpenAPI 文件并启动本地服务，生成源请求后在“请求日志”中载入并核对原方法、路径、查询参数、请求头和正文，再通过页面编辑并重放。它会检查原始响应与重放响应对比、新请求记录、敏感字段脱敏以及源记录保持不变。脚本结束时会关闭服务并清理临时文件；GitHub Actions 会自动准备 Playwright 和 Chromium。
+脚本会自动创建临时 OpenAPI 文件并启动本地服务，发送源请求后在“请求日志”中核对编辑器载入的原请求方法、路径、查询参数、请求头和正文，再通过页面直接重放该请求。它会检查重放响应和新请求记录，并确认源记录及路由配置保持不变。脚本结束时会关闭服务并清理临时文件；GitHub Actions 会自动准备 Playwright 和 Chromium。
 
 也可以在网页中手动体验：启动上面的示例服务后，发送一条真实请求，例如：
 
@@ -635,13 +635,13 @@ curl -s http://127.0.0.1:8000/_mockdock/request-log
 curl -s -X DELETE http://127.0.0.1:8000/_mockdock/request-log
 ```
 
-也可以运行独立的真实 HTTP 冒烟脚本，一键启动临时服务，并验证管理页、请求记录和编辑后重放：
+也可以运行独立的真实 HTTP 与浏览器端到端冒烟脚本，一键启动临时服务，并验证管理页、请求记录和直接重放：
 
 ```sh
-python scripts/smoke_request_history_replay.py
+python scripts/smoke_mockdock_request_replay.py
 ```
 
-脚本会检查脱敏后的查询参数、原记录保持不变、重放生成新记录，以及重放响应内容；结束时会关闭服务并清理临时文件。
+脚本会检查源记录和重放记录均保留查询参数，确认原记录保持不变、重放生成新记录，并验证重放响应内容；结束时会关闭服务并清理临时文件。
 
 ## 对比两个 OpenAPI 版本
 
@@ -1321,7 +1321,7 @@ python scripts/smoke_request_header_scenarios.py
 python scripts/smoke_request_rule_capture.py
 python scripts/smoke_request_history.py
 python scripts/smoke_mockdock_request_curl_copy.py
-python scripts/smoke_request_history_replay.py
+python scripts/smoke_mockdock_request_replay.py
 python scripts/smoke_request_replay_edit.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py
