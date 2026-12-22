@@ -428,7 +428,7 @@ python3 -m mockdock --文档 examples/order-polling.yaml --主机 127.0.0.1 --�
 
 ### 演示失败后重试成功
 
-**复制即跑：HTTP 503 → HTTP 503 → HTTP 200。** 先按[安装并启动](#安装并启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。
+**复制即跑：HTTP 503 → HTTP 503 → HTTP 200。** 先按[首次安装与启动](#首次安装与启动)安装项目依赖。重试示例由 [OpenAPI 文件](examples/retry-sequence.yaml) 中的响应场景和[顺序播放配置](examples/retry-sequence.response-variants.ordered-response-playback.json)组成。该样例只包含一个作业查询路由，配置为连续两次返回 503，再返回并保持 200。
 
 **终端 1：启动服务。** 若已有服务占用 `8000` 端口，请先按 `Ctrl+C` 停止，再在仓库根目录运行以下命令，并保持此终端运行：
 
@@ -503,6 +503,8 @@ PY
 
 播放配置保存在示例文件旁的顺序播放配置文件中；服务启动时会重新加载配置，运行期间的进度不会持久保存。因此重启服务后会继续使用已保存的重复次数和结束方式，播放进度则从第一步重新开始。示例文件初始配置为两次 503、一次 200 并保持末步。
 
+**重启演示。** 完成上面的四次请求后，在终端 1 按 `Ctrl+C` 停止服务，再从仓库根目录重新运行相同的启动命令。服务重新启动后，在终端 2 不执行复位命令，直接再次运行上面的四条 `curl`。响应会重新从 HTTP 503、HTTP 503 开始，随后返回并保持 HTTP 200，说明服务重启时重新读取已保存的播放配置并将进度复位到第一步。
+
 ### 自动验证连续响应
 
 按上面的安装步骤安装项目依赖后，在仓库根目录运行：
@@ -522,13 +524,15 @@ python scripts/smoke_response_sequence.py
 
 当前环境已预装 Chromium。若当前环境尚未安装 Chromium，可运行 `python -m playwright install chromium` 下载浏览器。
 
-要完整验证“网页配置两次失败、末步保持、重置后重放”，运行专用冒烟脚本。它会启动正式 Mockdock 服务，通过浏览器保存和重置配置，再启动第二个服务实例加载已保存配置，并用真实 HTTP 请求核对状态码、响应头和正文：
+要完整验证“网页配置两次失败、末步保持、重置后重放”，运行专用冒烟脚本。它会启动正式 Mockdock 服务，通过真实浏览器配置并保存响应步骤、查看进度、点击重置，再用真实 HTTP 请求核对两次 503、随后持续返回的 200、重置后的 503，以及另一条普通路由未受影响：
 
-```text
-python scripts/smoke_retry_response_sequence.py
+```sh
+python scripts/smoke_mockdock_response_sequence.py
 ```
 
-脚本成功时会打印两次 503、持续 200、重置重放、路由及服务实例隔离均已验证，并给出浏览器截图和两个服务日志的临时路径。截图和日志在脚本结束后保留；失败时也会保留已有截图和服务日志。
+`mockdock/web.py` 是实际的管理页入口：它提供路由详情、顺序响应步骤配置与保存、真实请求发送、播放进度展示和“重置播放进度”按钮。CI 不直接把 `web.py` 当作独立命令运行，而是调用 `scripts/smoke_mockdock_response_sequence.py`；该脚本先启动正式 Mockdock，再让真实 Chromium 点击管理页中的配置、保存、发送和重置控件，最后用 Python HTTP 客户端再次核对服务端结果。因此，网页入口负责真实交互，CI 脚本负责可重复编排、断言和留存证据，两者不是两套模拟实现。
+
+成功的 CI 步骤会把 `smoke-success.log`、`http-sequence.log`、`http-sequence.jsonl`、完整流程/步骤配置/请求进度/重置后截图、`openapi.yaml`、`mockdock.log`、浏览器 stdout/stderr 以及 `process-exit-results.txt` 上传为 `mockdock-response-sequence` artifact。日志会明确记录真实 HTTP 请求依次为 `503 → 503 → 200 → held 200`、真实浏览器点击重置后再次从首步返回 `503`，并记录付款路由独立推进及未配置健康路由仍返回默认响应；这些文件可直接用于核验入口接入和测试完整性。失败时已生成的截图、日志和 HTTP 证据也会保留。另可运行 `python scripts/smoke_retry_response_sequence.py` 验证服务重启后加载已保存配置并从首步开始播放。
 
 ## 查看与重放模拟请求
 

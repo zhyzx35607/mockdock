@@ -1,6 +1,6 @@
-Mockdock 已启动：http://127.0.0.1:37863/
-请求示例：curl -i http://127.0.0.1:37863/api/compare/fast
-管理页面：http://127.0.0.1:37863/
+Mockdock 已启动：http://127.0.0.1:46751/
+请求示例：curl -i http://127.0.0.1:46751/api/compare/fast
+管理页面：http://127.0.0.1:46751/
 [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
 [mockdock] "GET /api/compare/fast HTTP/1.1" 202 -
 [mockdock] "POST /_mockdock/response-variants HTTP/1.1" 201 -
@@ -13,16 +13,27 @@ Mockdock 已启动：http://127.0.0.1:37863/
 [mockdock] "GET /__mockdock/openapi HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/response-variants HTTP/1.1" 200 -
-[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/route-delays HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/request-response-rules HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/stateful-scenarios HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/response-templates HTTP/1.1" 200 -
-[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "POST /_mockdock/code-examples HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
@@ -34,3 +45,30 @@ Mockdock 已启动：http://127.0.0.1:37863/
 [mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/webhook/events HTTP/1.1" 200 -
 [mockdock] "GET /_mockdock/request-log HTTP/1.1" 200 -
+[mockdock] "GET /_mockdock/ordered-response-playback HTTP/1.1" 200 -
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 58220)
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/socketserver.py", line 692, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/usr/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/usr/lib/python3.12/socketserver.py", line 761, in __init__
+    self.handle()
+  File "/usr/lib/python3.12/http/server.py", line 436, in handle
+    self.handle_one_request()
+  File "/usr/lib/python3.12/http/server.py", line 424, in handle_one_request
+    method()
+  File "/data/factory-workspaces/auto-20261222-mockdock-response-sequence/mockdock/server.py", line 3912, in do_GET
+    self._dispatch("GET")
+  File "/data/factory-workspaces/auto-20261222-mockdock-response-sequence/mockdock/server.py", line 3213, in _dispatch
+    if self._ordered_response_playback_api(path, method):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/factory-workspaces/auto-20261222-mockdock-response-sequence/mockdock/server.py", line 1545, in _ordered_response_playback_api
+    self._send_json({"routes": variants})
+  File "/data/factory-workspaces/auto-20261222-mockdock-response-sequence/mockdock/server.py", line 1036, in _send_json
+    self.wfile.write(payload)
+  File "/usr/lib/python3.12/socketserver.py", line 840, in write
+    self._sock.sendall(b)
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------

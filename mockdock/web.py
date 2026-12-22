@@ -4914,9 +4914,19 @@ def index_html():
           option.selected = draft.mode === value;
           modeSelect.append(option);
         });
-        modeSelect.addEventListener('change', () => { draft.mode = modeSelect.value; });
+        const modeHint = el('p', '', 'playback-help');
+        function updateModeHint() {
+          modeHint.textContent = draft.mode === 'loop'
+            ? '完成末步后，下一次请求从第 1 步继续；重置播放进度也会让此路由从第 1 步开始。'
+            : '完成末步后，后续请求会继续返回末步响应；重置播放进度可让此路由从第 1 步重新开始。';
+        }
+        modeSelect.addEventListener('change', () => {
+          draft.mode = modeSelect.value;
+          updateModeHint();
+        });
+        updateModeHint();
         toolbar.append(modeLabel, modeSelect);
-        panel.append(toolbar);
+        panel.append(toolbar, modeHint);
 
         const stepList = el('div', undefined, 'playback-steps');
         stepList.id = 'ordered-playback-steps';

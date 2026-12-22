@@ -124,12 +124,53 @@ class ResponseSequenceSmokeTest(unittest.TestCase):
                 Path(directory).glob("mockdock-response-sequence-artifacts-*")
             )
             self.assertEqual(len(artifact_directories), 1)
-            self.assertEqual(list(artifact_directories[0].iterdir()), screenshots)
+            artifact_directory = artifact_directories[0]
+            self.assertTrue((artifact_directory / "response-sequence.png").is_file())
+            self.assertTrue((artifact_directory / "http-sequence.log").is_file())
+            self.assertTrue((artifact_directory / "http-sequence.jsonl").is_file())
+            self.assertTrue((artifact_directory / "openapi.yaml").is_file())
+            self.assertTrue((artifact_directory / "mockdock.log").is_file())
             self.assertEqual(screenshots[0].read_bytes(), b"browser failure evidence")
             self.assertIn("intentional browser failure", stderr.getvalue())
             self.assertIn("Mockdock server log:", stderr.getvalue())
             self.assertIn("Browser screenshot retained at:", stderr.getvalue())
+            self.assertIn("HTTP sequence evidence retained at:", stderr.getvalue())
             self.assertIn("Artifacts retained at:", stderr.getvalue())
+
+    def test_run_browser_smoke_invokes_node_once_and_persists_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            screenshot_path = Path(directory) / "response-sequence.png"
+            stage_paths = [
+                screenshot_path.with_name("response-sequence-saved-configuration.png"),
+                screenshot_path.with_name("response-sequence-request-progress.png"),
+                screenshot_path.with_name("response-sequence-reset.png"),
+            ]
+            result = Mock(returncode=0, stdout="browser pass\n", stderr="")
+
+            def run_browser(*args, **kwargs):
+                screenshot_path.write_bytes(b"complete")
+                for path in stage_paths:
+                    path.write_bytes(b"stage")
+                return result
+
+            with patch.object(smoke.subprocess, "run", side_effect=run_browser) as run:
+                self.assertEqual(
+                    smoke.run_browser_smoke(
+                        "node",
+                        {},
+                        "http://127.0.0.1:1234",
+                        screenshot_path,
+                    ),
+                    0,
+                )
+
+            run.assert_called_once()
+            self.assertEqual(
+                (screenshot_path.parent / "browser.stdout.log").read_text(
+                    encoding="utf-8"
+                ),
+                "browser pass\n",
+            )
 
 
 if __name__ == "__main__":

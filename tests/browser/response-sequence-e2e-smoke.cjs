@@ -52,7 +52,7 @@ async function saveScreenshot(page, destination = screenshotPath) {
   await page.screenshot({ path: path.resolve(destination), fullPage: true });
 }
 
-async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId) {
+async function sendViaPage(page, label, expectedStatus, expectedBody, expectedVariantId) {
   const responsePromise = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === requestPath && response.request().method() === 'GET';
@@ -77,6 +77,11 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
   assert.deepEqual(
     JSON.parse(await page.locator('#detail > section.response > pre').innerText()),
     expectedBody
+  );
+  const progress = await page.locator('#ordered-playback-progress').innerText();
+  console.log(
+    `${label} HTTP ${expectedStatus} variant=${expectedVariantId} ` +
+    `body=${JSON.stringify(expectedBody)} progress=${JSON.stringify(progress)}`
   );
 }
 
@@ -123,21 +128,21 @@ async function sendViaPage(page, expectedStatus, expectedBody, expectedVariantId
     await saveScreenshot(page, configurationScreenshotPath);
 
     await page.locator('input[data-name="jobId"]').fill('job-482');
-    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
+    await sendViaPage(page, 'attempt=1', 503, temporaryFailure, 'temporarily-unavailable');
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
     await saveScreenshot(page, progressScreenshotPath);
-    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
+    await sendViaPage(page, 'attempt=2', 503, temporaryFailure, 'temporarily-unavailable');
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 2/2 次', '累计 2 次请求']);
-    await sendViaPage(page, 200, completed, 'completed');
+    await sendViaPage(page, 'attempt=3', 200, completed, 'completed');
     await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '累计 3 次请求']);
-    await sendViaPage(page, 200, completed, 'completed');
+    await sendViaPage(page, 'attempt=4 held', 200, completed, 'completed');
     await waitForProgress(page, ['当前第 2 步 / 2', '本步已返回 1/1 次', '已保持最后一步', '累计 4 次请求']);
 
     await page.locator('#ordered-playback-reset').click();
     await page.locator('#ordered-playback-status').getByText('播放进度已重置').waitFor();
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 0/2 次', '累计 0 次请求']);
     await saveScreenshot(page, resetScreenshotPath);
-    await sendViaPage(page, 503, temporaryFailure, 'temporarily-unavailable');
+    await sendViaPage(page, 'after-reset attempt=1', 503, temporaryFailure, 'temporarily-unavailable');
     await waitForProgress(page, ['当前第 1 步 / 2', '本步已返回 1/2 次', '累计 1 次请求']);
 
     await page.locator('#request-log-tab').click();

@@ -1,10 +1,10 @@
 Mockdock 首次请求端到端实跑记录
 
-$ /data/factory-workspaces/auto-20261222-mockdock-request-response-ci-repair/.ci-venv/bin/python -m venv /tmp/mockdock-first-request-gv95nnzv/venv
+$ /data/factory-workspaces/auto-20261222-mockdock-response-sequence/.venv/bin/python -m venv /tmp/mockdock-first-request-w8v5dyhs/venv
 退出状态：0
-$ /tmp/mockdock-first-request-gv95nnzv/venv/bin/python -m pip install -e .
+$ /tmp/mockdock-first-request-w8v5dyhs/venv/bin/python -m pip install -e .
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Obtaining file:///tmp/mockdock-first-request-gv95nnzv/project
+Obtaining file:///tmp/mockdock-first-request-w8v5dyhs/project
   Installing build dependencies: started
   Installing build dependencies: finished with status 'done'
   Checking if build backend supports build_editable: started
@@ -18,18 +18,18 @@ Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
 Building wheels for collected packages: mockdock
   Building editable for mockdock (pyproject.toml): started
   Building editable for mockdock (pyproject.toml): finished with status 'done'
-  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=32731 sha256=8194f7c96ae8c997cf03b61ada86a2e2a498064c8460e6dfb0e8f9b040c8cd1c
-  Stored in directory: /tmp/mockdock-first-request-gv95nnzv/pip-ephem-wheel-cache-oei2elax/wheels/ab/05/dd/dd5900f985e2da2fafe49e835d9fa4426a9966ef55192b3350
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=33396 sha256=6150365430d14927588f2cfba87dd832d288d1a53b82c49b9da3b2867d189825
+  Stored in directory: /tmp/mockdock-first-request-w8v5dyhs/pip-ephem-wheel-cache-wthfqj4z/wheels/63/78/0a/ce322948e49b189d20c72ed9431fbedfd04dddfac0d1754937
 Successfully built mockdock
 Installing collected packages: PyYAML, mockdock
 Successfully installed PyYAML-6.0.5 mockdock-0.1.0
 退出状态：0
 系统浏览器：/usr/bin/google-chrome
 $ mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 0
-Mockdock 已启动：http://127.0.0.1:33767/
-请求示例：curl -i http://127.0.0.1:33767/api/books
-管理页面：http://127.0.0.1:33767/
-$ POST http://127.0.0.1:33767/api/books
+Mockdock 已启动：http://127.0.0.1:44877/
+请求示例：curl -i http://127.0.0.1:44877/api/books
+管理页面：http://127.0.0.1:44877/
+$ POST http://127.0.0.1:44877/api/books
 HTTP 201
 {"id": "book-003", "title": "新书", "author": "李四"}
 浏览器请求记录：
