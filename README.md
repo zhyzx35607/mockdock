@@ -861,15 +861,40 @@ python3 -m pip install -e .
 python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
 ```
 
+### 运行固定延迟场景示例
+
+仓库还提供独立的 [慢响应 OpenAPI 示例](examples/delay_scenarios/delay-scenarios.yaml) 和对应的[场景延迟配置](examples/delay_scenarios/delay-scenarios.response-variants.json)。首次安装项目后，在仓库根目录运行以下命令；服务启动时会自动读取文档旁的延迟配置：
+
+```sh
+python3 -m mockdock --文档 examples/delay_scenarios/delay-scenarios.yaml --主机 127.0.0.1 --端口 8000
+```
+
+该示例只有 `GET /api/report` 一个路由，默认使用约 1.2 秒的 `slow` 场景；下面的真实 HTTP 请求显式选择约 3 秒的 `very-slow` 场景：
+
+```sh
+curl -i -w '\n端到端总耗时：%{time_total} 秒\n' \
+  'http://127.0.0.1:8000/api/report?__scenario=very-slow'
+```
+
+将场景改为 `instant` 可作为无额外场景延迟的对照。也可在另一个终端运行 [curl 示例脚本](examples/delay_scenarios/curl-examples.sh)，依次请求默认场景和全部三个场景：`bash examples/delay_scenarios/curl-examples.sh`。`curl` 显示的是端到端耗时，除配置的延迟外还包含服务处理和网络传输开销。
+
 在左侧选择一个 OpenAPI 接口，在详情页的“响应场景”区域添加和管理场景。场景可设置名称、HTTP 状态码、响应头、延迟方式以及 JSON 或文本响应正文；可编辑场景、启用或停用场景，并选择该路由的默认场景。更改会立即保存到 OpenAPI 文档旁的 `*.response-variants.json` 状态文件，服务重启后仍然生效。
 
-命令行可用 `--场景` 选择全局默认响应场景，但没有用于设置响应延迟的 CLI 参数；OpenAPI 中的 `x-mockdock-scenarios` 可初始化响应场景，但不支持配置延迟（初始延迟为 0 毫秒）。要设置延迟，请使用上方网页编辑器或 `/_mockdock/response-variants` 管理 API；配置保存在 OpenAPI 文件旁的 `<文档名>.response-variants.json`，服务重启后仍然生效。
+命令行可用 `--场景` 选择全局默认响应场景，但没有用于设置路由级或场景响应延迟的 CLI 参数。OpenAPI 中的 `x-mockdock-scenarios` 可初始化响应场景，但不支持配置延迟（初始延迟为 0 毫秒）；场景延迟可用网页编辑器或 `/_mockdock/response-variants` 管理 API 设置。路由级固定延迟可用下方的网页面板或 `/_mockdock/route-delays` 管理 API 设置。用 `curl` 既可调用管理 API 配置延迟，也可请求真实 Mock 路由验证效果；单独请求 Mock 路由不会更改延迟。
 
-固定延迟填写整数毫秒数，范围为 0 到 120000；随机延迟填写最小值和最大值（同为 0 到 120000，且最小值不能大于最大值），每次请求都会在这个闭区间内随机选择毫秒数。例如设置 300 到 900 毫秒，可复现耗时不同的慢请求。配置保存后立即生效，真实模拟请求和管理页“试请求”都会在返回所选场景响应前等待；试请求会显示实际耗时。正文类型选 JSON 时填写合法 JSON，选文本时填写普通文本，文本响应的默认类型为 `text/plain; charset=utf-8`。已有的 `x-mockdock-scenarios` 会作为初始场景，因此无需迁移已有 OpenAPI 配置。没有具名场景的路由也可以直接在详情页新增场景。
+固定延迟填写整数毫秒数，范围为 0 到 120000；随机延迟填写最小值和最大值（同为 0 到 120000，且最小值不能大于最大值），每次请求都会在这个闭区间内随机选择毫秒数。例如设置 300 到 900 毫秒，可复现耗时不同的慢请求。配置保存后立即生效，真实模拟请求和管理页“试请求”都会等待响应场景配置的延迟；试请求还会应用该路由的固定延迟。正文类型选 JSON 时填写合法 JSON，选文本时填写普通文本，文本响应的默认类型为 `text/plain; charset=utf-8`。已有的 `x-mockdock-scenarios` 会作为初始场景，因此无需迁移已有 OpenAPI 配置。没有具名场景的路由也可以直接在详情页新增场景。
 
 未设置延迟的路由或场景默认延迟为 0 毫秒，不受其他场景的延迟配置影响。条件规则命中后，也会按规则所选场景的延迟配置等待并返回响应。
 
-路由级“固定响应延迟”与本节“响应场景”中的固定或随机延迟是两项独立配置；前者不依赖场景，也不需要 `X-Mockdock-Scenario`。要模拟客户端超时，请在路由详情的“固定响应延迟”面板中填写 `1500` 毫秒并点击“保存延迟”。例如，下面的请求会在 Mockdock 返回前超时（`curl` 退出码为 28）：
+路由级“固定响应延迟”与本节“响应场景”中的固定或随机延迟是两项独立配置；前者不依赖场景，也不需要 `X-Mockdock-Scenario`。在路由详情的“固定响应延迟”面板填写 `0–120000` 之间的整数毫秒数并点击“保存延迟”，保存后立即生效。也可通过管理 API 设置；例如，为 `GET /users` 增加 1500 毫秒延迟：
+
+```sh
+curl -i -X POST http://127.0.0.1:8000/_mockdock/route-delays \
+  -H 'Content-Type: application/json' \
+  -d '{"route_id":"GET /users","latency_ms":1500}'
+```
+
+然后请求真实 Mock 路由验证延迟。要模拟 1 秒客户端超时，下面的请求会在 Mockdock 返回前超时（`curl` 退出码为 28）：
 
 ```sh
 curl -i --max-time 1 http://127.0.0.1:8000/users
@@ -884,7 +909,7 @@ curl -sS http://127.0.0.1:8000/_mockdock/response-variants \
   | jq '.routes[] | select(.id == "GET /users") | {selected, variants: [.variants[] | {id, name, latency_ms, latency_mode, latency_min_ms, latency_max_ms}]}'
 ```
 
-`selected` 是该路由当前选中的场景 ID，`variants` 中的字段包含每个场景的延迟配置。若要预览一次试请求的延迟，可调用 `POST /_mockdock/try`；返回的 `latency_ms` 是本次实际等待的毫秒数，`elapsed_ms` 是服务端处理试请求并等待后的耗时：
+`selected` 是该路由当前选中的场景 ID，`variants` 中的字段包含每个场景的延迟配置。若要预览一次试请求，可调用 `POST /_mockdock/try`；返回的 `latency_ms` 是本次选中场景实际等待的毫秒数，不包含路由级固定延迟；`elapsed_ms` 是服务端处理试请求并等待后的总耗时，包含场景延迟和路由级固定延迟：
 
 ```sh
 curl -sS -X POST http://127.0.0.1:8000/_mockdock/try \
@@ -908,7 +933,7 @@ curl -i -w '\n总耗时：%{time_total} 秒\n' \
   -H 'X-Mockdock-Scenario: random-slow' http://127.0.0.1:8000/users
 ```
 
-实际耗时会落在所设随机延迟范围附近，并包含 HTTP 服务处理和传输开销。真实路由响应还会带有 `X-Mockdock-Response-Time-Ms`，用于查看服务端记录的本次响应时间。
+真实 HTTP 请求会等待所选场景延迟与路由级固定延迟；`curl` 的端到端耗时还包含 HTTP 服务处理和传输开销。真实路由响应还会带有 `X-Mockdock-Response-Time-Ms`，用于查看服务端记录的本次响应时间。若场景使用随机延迟，其实际等待值会落在所设闭区间内。
 
 也可在仓库根目录运行响应延迟专项冒烟脚本，验证通过管理接口保存延迟配置、真实请求的实际耗时、条件规则命中场景后的延迟，以及未设置延迟的路由保持无额外等待：
 
@@ -919,7 +944,7 @@ python3 scripts/smoke_response_latency.py
 也可运行故障响应端到端冒烟脚本。脚本会启动临时本地服务，通过真实 HTTP 请求验证指定路由返回配置的 503 状态码、JSON 正文和延迟，同时确认另一条未配置故障的路由保持原状态、正文、场景和响应时间；结束后会恢复原场景并清理临时配置：
 
 ```sh
-python3 scripts/smoke_fault_profiles.py
+python3 scripts/smoke_latency_fault_scenarios.py
 ```
 
 验证客户端超时：将场景延迟设得长于客户端配置的请求超时（例如延迟 1500 毫秒、客户端超时 1000 毫秒），再由该客户端直接请求本地 Mock 接口，客户端会在响应到达前超时。Mockdock 不会自动把延迟转换成 408 或 504；服务端仍会按设置等待并尝试发送响应。如果只想观察等待时间，可在“试请求”中选择该场景，界面会显示实际耗时。要验证收到错误状态后的重试，可另建 503 场景并配置相应的客户端策略。

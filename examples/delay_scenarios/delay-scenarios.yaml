@@ -1,0 +1,41 @@
+openapi: 3.0.3
+info:
+  title: Mockdock 慢响应场景示例
+  version: 1.0.0
+  description: 通过请求级场景选择观察固定响应延迟。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/report:
+    get:
+      operationId: getReport
+      summary: 获取报告并模拟不同响应耗时
+      responses:
+        '200':
+          description: 报告生成结果
+          content:
+            application/json:
+              example:
+                scenario: slow
+                message: 报告已生成
+      x-mockdock-scenarios:
+        default: slow
+        scenarios:
+          instant:
+            description: 立即返回，用作耗时对照
+            status: 200
+            body:
+              scenario: instant
+              message: 报告已生成
+          slow:
+            description: 等待约 1.2 秒后返回
+            status: 200
+            body:
+              scenario: slow
+              message: 报告已生成
+          very-slow:
+            description: 等待约 3 秒后返回
+            status: 200
+            body:
+              scenario: very-slow
+              message: 报告已生成

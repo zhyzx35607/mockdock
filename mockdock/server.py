@@ -3549,8 +3549,11 @@ def _handler(
                         route, response, request_path, request_query, request_body
                     )
                     latency_ms = response.get("latency_ms", 0)
-                    if latency_ms:
-                        time.sleep(latency_ms / 1000)
+                    with route_delays_lock:
+                        route_delay_ms = route_delays.get(route_id(route), 0)
+                    total_latency_ms = latency_ms + route_delay_ms
+                    if total_latency_ms:
+                        time.sleep(total_latency_ms / 1000)
                     elapsed_ms = round((time.perf_counter() - trial_started) * 1000)
                     matched_rule = response.pop("matched_rule", None)
                     self._send_json(
