@@ -57,10 +57,24 @@ jobs:
             smoke_request_variants \
             smoke_sequential_responses \
             smoke_response_sequence \
-            smoke_mockdock_response_sequence \
             smoke_retry_response_sequence \
             smoke_openapi_import \
             smoke_openapi_export \
             smoke_har_import \
             smoke_acceptance_cases \
           | xargs -P 2 -I '{}' python scripts/{}.py
+      - name: Run response-sequence smoke with evidence
+        run: |
+          set -o pipefail
+          artifact_dir="$RUNNER_TEMP/mockdock-response-sequence"
+          mkdir -p "$artifact_dir"
+          MOCKDOCK_ARTIFACT_DIR="$artifact_dir" \
+            python scripts/smoke_mockdock_response_sequence.py \
+            2>&1 | tee "$artifact_dir/smoke-success.log"
+      - name: Upload response-sequence evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mockdock-response-sequence
+          path: ${{ runner.temp }}/mockdock-response-sequence
+          if-no-files-found: warn

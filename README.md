@@ -530,7 +530,9 @@ python scripts/smoke_response_sequence.py
 python scripts/smoke_mockdock_response_sequence.py
 ```
 
-脚本成功时会打印浏览器和服务进程退出结果，并给出配置页、请求进度、重置后页面截图及服务日志的临时路径。截图、退出结果和日志在脚本结束后保留；失败时也会保留已生成的截图和服务日志。另可运行 `python scripts/smoke_retry_response_sequence.py` 验证服务重启后加载已保存配置并从首步开始播放。
+`mockdock/web.py` 是实际的管理页入口：它提供路由详情、顺序响应步骤配置与保存、真实请求发送、播放进度展示和“重置播放进度”按钮。CI 不直接把 `web.py` 当作独立命令运行，而是调用 `scripts/smoke_mockdock_response_sequence.py`；该脚本先启动正式 Mockdock，再让真实 Chromium 点击管理页中的配置、保存、发送和重置控件，最后用 Python HTTP 客户端再次核对服务端结果。因此，网页入口负责真实交互，CI 脚本负责可重复编排、断言和留存证据，两者不是两套模拟实现。
+
+成功的 CI 步骤会把 `smoke-success.log`、`http-sequence.log`、`http-sequence.jsonl`、完整流程/步骤配置/请求进度/重置后截图、`openapi.yaml`、`mockdock.log`、浏览器 stdout/stderr 以及 `process-exit-results.txt` 上传为 `mockdock-response-sequence` artifact。日志会明确记录真实 HTTP 请求依次为 `503 → 503 → 200 → held 200`、真实浏览器点击重置后再次从首步返回 `503`，并记录付款路由独立推进及未配置健康路由仍返回默认响应；这些文件可直接用于核验入口接入和测试完整性。失败时已生成的截图、日志和 HTTP 证据也会保留。另可运行 `python scripts/smoke_retry_response_sequence.py` 验证服务重启后加载已保存配置并从首步开始播放。
 
 ## 查看与重放模拟请求
 

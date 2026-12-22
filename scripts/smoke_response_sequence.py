@@ -15,6 +15,7 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -81,6 +82,121 @@ paths:
 """
 
 
+class EvidenceRecorder:
+    """Persist concise, machine-readable evidence for the response-sequence smoke."""
+
+    def __init__(self, log_path: Path) -> None:
+        self.log_path = log_path
+        self.jsonl_path = log_path.with_suffix(".jsonl")
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.log_path.write_text("", encoding="utf-8")
+        self.jsonl_path.write_text("", encoding="utf-8")
+        self.sequence = 0
+
+    def _append(self, line: str) -> None:
+        with self.log_path.open("a", encoding="utf-8") as output:
+            output.write(line + "\n")
+        print(line)
+
+    def record_http(
+        self,
+        method: str,
+        url: str,
+        status: int,
+        headers: dict[str, str],
+        body: Any,
+    ) -> None:
+        self.sequence += 1
+        path = urlsplit(url).path or "/"
+        selected_headers = {
+            name: headers[name]
+            for name in (
+                "x-mockdock-scenario-id",
+                "x-mockdock-match-source",
+                "retry-after",
+            )
+            if name in headers
+        }
+        entry = {
+            "sequence": self.sequence,
+            "method": method,
+            "url": url,
+            "path": path,
+            "status": status,
+            "headers": selected_headers,
+            "body": body,
+        }
+        with self.jsonl_path.open("a", encoding="utf-8") as output:
+            output.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+        variant = selected_headers.get("x-mockdock-scenario-id", "-")
+        match_source = selected_headers.get("x-mockdock-match-source", "-")
+        retry_after = selected_headers.get("retry-after", "-")
+        body_text = json.dumps(body, ensure_ascii=False, sort_keys=True)
+        self._append(
+            f"[{self.sequence:03d}] HTTP {method} {path} -> HTTP {status}; "
+            f"variant={variant}; match_source={match_source}; "
+            f"retry_after={retry_after}; body={body_text}"
+        )
+
+    def note(self, message: str) -> None:
+        self._append(f"NOTE {message}")
+
+    def record_state(self, route_id: str, state: dict[str, Any]) -> None:
+        fields = " ".join(
+            f"{key}={state.get(key)!r}"
+            for key in (
+                "current_step",
+                "current_repeat",
+                "requests_in_step",
+                "total_requests",
+                "completed",
+                "held",
+            )
+        )
+        self._append(f"STATE {route_id} {fields}")
+
+
+_ACTIVE_EVIDENCE_RECORDER: EvidenceRecorder | None = None
+
+
+def set_evidence_recorder(recorder: EvidenceRecorder | None) -> None:
+    global _ACTIVE_EVIDENCE_RECORDER
+    _ACTIVE_EVIDENCE_RECORDER = recorder
+
+
+def create_artifact_directory(prefix: str) -> Path:
+    configured_root = os.environ.get("MOCKDOCK_ARTIFACT_DIR")
+    if configured_root:
+        artifact_directory = Path(configured_root) / prefix
+        artifact_directory.mkdir(parents=True, exist_ok=True)
+        return artifact_directory
+    return Path(
+        tempfile.mkdtemp(
+            prefix=f"{prefix}-artifacts-",
+            dir=tempfile.gettempdir(),
+        )
+    )
+
+
+def persist_browser_output(
+    screenshot_path: Path,
+    stdout: str | bytes | None,
+    stderr: str | bytes | None,
+) -> tuple[Path, Path]:
+    def normalize(value: str | bytes | None) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, bytes):
+            return value.decode("utf-8", errors="replace")
+        return value
+
+    stdout_path = screenshot_path.parent / "browser.stdout.log"
+    stderr_path = screenshot_path.parent / "browser.stderr.log"
+    stdout_path.write_text(normalize(stdout), encoding="utf-8")
+    stderr_path.write_text(normalize(stderr), encoding="utf-8")
+    return stdout_path, stderr_path
+
+
 def reserve_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
@@ -119,6 +235,14 @@ def http_json(
                     f"{method} {url} returned a non-JSON response: "
                     f"{raw_body[:200]!r}"
                 ) from error
+        if _ACTIVE_EVIDENCE_RECORDER is not None:
+            _ACTIVE_EVIDENCE_RECORDER.record_http(
+                method,
+                url,
+                response.status,
+                response_headers,
+                body,
+            )
         return response.status, response_headers, body
 
 
@@ -250,6 +374,8 @@ def configure_sequence(
 
 
 def reset_sequence(base_url: str, route_id: str) -> None:
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(f"reset requested route={route_id}")
     status, _, result = http_json(
         f"{base_url}/_mockdock/ordered-response-playback/reset",
         "POST",
@@ -260,6 +386,10 @@ def reset_sequence(base_url: str, route_id: str) -> None:
         raise AssertionError(f"Sequence reset did not return to step one: {result!r}")
     if result.get("total_requests") != 0 or result.get("completed"):
         raise AssertionError(f"Sequence reset did not clear progress: {result!r}")
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(
+            f"reset completed route={route_id} current_step=1 total_requests=0"
+        )
 
 
 def playback_state(base_url: str, route_id: str) -> dict[str, Any]:
@@ -279,6 +409,8 @@ def assert_state(
     base_url: str, route_id: str, expected: dict[str, object]
 ) -> dict[str, Any]:
     state = playback_state(base_url, route_id)
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.record_state(route_id, state)
     mismatches = {
         key: {"expected": value, "actual": state.get(key)}
         for key, value in expected.items()
@@ -352,7 +484,7 @@ def run_browser_smoke(
     environment: dict[str, str],
     base_url: str,
     screenshot_path: Path,
-) -> None:
+    ) -> int:
     screenshot_paths = {
         "configuration": screenshot_path.with_name(
             f"{screenshot_path.stem}-saved-configuration.png"
@@ -372,15 +504,23 @@ def run_browser_smoke(
         screenshot_paths["progress"]
     )
     browser_environment["MOCKDOCK_RESET_SCREENSHOT"] = str(screenshot_paths["reset"])
-    result = subprocess.run(
-        [node, str(BROWSER_SMOKE)],
-        cwd=BROWSER_SMOKE.parent,
-        env=browser_environment,
-        capture_output=True,
-        text=True,
-        timeout=BROWSER_TIMEOUT_SECONDS,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [node, str(BROWSER_SMOKE)],
+            cwd=BROWSER_SMOKE.parent,
+            env=browser_environment,
+            capture_output=True,
+            text=True,
+            timeout=BROWSER_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        persist_browser_output(screenshot_path, error.stdout, error.stderr)
+        raise
+    except BaseException:
+        persist_browser_output(screenshot_path, None, None)
+        raise
+    persist_browser_output(screenshot_path, result.stdout, result.stderr)
     if result.returncode != 0:
         details = "\n".join(
             part for part in (result.stdout.strip(), result.stderr.strip()) if part
@@ -402,6 +542,7 @@ def run_browser_smoke(
         )
     for stage, path in screenshot_paths.items():
         print(f"Browser screenshot ({stage}): {path}")
+    return result.returncode
 
 
 def verify_http_sequence(base_url: str) -> None:
@@ -422,6 +563,10 @@ def verify_http_sequence(base_url: str) -> None:
     payment_pending = {"status": "processing"}
     payment_settled = {"status": "settled"}
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(
+            "verify retry route sequence: HTTP 503, HTTP 503, HTTP 200, held HTTP 200"
+        )
     assert_state(
         base_url,
         RETRY_ROUTE,
@@ -433,6 +578,8 @@ def verify_http_sequence(base_url: str) -> None:
         {"configured": True, "current_step": 1, "total_requests": 0},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note("retry route attempt=1 expected=HTTP 503")
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
@@ -452,6 +599,10 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 1, "total_requests": 0},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(
+            "companion payment route attempt=1 expected=HTTP 202"
+        )
     assert_route_response(
         base_url,
         "/api/payments/payment-200",
@@ -471,6 +622,8 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 1, "total_requests": 1},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note("retry route attempt=2 expected=HTTP 503")
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
@@ -490,6 +643,8 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 1, "total_requests": 1},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note("retry route attempt=3 expected=HTTP 200")
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
@@ -509,6 +664,10 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 1, "total_requests": 1},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(
+            "retry route attempt=4 expected=held HTTP 200 on final step"
+        )
     assert_route_response(
         base_url,
         "/api/jobs/job-482",
@@ -523,6 +682,10 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 2, "current_repeat": 1, "total_requests": 4, "held": True},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(
+            "companion payment route attempt=2 expected=HTTP 200"
+        )
     assert_route_response(
         base_url,
         "/api/payments/payment-200",
@@ -562,6 +725,10 @@ def verify_http_sequence(base_url: str) -> None:
         {"current_step": 1, "current_repeat": 1, "total_requests": 1},
     )
 
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note(
+            "ordinary health route verification expected=HTTP 200 default response"
+        )
     status, headers, body = http_json(f"{base_url}/api/health/us-east")
     require_status(status, 200, "GET unconfigured health route", body)
     if body != {"status": "ready"}:
@@ -580,6 +747,8 @@ def verify_http_sequence(base_url: str) -> None:
     assert_state(base_url, PAYMENT_ROUTE, {"current_step": 2, "total_requests": 2})
     print("PASS: 503, 503, 200, held 200 and reset-to-503 responses verified over HTTP")
     print("PASS: companion sequence progresses independently; default route is unchanged")
+    if _ACTIVE_EVIDENCE_RECORDER is not None:
+        _ACTIVE_EVIDENCE_RECORDER.note("verification complete: sequence and route isolation passed")
 
 
 def prepare_variants_and_companion_sequence(base_url: str) -> None:
@@ -642,12 +811,9 @@ def prepare_variants_and_companion_sequence(base_url: str) -> None:
 
 
 def main() -> int:
-    artifact_directory = Path(
-        tempfile.mkdtemp(
-            prefix="mockdock-response-sequence-artifacts-",
-            dir=tempfile.gettempdir(),
-        )
-    )
+    artifact_directory = create_artifact_directory("mockdock-response-sequence")
+    evidence_recorder = EvidenceRecorder(artifact_directory / "http-sequence.log")
+    set_evidence_recorder(evidence_recorder)
     with tempfile.TemporaryDirectory(
         prefix="mockdock-response-sequence-", dir=tempfile.gettempdir()
     ) as temporary_directory:
@@ -679,14 +845,30 @@ def main() -> int:
                 print(f"Mockdock server log:\n{details}", file=sys.stderr)
             if screenshot_path.is_file():
                 print(f"Browser screenshot retained at: {screenshot_path}", file=sys.stderr)
+            for browser_log in (
+                artifact_directory / "browser.stdout.log",
+                artifact_directory / "browser.stderr.log",
+            ):
+                if browser_log.is_file():
+                    print(f"Browser output retained at: {browser_log}", file=sys.stderr)
+            print(
+                f"HTTP sequence evidence retained at: {artifact_directory / 'http-sequence.log'}",
+                file=sys.stderr,
+            )
             print(f"Artifacts retained at: {artifact_directory}", file=sys.stderr)
             return 1
         finally:
             if process is not None:
                 stop_server(process)
+            if spec_path.is_file():
+                shutil.copyfile(spec_path, artifact_directory / "openapi.yaml")
+            if log_path.is_file():
+                shutil.copyfile(log_path, artifact_directory / "mockdock.log")
+            set_evidence_recorder(None)
 
     print(f"Response-sequence smoke passed; artifacts: {artifact_directory}")
     print(f"Browser screenshot (complete flow): {screenshot_path}")
+    print(f"HTTP sequence evidence: {artifact_directory / 'http-sequence.log'}")
     return 0
 
 
