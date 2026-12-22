@@ -1161,12 +1161,7 @@ python3 -m mockdock --文档 "$demo_dir/request-matching.yaml" --主机 127.0.0.
 python3 -m mockdock --文档 examples/body_field_matching/stock-check.yaml --主机 127.0.0.1 --端口 8000
 ```
 
-打开 `http://127.0.0.1:8000`，选择 `POST /api/stock/check`，在“请求响应规则”中可以检查或修改示例配置。每条规则按下面的页面字段填写。
-
-1. 点击“新增规则”，填写规则名称并勾选“启用”。
-2. 点击“添加条件”，将“条件来源”设为“JSON 字段”，条件名称或 JSON 路径填 `sku`，操作设为“等于”，比较值填 `IN_STOCK` 或 `SOLD_OUT`。
-3. 在“规则返回的响应变体”中分别选择 `IN_STOCK · HTTP 200` 或 `SOLD_OUT · HTTP 409`。把“默认响应”设为 `默认响应 · HTTP 400`。
-4. 使用“上移”“下移”调整规则优先级，最后点击“保存规则”。新建、修改、启停、排序和删除规则后都需要再次保存。
+打开 `http://127.0.0.1:8000`，选择 `POST /api/stock/check`，在“请求响应规则”中可以查看示例预置的两条规则和默认响应。若要在其他路由配置相同逻辑，点击“新增规则”，填写规则名称并启用，再添加条件：将“条件来源”设为“JSON 字段”，条件名称或 JSON 路径填 `sku`，操作设为“等于”，比较值分别填 `IN_STOCK` 或 `SOLD_OUT`。两条规则的“规则返回的响应变体”分别选 `IN_STOCK · HTTP 200` 和 `SOLD_OUT · HTTP 409`，并将“默认响应”设为 `默认响应 · HTTP 400`。使用“上移”“下移”调整规则优先级，最后点击“保存规则”。新建、修改、启停、排序和删除规则后都需要再次保存。
 
 规则使用 `source: "json"` 和顶层字段路径 `sku` 精确匹配字符串。Mockdock 从上到下选择第一条已启用且命中的规则。`IN_STOCK` 返回 HTTP 200，`SOLD_OUT` 返回 HTTP 409，`BACKORDER` 等其他 SKU 使用默认 HTTP 400 响应。启动服务后可运行 `bash examples/body_field_matching/curl-examples.sh`，也可通过 `MOCKDOCK_BASE_URL` 指定服务地址。
 
@@ -1182,7 +1177,7 @@ python3 -m mockdock --文档 examples/body_field_matching/stock-check.yaml --主
 python3 scripts/smoke_mockdock_body_field_matching.py --launch
 ```
 
-脚本会启动临时服务，通过 Chromium 和真实 HTTP 请求检查规则保存、命中、默认响应、重启后的规则恢复及脱敏。脚本会打印产物目录。设置 `MOCKDOCK_ARTIFACT_DIR` 时，产物写入其 `mockdock-body-field-matching/` 子目录，其中 `rules-saved.png` 和 `restarted.png` 分别记录保存规则与重启后的页面，`requests-responses.json` 记录 HTTP 结果，`server.log`、`browser.json` 和 `summary.json` 记录验证过程和结果。
+脚本会从无规则的临时配置启动服务，先记录默认响应，再由 Chromium 在页面中新增并保存两条 JSON 字段规则，然后用真实 HTTP 请求检查交错请求命中、未命中时的默认响应及重启后的规则恢复。脚本会打印产物目录。设置 `MOCKDOCK_ARTIFACT_DIR` 时，产物写入其 `mockdock-body-field-matching/` 子目录，其中 `rules-saved.png` 和 `restarted.png` 分别记录保存规则与重启后的页面，`saved-rules.json` 记录页面保存的规则，`requests-responses.json` 记录保存前后及重启后的 HTTP 结果，`server.log`、`server-restarted.log`、`browser.json` 和 `summary.json` 记录验证过程和结果。
 
 ## 编排多步接口流程
 
