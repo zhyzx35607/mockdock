@@ -81,12 +81,12 @@ mockdock --help
 
 若出现“每一步都必须选择一个已启用的响应场景。”，请重新选择或启用对应场景；若出现“重复次数必须是大于 0 的整数。”，请修正次数后重新保存。试跑提示“本次试请求将按顺序播放；真实请求会推进此路由的响应序列”时，页面发送的试请求与命令行请求共享进度；重新演示前可点击“重置播放进度”。
 
-## 一键运行请求编辑与重放示例
+## 一键运行请求记录与直接重放示例
 
 安装依赖后，在仓库根目录执行：
 
 ```sh
-python scripts/smoke_request_history_replay.py
+python scripts/smoke_mockdock_request_replay.py
 ```
 
 此冒烟验证会通过真实 Chromium 浏览器操作管理页面。当前环境已预装 Chromium，首次运行前只需在当前 Python 环境安装 Playwright 包：
@@ -95,7 +95,7 @@ python scripts/smoke_request_history_replay.py
 python -m pip install playwright
 ```
 
-脚本会自动创建临时 OpenAPI 文件并启动本地服务，生成源请求后在“请求日志”中载入并核对原方法、路径、查询参数、请求头和正文，再通过页面编辑并重放。它会检查原始响应与重放响应对比、新请求记录、敏感字段脱敏以及源记录保持不变。脚本结束时会关闭服务并清理临时文件；GitHub Actions 会自动准备 Playwright 和 Chromium。
+脚本会自动创建临时 OpenAPI 文件并启动本地服务，发送源请求后在“请求日志”中核对编辑器载入的原请求方法、路径、查询参数、请求头和正文，再通过页面直接重放该请求。它会检查重放响应和新请求记录，并确认源记录及路由配置保持不变。脚本结束时会关闭服务并清理临时文件；GitHub Actions 会自动准备 Playwright 和 Chromium。
 
 也可以在网页中手动体验：启动上面的示例服务后，发送一条真实请求，例如：
 
@@ -106,7 +106,7 @@ curl 'http://127.0.0.1:8000/api/books?source=quick-start' \
   --data-raw '{"title":"星际旅行","author":"林晓"}'
 ```
 
-打开 <http://127.0.0.1:8000/>，进入“请求日志”，展开刚才的记录，修改请求体或其他请求字段，再点击“编辑后重放”。页面会并列显示原始响应和重放响应，重放会新增一条记录并保留原记录。敏感字段会脱敏显示，记录仅保存在当前进程中，重启服务后清空。完整说明见[查看与重放模拟请求](#查看与重放模拟请求)。
+打开 <http://127.0.0.1:8000/>，点击顶部“请求日志”，最近收到的请求会列在记录列表中。展开刚才的记录并点击“直接重放”，页面会显示本次 HTTP 状态码和响应正文，同时新增重放记录并保留原记录；若要修改请求字段，再使用“编辑后重放”。敏感字段会脱敏显示，记录仅保存在当前进程中，重启服务后清空。完整说明见[查看与重放模拟请求](#查看与重放模拟请求)。
 
 ## 一键验证请求规则示例
 
@@ -547,6 +547,28 @@ Mockdock 会记录近期真实请求，包括已匹配模拟路由的请求，�
 
 在“请求日志”或路由详情中展开一条有对应模拟接口的记录，点击“直接重放”即可将记录中的 HTTP 方法、实际路径、查询参数、请求头和请求体再次发送到模拟接口，无需先载入或编辑试请求。页面会显示本次响应的 HTTP 状态码和响应正文，并新增一条请求记录，原记录保持不变。此操作只重新发送请求，不会修改或保存路由配置；没有对应方法和路径的模拟接口时无法重放。
 
+### 真实服务快速冒烟
+
+在第一个终端启动仓库示例中的 Mockdock 服务：
+
+```sh
+python -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+在第二个终端发送真实 HTTP 请求并读取记录，确认最新记录包含 `GET /api/books` 和 `X-Client-Name`：
+
+```sh
+curl -i 'http://127.0.0.1:8000/api/books?q=request-replay-smoke&page=1' \
+  -H 'X-Client-Name: request-replay-smoke'
+curl -s 'http://127.0.0.1:8000/_mockdock/request-log'
+```
+
+浏览器打开 <http://127.0.0.1:8000/>，进入“请求日志”，展开这条最新记录并点击“直接重放”；核对页面的“直接重放响应”状态码和正文，并确认列表新增一条重放记录。自动化的精简真实 HTTP + Chromium 冒烟会启动正式 Mockdock CLI、发送源请求、点击页面重放，并断言响应正文、两条记录及源记录未变：
+
+```sh
+python scripts/smoke_mockdock_request_replay.py
+```
+
 ### 对比两条请求记录
 
 在“请求日志”中分别点击两条记录旁的“选择对比”，再点击“对比已选请求”，可并列查看两次响应的状态码和耗时，并检查响应正文的差异。如果其中一条记录已不存在，页面会提示记录缺失，无法完成比较。此操作只读取已有请求记录，不会重新发送请求，也不会新增、修改或清空请求历史。
@@ -635,13 +657,13 @@ curl -s http://127.0.0.1:8000/_mockdock/request-log
 curl -s -X DELETE http://127.0.0.1:8000/_mockdock/request-log
 ```
 
-也可以运行独立的真实 HTTP 冒烟脚本，一键启动临时服务，并验证管理页、请求记录和编辑后重放：
+也可以运行独立的真实 HTTP 与浏览器端到端冒烟脚本，一键启动临时服务，并验证管理页、请求记录和直接重放：
 
 ```sh
-python scripts/smoke_request_history_replay.py
+python scripts/smoke_mockdock_request_replay.py
 ```
 
-脚本会检查脱敏后的查询参数、原记录保持不变、重放生成新记录，以及重放响应内容；结束时会关闭服务并清理临时文件。
+脚本会检查源记录和重放记录均保留查询参数，确认原记录保持不变、重放生成新记录，并验证重放响应内容；结束时会关闭服务并清理临时文件。
 
 ## 对比两个 OpenAPI 版本
 
@@ -1321,7 +1343,7 @@ python scripts/smoke_request_header_scenarios.py
 python scripts/smoke_request_rule_capture.py
 python scripts/smoke_request_history.py
 python scripts/smoke_mockdock_request_curl_copy.py
-python scripts/smoke_request_history_replay.py
+python scripts/smoke_mockdock_request_replay.py
 python scripts/smoke_request_replay_edit.py
 python scripts/smoke_response_scenarios.py
 python scripts/smoke_response_latency.py

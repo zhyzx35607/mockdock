@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a real-HTTP smoke check for unchanged request history replay."""
+"""Run a real-HTTP smoke check for Mockdock request history and replay."""
 
 from __future__ import annotations
 

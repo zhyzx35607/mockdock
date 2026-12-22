@@ -48,7 +48,7 @@ jobs:
             smoke_request_history \
             smoke_request_response_compare \
             smoke_mockdock_request_curl_copy \
-            smoke_request_history_replay \
+            smoke_mockdock_request_replay \
             smoke_request_replay_edit \
             smoke_response_scenarios \
             smoke_response_latency \
