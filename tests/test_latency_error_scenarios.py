@@ -270,6 +270,21 @@ class LatencyErrorScenarioSmokeTest(unittest.TestCase):
         self.assertGreaterEqual(elapsed_ms, 150)
         self.assertGreaterEqual(int(headers["X-Mockdock-Response-Time-Ms"]), 150)
 
+        trial_started = time.monotonic()
+        status, _, body = request(
+            self.base_url + "/_mockdock/try",
+            "POST",
+            {"method": "GET", "path": "/health", "scenario": variant["id"]},
+        )
+        trial_elapsed_ms = (time.monotonic() - trial_started) * 1000
+        self.assertEqual(status, 200, body)
+        trial = json.loads(body)
+        self.assertEqual(trial["body"], variant["body"])
+        self.assertEqual(trial["latency_ms"], variant["latency_ms"])
+        self.assertGreaterEqual(trial["elapsed_ms"], 160)
+        self.assertGreaterEqual(trial_elapsed_ms, 160)
+        self.assertLessEqual(trial_elapsed_ms, 500)
+
     def test_latency_management_api_accepts_limits_and_rejects_invalid_values(self):
         route_id = "GET /health"
         valid_variants = [

@@ -1,0 +1,60 @@
+{
+  "routes": {
+    "GET /api/report": {
+      "selected": "slow",
+      "variants": [
+        {
+          "id": "instant",
+          "name": "instant",
+          "description": "立即返回，用作耗时对照",
+          "status": 200,
+          "headers": {},
+          "body": {
+            "scenario": "instant",
+            "message": "报告已生成"
+          },
+          "latency_ms": 0,
+          "latency_mode": "fixed",
+          "latency_min_ms": 0,
+          "latency_max_ms": 0,
+          "enabled": true,
+          "body_type": "json"
+        },
+        {
+          "id": "slow",
+          "name": "slow",
+          "description": "等待约 1.2 秒后返回",
+          "status": 200,
+          "headers": {},
+          "body": {
+            "scenario": "slow",
+            "message": "报告已生成"
+          },
+          "latency_ms": 1200,
+          "latency_mode": "fixed",
+          "latency_min_ms": 1200,
+          "latency_max_ms": 1200,
+          "enabled": true,
+          "body_type": "json"
+        },
+        {
+          "id": "very-slow",
+          "name": "very-slow",
+          "description": "等待约 3 秒后返回",
+          "status": 200,
+          "headers": {},
+          "body": {
+            "scenario": "very-slow",
+            "message": "报告已生成"
+          },
+          "latency_ms": 3000,
+          "latency_mode": "fixed",
+          "latency_min_ms": 3000,
+          "latency_max_ms": 3000,
+          "enabled": true,
+          "body_type": "json"
+        }
+      ]
+    }
+  }
+}

@@ -1,10 +1,10 @@
 Mockdock 首次请求端到端实跑记录
 
-$ /usr/bin/python3 -m venv /tmp/mockdock-first-request-utn14r3i/venv
+$ /data/factory-tmp/auto-20280202-mockdock-delay-scenarios/venv/bin/python -m venv /tmp/mockdock-first-request-d_jwfedl/venv
 退出状态：0
-$ /tmp/mockdock-first-request-utn14r3i/venv/bin/python -m pip install -e .
+$ /tmp/mockdock-first-request-d_jwfedl/venv/bin/python -m pip install -e .
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Obtaining file:///tmp/mockdock-first-request-utn14r3i/project
+Obtaining file:///tmp/mockdock-first-request-d_jwfedl/project
   Installing build dependencies: started
   Installing build dependencies: finished with status 'done'
   Checking if build backend supports build_editable: started
@@ -18,18 +18,18 @@ Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
 Building wheels for collected packages: mockdock
   Building editable for mockdock (pyproject.toml): started
   Building editable for mockdock (pyproject.toml): finished with status 'done'
-  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=34708 sha256=de776ecd23d9789401ee1c86ecaf291951cba649878bb90bf929644c0a180a7a
-  Stored in directory: /tmp/mockdock-first-request-utn14r3i/pip-ephem-wheel-cache-tt7wjfni/wheels/7f/c7/94/a157d212913ebbf43bbdc4143ac9021b8d6b855ef3e10b0a34
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=35171 sha256=d05f1663e6c401ddc5c12800b65bec38837a233fec46800cbb219d4713f3985d
+  Stored in directory: /tmp/mockdock-first-request-d_jwfedl/pip-ephem-wheel-cache-i8479lm_/wheels/c7/2e/e3/384c8292d24a424121a53a9488b86a835d8230d487224ea9b0
 Successfully built mockdock
 Installing collected packages: PyYAML, mockdock
 Successfully installed PyYAML-6.0.5 mockdock-0.1.0
 退出状态：0
 系统浏览器：/usr/bin/google-chrome
 $ mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 0
-Mockdock 已启动：http://127.0.0.1:46603/
-请求示例：curl -i http://127.0.0.1:46603/api/books
-管理页面：http://127.0.0.1:46603/
-$ POST http://127.0.0.1:46603/api/books
+Mockdock 已启动：http://127.0.0.1:40507/
+请求示例：curl -i http://127.0.0.1:40507/api/books
+管理页面：http://127.0.0.1:40507/
+$ POST http://127.0.0.1:40507/api/books
 HTTP 201
 {"id": "book-003", "title": "新书", "author": "李四"}
 浏览器请求记录：
