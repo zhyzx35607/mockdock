@@ -137,6 +137,7 @@ python scripts/smoke_conditional_mock_responses.py
 - [本地发送两次请求并比较响应](#本地发送两次请求并比较响应)：用两个真实请求生成记录，在“请求日志”中选择并并列比较响应。
 - [从 HAR 导入接口](#从浏览器-har-导入接口) 和 [从 curl 创建路由](#从-curl-创建-mock-路由)。
 - [配置响应场景](#在路由详情管理响应场景)、[响应模板](#在-mock-响应中引用请求参数)、[请求规则](#按请求内容返回不同订单结果) 与 [连续响应和客户端重试演示](#演示订单状态轮询与连续响应)。
+- [按 JSON 字段匹配库存结果](#按-json-字段匹配库存结果)：使用 `POST /api/stock/check` 按顶层 `sku` 选择库存响应，并演示敏感字段脱敏。
 - [一键验证请求规则](#一键验证请求规则示例)：不启动常驻服务，运行真实 HTTP 或管理页面浏览器冒烟检查。
 - [导出 Postman 集合](#导出-postman-集合) 或 [导出 OpenAPI 文档](#导出-openapi-文档)。
 - [检查与测试](#检查与测试)。
@@ -1151,6 +1152,37 @@ python3 -m mockdock --文档 "$demo_dir/request-matching.yaml" --主机 127.0.0.
 ```
 
 把第一条 curl 的端口改为 `8001`，其余内容不变。实测用户 101 仍收到文档原有的默认响应（HTTP 200，正文与用户 999 相同），`X-Mockdock-Match-Source: default`，没有命中规则。
+
+## 按 JSON 字段匹配库存结果
+
+库存检查示例包含 [OpenAPI 文档](examples/body_field_matching/stock-check.yaml)、[请求响应规则](examples/body_field_matching/stock-check.response-variants.request-response-rules.json) 和[可执行的 cURL 脚本](examples/body_field_matching/curl-examples.sh)。从仓库根目录启动服务时，Mockdock 会读取文档旁的规则文件。
+
+```sh
+python3 -m mockdock --文档 examples/body_field_matching/stock-check.yaml --主机 127.0.0.1 --端口 8000
+```
+
+打开 `http://127.0.0.1:8000`，选择 `POST /api/stock/check`，在“请求响应规则”中可以检查或修改示例配置。每条规则按下面的页面字段填写。
+
+1. 点击“新增规则”，填写规则名称并勾选“启用”。
+2. 点击“添加条件”，将“条件来源”设为“JSON 字段”，条件名称或 JSON 路径填 `sku`，操作设为“等于”，比较值填 `IN_STOCK` 或 `SOLD_OUT`。
+3. 在“规则返回的响应变体”中分别选择 `IN_STOCK · HTTP 200` 或 `SOLD_OUT · HTTP 409`。把“默认响应”设为 `默认响应 · HTTP 400`。
+4. 使用“上移”“下移”调整规则优先级，最后点击“保存规则”。新建、修改、启停、排序和删除规则后都需要再次保存。
+
+规则使用 `source: "json"` 和顶层字段路径 `sku` 精确匹配字符串。Mockdock 从上到下选择第一条已启用且命中的规则。`IN_STOCK` 返回 HTTP 200，`SOLD_OUT` 返回 HTTP 409，`BACKORDER` 等其他 SKU 使用默认 HTTP 400 响应。启动服务后可运行 `bash examples/body_field_matching/curl-examples.sh`，也可通过 `MOCKDOCK_BASE_URL` 指定服务地址。
+
+一次请求的选择优先级依次为显式响应选择、响应顺序播放、请求响应规则和默认响应。显式选择可在“响应场景”中指定，或由请求头 `X-Mockdock-Variant` 等显式参数指定。启用响应顺序播放时，它会在请求响应规则之前选择当前步骤。未配置顺序播放时，规则列表按从上到下检查，首条满足全部条件的已启用规则生效，全部未命中时使用“默认响应”。响应头 `X-Mockdock-Match-Source` 会标记 `explicit`、`sequence`、`rule` 或 `default`。
+
+保存后，规则及每条规则选中的响应写入 OpenAPI 文档旁的 `stock-check.response-variants.request-response-rules.json`；“默认响应”选择写入 `stock-check.response-variants.json`。本示例首次启动时，`stock-check.yaml` 的 `x-mockdock-scenarios.default` 将默认响应设为 `默认响应`。停止并重新运行上面的启动命令后，规则顺序和启用状态从规则文件恢复，默认响应选择从响应场景状态文件恢复。可再次打开“请求响应规则”确认配置，或直接运行 cURL 脚本验证恢复结果。
+
+请求体中的 `apiKey` 使用合成值 `example-secret`。在管理页“请求日志”展开记录后，请求体和复制的 cURL 都会将 `apiKey` 显示为 `[已脱敏]`，占位值无法还原原始凭据。CLI 访问日志只输出请求行和响应状态。
+
+安装 Playwright 和 Chromium 后，可从仓库根目录运行浏览器冒烟检查。
+
+```sh
+python3 scripts/smoke_mockdock_body_field_matching.py --launch
+```
+
+脚本会启动临时服务，通过 Chromium 和真实 HTTP 请求检查规则保存、命中、默认响应、重启后的规则恢复及脱敏。脚本会打印产物目录。设置 `MOCKDOCK_ARTIFACT_DIR` 时，产物写入其 `mockdock-body-field-matching/` 子目录，其中 `rules-saved.png` 和 `restarted.png` 分别记录保存规则与重启后的页面，`requests-responses.json` 记录 HTTP 结果，`server.log`、`browser.json` 和 `summary.json` 记录验证过程和结果。
 
 ## 编排多步接口流程
 

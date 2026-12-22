@@ -1,0 +1,92 @@
+openapi: 3.0.3
+info:
+  title: 库存检查示例
+  version: 1.0.0
+  description: 按请求 JSON 正文中的顶层 sku 字段选择库存结果，并演示敏感字段脱敏。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/stock/check:
+    post:
+      operationId: checkStock
+      summary: 检查 SKU 库存
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sku
+              properties:
+                sku:
+                  type: string
+                  description: 用于选择响应的顶层 SKU。IN_STOCK 和 SOLD_OUT 命中示例规则，其他字符串使用默认响应。
+                quantity:
+                  type: integer
+                  minimum: 1
+                  description: 仅用于演示请求正文中的普通字段。
+                apiKey:
+                  type: string
+                  description: 合成凭据，仅用于演示脱敏，请勿填入真实密钥。
+            example:
+              sku: IN_STOCK
+              quantity: 1
+              apiKey: example-secret
+      responses:
+        '200':
+          description: 库存充足
+          content:
+            application/json:
+              example:
+                sku: IN_STOCK
+                available: true
+                quantity: 12
+                message: 库存充足
+        '409':
+          description: 商品已售罄
+          content:
+            application/json:
+              example:
+                sku: SOLD_OUT
+                available: false
+                quantity: 0
+                message: 商品已售罄
+        '400':
+          description: 未知 SKU
+          content:
+            application/json:
+              example:
+                code: UNKNOWN_SKU
+                message: 未找到库存信息
+      x-mockdock-scenarios:
+        default: 默认响应
+        scenarios:
+          IN_STOCK:
+            description: 顶层 sku 为 IN_STOCK 时返回库存充足。
+            status: 200
+            headers:
+              X-Stock-Result: in-stock
+            body:
+              sku: IN_STOCK
+              available: true
+              quantity: 12
+              message: 库存充足
+          SOLD_OUT:
+            description: 顶层 sku 为 SOLD_OUT 时返回库存冲突。
+            status: 409
+            headers:
+              X-Stock-Result: sold-out
+            body:
+              sku: SOLD_OUT
+              available: false
+              quantity: 0
+              message: 商品已售罄
+          默认响应:
+            description: 未命中库存规则时返回未知 SKU。
+            status: 400
+            headers:
+              X-Stock-Result: unknown
+            body:
+              code: UNKNOWN_SKU
+              message: 未找到库存信息

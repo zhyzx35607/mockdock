@@ -1,0 +1,37 @@
+{
+  "routes": {
+    "POST /api/stock/check": {
+      "configured": true,
+      "rules": [
+        {
+          "id": "stock-in",
+          "name": "库存充足",
+          "enabled": true,
+          "response_variant_id": "IN_STOCK",
+          "conditions": [
+            {
+              "source": "json",
+              "key": "sku",
+              "op": "equals",
+              "value": "IN_STOCK"
+            }
+          ]
+        },
+        {
+          "id": "stock-sold-out",
+          "name": "库存售罄",
+          "enabled": true,
+          "response_variant_id": "SOLD_OUT",
+          "conditions": [
+            {
+              "source": "json",
+              "key": "sku",
+              "op": "equals",
+              "value": "SOLD_OUT"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
