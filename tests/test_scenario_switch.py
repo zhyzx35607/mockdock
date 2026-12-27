@@ -240,6 +240,51 @@ class ScenarioSwitchTest(unittest.TestCase):
             self._assert_product(path, "empty")
         self._assert_health()
 
+    def test_global_scenarios_reuse_live_response_variant_management(self):
+        endpoint = self.base_url + "/_mockdock/response-variants"
+        variant_id = "managed-response"
+        for path in ROUTES:
+            status, _, body = request_json(endpoint, "POST", {
+                "route_id": f"GET {path}",
+                "variant": {"id": variant_id, "name": "既有管理入口创建", "status": 202,
+                            "body": {"source": path}},
+            })
+            self.assertEqual(status, 201, body)
+        state = self._assert_state(None)
+        managed = next(entry for entry in state["scenarios"] if entry["id"] == variant_id)
+        self.assertEqual(set(managed["routes"]), {f"GET {path}" for path in ROUTES})
+        self._select(variant_id)
+        for path, request_path in ROUTES.items():
+            status, headers, body = request_json(self.base_url + request_path)
+            self.assertEqual((status, body), (202, {"source": path}))
+            self.assertEqual(headers["x-mockdock-scenario-id"], variant_id)
+
+        status, _, body = request_json(endpoint, "PATCH", {
+            "route_id": "GET /products", "variant_id": variant_id,
+            "variant": {"status": 206, "body": {"source": "edited-live"}},
+        })
+        self.assertEqual(status, 200, body)
+        status, _, body = request_json(self.base_url + "/products")
+        self.assertEqual((status, body), (206, {"source": "edited-live"}))
+
+        for path in reversed(ROUTES):
+            status, _, body = request_json(endpoint, "PATCH", {
+                "route_id": f"GET {path}", "variant_id": variant_id,
+                "variant": {"enabled": False},
+            })
+            self.assertEqual(status, 200, body)
+            self._assert_product(path, "success")
+            self._assert_health()
+        state = self._assert_state(variant_id)
+        self.assertNotIn(variant_id, {entry["id"] for entry in state["scenarios"]})
+        status, _, body = self._manage("PUT", {"scenario": variant_id})
+        self.assertEqual(status, 400, body)
+        self._assert_state(variant_id)
+        status, _, listing = request_json(endpoint)
+        self.assertEqual(status, 200)
+        for route in listing["routes"]:
+            self.assertEqual(route["selected"], "default" if route["id"] == "GET /health" else "success")
+
 
 if __name__ == "__main__":
     unittest.main()

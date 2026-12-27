@@ -1,0 +1,234 @@
+Mockdock ready at http://127.0.0.1:44615
+{
+  "captured_at": "2026-12-27T02:48:52.231879+00:00",
+  "entrypoint": "python -m mockdock --spec examples/scenario_switch/openapi.yaml",
+  "browser": {
+    "name": "Chromium",
+    "version": "159.0.8154.6",
+    "headless": true
+  },
+  "spec_sha256": "b81b1f67171a89c00a50c20ea925ab680747084218682ca234b5e7ef6d95fbb3",
+  "baseline_health": {
+    "status": 200,
+    "body": {
+      "status": "ok",
+      "service": "scenario-switch"
+    },
+    "scenario_id": "default",
+    "retry_after": null
+  },
+  "scenarios": {
+    "empty": {
+      "selected_global_scenario": "empty",
+      "responses": {
+        "/api/products": {
+          "status": 200,
+          "body": {
+            "items": [],
+            "total": 0
+          },
+          "scenario_id": "empty",
+          "retry_after": null
+        },
+        "/api/products/product-001": {
+          "status": 404,
+          "body": {
+            "code": "PRODUCT_NOT_FOUND",
+            "message": "商品不存在"
+          },
+          "scenario_id": "empty",
+          "retry_after": null
+        },
+        "/api/health": {
+          "status": 200,
+          "body": {
+            "status": "ok",
+            "service": "scenario-switch"
+          },
+          "scenario_id": "default",
+          "retry_after": null
+        }
+      }
+    },
+    "failure": {
+      "selected_global_scenario": "failure",
+      "responses": {
+        "/api/products": {
+          "status": 503,
+          "body": {
+            "code": "PRODUCT_SERVICE_UNAVAILABLE",
+            "message": "商品服务暂时不可用"
+          },
+          "scenario_id": "failure",
+          "retry_after": "1"
+        },
+        "/api/products/product-001": {
+          "status": 503,
+          "body": {
+            "code": "PRODUCT_SERVICE_UNAVAILABLE",
+            "message": "商品服务暂时不可用"
+          },
+          "scenario_id": "failure",
+          "retry_after": "1"
+        },
+        "/api/health": {
+          "status": 200,
+          "body": {
+            "status": "ok",
+            "service": "scenario-switch"
+          },
+          "scenario_id": "default",
+          "retry_after": null
+        }
+      }
+    },
+    "success": {
+      "selected_global_scenario": "success",
+      "responses": {
+        "/api/products": {
+          "status": 200,
+          "body": {
+            "items": [
+              {
+                "id": "product-001",
+                "name": "机械键盘",
+                "price": 299
+              },
+              {
+                "id": "product-002",
+                "name": "无线鼠标",
+                "price": 99
+              }
+            ],
+            "total": 2
+          },
+          "scenario_id": "success",
+          "retry_after": null
+        },
+        "/api/products/product-001": {
+          "status": 200,
+          "body": {
+            "id": "product-001",
+            "name": "机械键盘",
+            "price": 299,
+            "stock": 12
+          },
+          "scenario_id": "success",
+          "retry_after": null
+        },
+        "/api/health": {
+          "status": 200,
+          "body": {
+            "status": "ok",
+            "service": "scenario-switch"
+          },
+          "scenario_id": "default",
+          "retry_after": null
+        }
+      }
+    },
+    "cleared": {
+      "selected_global_scenario": null,
+      "responses": {
+        "/api/products": {
+          "status": 200,
+          "body": {
+            "items": [
+              {
+                "id": "product-001",
+                "name": "机械键盘",
+                "price": 299
+              },
+              {
+                "id": "product-002",
+                "name": "无线鼠标",
+                "price": 99
+              }
+            ],
+            "total": 2
+          },
+          "scenario_id": "success",
+          "retry_after": null
+        },
+        "/api/products/product-001": {
+          "status": 200,
+          "body": {
+            "id": "product-001",
+            "name": "机械键盘",
+            "price": 299,
+            "stock": 12
+          },
+          "scenario_id": "success",
+          "retry_after": null
+        },
+        "/api/health": {
+          "status": 200,
+          "body": {
+            "status": "ok",
+            "service": "scenario-switch"
+          },
+          "scenario_id": "default",
+          "retry_after": null
+        }
+      }
+    }
+  },
+  "assertions": {
+    "uninvolved_health_unchanged": true,
+    "interface_defaults_unchanged": true,
+    "single_request_controls_unchanged": true,
+    "reload_and_external_refresh_passed": true,
+    "unexpected_browser_errors": []
+  },
+  "redaction": {
+    "synthetic_credentials_only": true,
+    "raw_values_absent_from_api_and_dom": true,
+    "query": {
+      "apiKey": "[已脱敏]"
+    },
+    "authorization": "[已脱敏]"
+  },
+  "screenshots": [
+    {
+      "file": "scenario-switch-empty.png",
+      "sha256": "718a3cc7b3af0840bb6fa6487dc8df53b2e19c6e3e2b03b5201341c0f6a41a5e"
+    },
+    {
+      "file": "scenario-switch-empty-list.png",
+      "sha256": "a73b120ad46938f5b90e85a3483b9d5051f58c3760f167ac855b95ed2f944dda"
+    },
+    {
+      "file": "scenario-switch-empty-detail.png",
+      "sha256": "9d4b835ee4ca93e5eb6dc4e2d3d01233df7bc3a6d787ba653abfb9059647cd28"
+    },
+    {
+      "file": "scenario-switch-failure.png",
+      "sha256": "4fc6f950ce5c361782bd96cdd51566a96c944a4b0a488497782ab36608ce912d"
+    },
+    {
+      "file": "scenario-switch-failure-list.png",
+      "sha256": "ec9e0b595b8bff3ccaf0200149cdecd302a1d3f01c9953916fa9bac25ffe9809"
+    },
+    {
+      "file": "scenario-switch-failure-detail.png",
+      "sha256": "457675bf6ac89465eb7d6e173aebf88f9e5b72a344d3972333377321d22fd2c2"
+    },
+    {
+      "file": "scenario-switch-success.png",
+      "sha256": "624724669514d5db5733400a51131ae8cd9ec331879e0bebba2b8e89767f1ee7"
+    },
+    {
+      "file": "scenario-switch-success-list.png",
+      "sha256": "98086192c4501f14a49669ca617e72e430efc7afa0eeec43f358cb07874c95ab"
+    },
+    {
+      "file": "scenario-switch-success-detail.png",
+      "sha256": "c2bce41a707d3fddb28cdb735859a2f05dae9cdb4fb763841d845d0cee867f89"
+    },
+    {
+      "file": "scenario-switch-redacted-request.png",
+      "sha256": "26bd12118216ff7558fbc195d287f059c53b759bbd376eaa250c630d3f2803ee"
+    }
+  ]
+}
+Browser scenario-switch smoke passed; screenshot: /tmp/mockdock-scenario-round2-ci/final/runner-temp/mockdock-scenario-switch-browser/scenario-switch-success.png

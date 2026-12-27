@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,7 +19,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_SPEC = ROOT / "examples" / "scenario_switch" / "openapi.yaml"
 STARTUP_TIMEOUT_SECONDS = 15
-SCREENSHOT_NAME = "scenario-switch-browser.png"
+SCREENSHOT_NAME = "scenario-switch-success.png"
 EXPECTED_NAVIGATION_ABORT_REQUESTS = {
     ("GET", "/_mockdock/ordered-response-playback"),
     ("GET", "/_mockdock/request-log"),
@@ -68,7 +70,7 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(Path.home() / ".cache" / "ms-playwright")
     try:
         from playwright.sync_api import Error as PlaywrightError
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
         raise RuntimeError("Python Playwright is required for the browser smoke check") from error
 
@@ -83,6 +85,8 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
     request_failures: list[str] = []
     product_requests: list[str] = []
     expected_console_errors: dict[str, int] = {}
+    observations: dict[str, object] = {}
+    screenshots: list[Path] = []
 
     try:
         with sync_playwright() as playwright:
@@ -211,7 +215,11 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
                             const response = await fetch(path);
                             let body = null;
                             try { body = await response.json(); } catch (_) {}
-                            return {status: response.status, body};
+                            return {
+                                status: response.status, body,
+                                scenario_id: response.headers.get('X-Mockdock-Scenario-Id'),
+                                retry_after: response.headers.get('Retry-After')
+                            };
                         }""",
                         path,
                     )
@@ -219,7 +227,9 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
                         raise AssertionError(f"Unexpected browser fetch result for {path}: {result!r}")
                     return result
 
-                def assert_api_state(scenario: str | None) -> None:
+                baseline_health = fetch_json("/api/health")
+
+                def assert_api_state(scenario: str | None) -> dict[str, object]:
                     expected = {
                         "empty": {
                             "/api/products": (200, {"items": [], "total": 0}),
@@ -240,10 +250,15 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
                         },
                     }
                     selected = scenario or "success"
+                    responses = {}
                     for path, (status, body) in expected[selected].items():
                         result = fetch_json(path)
                         _assert_equal(result.get("status"), status, f"{selected} {path} status")
                         _assert_equal(result.get("body"), body, f"{selected} {path} body")
+                        _assert_equal(result.get("scenario_id"), selected, f"{selected} {path} variant")
+                        if selected == "failure":
+                            _assert_equal(result.get("retry_after"), "1", f"{selected} {path} retry header")
+                        responses[path] = result
                     health = fetch_json("/api/health")
                     _assert_equal(health.get("status"), 200, f"{selected} /api/health status")
                     _assert_equal(
@@ -251,6 +266,9 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
                         {"status": "ok", "service": "scenario-switch"},
                         f"{selected} /api/health body",
                     )
+                    _assert_equal(health, baseline_health, f"{selected} uninvolved health response changed")
+                    responses["/api/health"] = health
+                    return responses
 
                 def wait_for_global_value(value: str) -> None:
                     page.wait_for_function(
@@ -283,7 +301,41 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
 
                 for scenario in ("empty", "failure", "success", ""):
                     set_global_from_ui(scenario)
-                    assert_api_state(scenario or None)
+                    responses = assert_api_state(scenario or None)
+                    observations[scenario or "cleared"] = {
+                        "selected_global_scenario": scenario or None,
+                        "responses": responses,
+                    }
+                    if scenario:
+                        scenario_screenshot = screenshot_path.with_name(f"scenario-switch-{scenario}.png")
+                        page.locator("#global-scenario-panel").screenshot(path=str(scenario_screenshot))
+                        screenshots.append(scenario_screenshot)
+                        with page.expect_response(
+                            lambda response: urlsplit(response.url).path == "/_mockdock/request-log"
+                        ) as log_response:
+                            page.locator("#request-log-tab").click()
+                        rows = log_response.value.json()["requests"]
+                        for path, label in (("/api/products", "list"), ("/api/products/product-001", "detail")):
+                            row = next(row for row in rows if row["path"] == path)
+                            record = page.locator(f'#request-log-list .request-record[data-request-id="{row["id"]}"]')
+                            record.wait_for(state="visible")
+                            if record.get_attribute("open") is None:
+                                record.locator("summary").click()
+                            response_detail = record.locator(".request-record-content > .request-log-response-detail")
+                            expect(response_detail).to_be_visible()
+                            snapshot = json.loads(response_detail.locator("pre").inner_text())
+                            _assert_equal(snapshot["status"], responses[path]["status"], "Visible response status")
+                            _assert_equal(snapshot["body"], responses[path]["body"], "Visible response body")
+                            response_screenshot = screenshot_path.with_name(f"scenario-switch-{scenario}-{label}.png")
+                            page.screenshot(
+                                path=str(response_screenshot),
+                                full_page=True,
+                                style=".request-log-response-detail pre { max-height: none !important; }",
+                            )
+                            screenshots.append(response_screenshot)
+                            record.locator("summary").click()
+                        page.locator("#routes-tab").click()
+                        assert_trial_controls_unchanged()
 
                 set_global_from_ui("success")
                 page.screenshot(path=str(screenshot_path), full_page=True)
@@ -360,6 +412,47 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
                     "Global scenario switch persisted interface defaults",
                 )
 
+                sentinel = "synthetic-scenario-redaction-check"
+                redacted_response = page.evaluate(
+                    """async sentinel => {
+                        const response = await fetch('/api/health?apiKey=' + encodeURIComponent(sentinel), {
+                            headers: {Authorization: 'Bearer ' + sentinel}
+                        });
+                        return {status: response.status, body: await response.json()};
+                    }""",
+                    sentinel,
+                )
+                _assert_equal(redacted_response, {
+                    "status": 200, "body": baseline_health["body"],
+                }, "Synthetic credential request response")
+                request_log = fetch_json("/_mockdock/request-log")
+                if sentinel in json.dumps(request_log, ensure_ascii=False):
+                    raise AssertionError("Request-log API exposed a synthetic credential")
+                page.locator("#request-log-tab").click()
+                page.wait_for_function(
+                    """() => {
+                        const record = document.querySelector('#request-log-list .request-record');
+                        return record && record.querySelector('.request-record-path').textContent === '/api/health'
+                            && record.textContent.includes('[已脱敏]');
+                    }""",
+                )
+                record = page.locator("#request-log-list .request-record").first
+                record.locator("summary").click()
+                details = record.locator(".request-log-detail").evaluate_all(
+                    """sections => Object.fromEntries(sections.map(section => [
+                        section.querySelector('h3').textContent, section.querySelector('pre').textContent
+                    ]))"""
+                )
+                query = json.loads(details["查询参数"])
+                headers = {name.lower(): value for name, value in json.loads(details["请求头"]).items()}
+                _assert_equal(query, {"apiKey": "[已脱敏]"}, "Redacted query in browser")
+                _assert_equal(headers.get("authorization"), "[已脱敏]", "Redacted authorization in browser")
+                if sentinel in page.content():
+                    raise AssertionError("Browser DOM exposed a synthetic credential")
+                redaction_screenshot = screenshot_path.with_name("scenario-switch-redacted-request.png")
+                page.screenshot(path=str(redaction_screenshot), full_page=True)
+                screenshots.append(redaction_screenshot)
+
                 if console_errors:
                     raise AssertionError(f"Browser console errors: {console_errors!r}")
                 if page_errors:
@@ -368,6 +461,34 @@ def _browser_smoke(base_url: str, screenshot_path: Path) -> None:
                     raise AssertionError(f"Unexpected browser HTTP 5xx responses: {server_errors!r}")
                 if request_failures:
                     raise AssertionError(f"Browser request failures: {request_failures!r}")
+                report = {
+                    "captured_at": datetime.now(timezone.utc).isoformat(),
+                    "entrypoint": "python -m mockdock --spec examples/scenario_switch/openapi.yaml",
+                    "browser": {"name": "Chromium", "version": browser.version, "headless": True},
+                    "spec_sha256": hashlib.sha256(EXAMPLE_SPEC.read_bytes()).hexdigest(),
+                    "baseline_health": baseline_health,
+                    "scenarios": observations,
+                    "assertions": {
+                        "uninvolved_health_unchanged": True,
+                        "interface_defaults_unchanged": True,
+                        "single_request_controls_unchanged": True,
+                        "reload_and_external_refresh_passed": True,
+                        "unexpected_browser_errors": [],
+                    },
+                    "redaction": {
+                        "synthetic_credentials_only": True,
+                        "raw_values_absent_from_api_and_dom": True,
+                        "query": query,
+                        "authorization": headers["authorization"],
+                    },
+                    "screenshots": [
+                        {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+                        for path in screenshots
+                    ],
+                }
+                report_path = screenshot_path.with_name("browser-results.json")
+                report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                print(json.dumps(report, ensure_ascii=False, indent=2))
             finally:
                 browser.close()
     except PlaywrightError as error:

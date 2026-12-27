@@ -1,0 +1,3 @@
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Requirement already satisfied: playwright==1.65.2 in /tmp/mockdock-scenario-round2-venv/lib/python3.12/site-packages (1.65.2)
+Requirement already satisfied: greenlet<4.0.0,>=3.1.1 in /tmp/mockdock-scenario-round2-venv/lib/python3.12/site-packages (from playwright==1.65.2) (3.5.6)
