@@ -1,0 +1,23 @@
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Obtaining file:///data/factory-workspaces/auto-20261223-mockdock-scenario-switch
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Requirement already satisfied: PyYAML<7,>=6.0 in /tmp/mockdock-scenario-round2-venv/lib/python3.12/site-packages (from mockdock==0.1.0) (6.0.5)
+Building wheels for collected packages: mockdock
+  Building editable for mockdock (pyproject.toml): started
+  Building editable for mockdock (pyproject.toml): finished with status 'done'
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=38171 sha256=7eb2136ecfb0c925b76cb6c40ad082f8e1b4b11aa54b22017784c4de10208d44
+  Stored in directory: /data/factory-tmp/auto-20261223-mockdock-scenario-switch/pip-ephem-wheel-cache-m8io669g/wheels/61/6b/4d/72be20909a5862cf979ed7a540a1aa7fe0b64a0083f37ca6c7
+Successfully built mockdock
+Installing collected packages: mockdock
+  Attempting uninstall: mockdock
+    Found existing installation: mockdock 0.1.0
+    Uninstalling mockdock-0.1.0:
+      Successfully uninstalled mockdock-0.1.0
+Successfully installed mockdock-0.1.0

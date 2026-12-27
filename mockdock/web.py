@@ -26,6 +26,15 @@ def index_html():
     aside, article { background: #fff; border: 1px solid #e2e7eb; border-radius: 10px; box-shadow: 0 3px 12px #10203008; }
     aside { overflow: hidden; align-self: start; }
     .side-title { padding: 16px 18px; border-bottom: 1px solid #edf0f2; font-weight: 650; }
+    .global-scenario-panel { grid-column: 1 / -1; padding: 18px 22px; border: 1px solid #e2e7eb; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #10203008; }
+    .global-scenario-panel h2 { margin: 0 0 7px; font-size: 17px; }
+    .global-scenario-help { margin: 0 0 14px; color: #70808e; font-size: 13px; line-height: 1.7; }
+    .global-scenario-controls { display: flex; align-items: end; gap: 12px; }
+    .global-scenario-control { display: grid; flex: 1; gap: 7px; min-width: 0; }
+    .global-scenario-control select { min-width: 0; }
+    .global-scenario-controls button { flex: 0 0 auto; }
+    .global-scenario-current { margin: 12px 0 5px; color: #315548; font-size: 13px; overflow-wrap: anywhere; }
+    .global-scenario-status { min-height: 18px; color: #71808c; font-size: 12px; }
     #routes { max-height: calc(100vh - 130px); overflow: auto; padding: 8px; }
     .route-export-toolbar { padding: 10px 16px; border-bottom: 1px solid #edf0f2; }
     .route-export-toolbar > button { width: 100%; }
@@ -360,7 +369,7 @@ def index_html():
     @media (max-width: 760px) { .acceptance-view { padding: 12px; } .acceptance-panel { padding: 18px; } .acceptance-toolbar h1 { width: 100%; } .acceptance-result-content, .acceptance-difference { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .state-view { padding: 12px; } .state-panel { padding: 18px; } .state-toolbar h1 { width: 100%; } .state-mapping { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .workspace-switch { padding: 0 12px; } .sequence-view, .diff-view { padding: 12px; } .sequence-panel, .diff-panel { padding: 18px; } .sequence-top, .diff-files { grid-template-columns: 1fr; } .step-fields, .diff-filters { grid-template-columns: 1fr; } .step-fields .wide { grid-column: auto; } .sequence-result-content { grid-template-columns: 1fr; } }
-    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 12px; } #routes { max-height: 220px; } article, #webhook-panel { padding: 18px; } .request-fields, .webhook-grid { grid-template-columns: 1fr; } header { padding: 15px 18px; } .global-scenario-panel { padding: 18px; } .global-scenario-controls { align-items: stretch; flex-direction: column; } }
     @media (max-width: 760px) { main.playground-page { padding: 12px; } .playground-panel { padding: 18px; } .playground-layout { grid-template-columns: 1fr; } .playground-config { grid-template-columns: 1fr; } .playground-config button { justify-self: start; } .saved-payload-controls { grid-template-columns: 1fr 1fr; } .saved-payload-controls .field { grid-column: 1 / -1; } }
 
     .import-card { padding: 24px; }
@@ -638,7 +647,18 @@ def index_html():
     </section>
   </main>
   <main id="routes-page">
-
+    <section id="global-scenario-panel" class="global-scenario-panel" aria-labelledby="global-scenario-title">
+      <h2 id="global-scenario-title">全局响应场景</h2>
+      <p id="global-scenario-help" class="global-scenario-help">切换后影响后续真实 API 请求；未配置同名场景的接口沿用原有响应。不会修改接口默认配置或当前单次试发选择。</p>
+      <div class="global-scenario-controls">
+        <label class="global-scenario-control" for="global-scenario-select">运行中的全局场景
+          <select id="global-scenario-select" aria-describedby="global-scenario-help global-scenario-current" disabled><option value="">不启用全局场景（沿用接口配置）</option></select>
+        </label>
+        <button id="reload-global-scenarios" class="secondary" type="button">刷新场景</button>
+      </div>
+      <p id="global-scenario-current" class="global-scenario-current">当前全局场景：正在读取…</p>
+      <div id="global-scenario-status" class="global-scenario-status" role="status" aria-live="polite">正在读取全局场景…</div>
+    </section>
     <aside>
       <div class="side-title">接口列表</div>
       <div class="route-export-toolbar">
@@ -846,6 +866,8 @@ def index_html():
       let routes = [];
       let documentRoutes = [];
       let activeDocument = null;
+      let globalScenarioState = null;
+      let globalScenarioInProgress = false;
       let active = -1;
       let contractChanges = [];
       let comparedFileNames = { before: '', after: '' };
@@ -880,6 +902,11 @@ def index_html():
       let orderedPlaybackLoadError = '';
       let requestRuleLoadError = '';
       const routesPage = document.querySelector('#routes-page');
+      const globalScenarioPanel = document.querySelector('#global-scenario-panel');
+      const globalScenarioSelect = document.querySelector('#global-scenario-select');
+      const globalScenarioCurrent = document.querySelector('#global-scenario-current');
+      const globalScenarioStatus = document.querySelector('#global-scenario-status');
+      const reloadGlobalScenariosButton = document.querySelector('#reload-global-scenarios');
       const statePage = document.querySelector('#state-page');
       const stateTab = document.querySelector('#state-tab');
       const collectionsPage = document.querySelector('#collections-page');
@@ -1078,6 +1105,93 @@ def index_html():
         if (className) node.className = className;
         return node;
       }
+
+      function setGlobalScenarioBusy(busy) {
+        globalScenarioInProgress = busy;
+        globalScenarioPanel.setAttribute('aria-busy', String(busy));
+        globalScenarioSelect.disabled = busy || !globalScenarioState;
+        reloadGlobalScenariosButton.disabled = busy;
+      }
+
+      function renderGlobalScenario(state) {
+        globalScenarioState = state;
+        const current = state.scenario;
+        const scenarios = state.scenarios || [];
+        const options = [el('option', '不启用全局场景（沿用接口配置）')];
+        options[0].value = '';
+        scenarios.forEach(scenario => {
+          const name = scenario.name === scenario.id ? scenario.id : scenario.name + '（' + scenario.id + '）';
+          const coverage = Array.isArray(scenario.routes) ? ' · ' + scenario.routes.length + ' 个接口' : '';
+          const option = el('option', name + coverage);
+          option.value = scenario.id;
+          options.push(option);
+        });
+        const selected = scenarios.find(scenario => scenario.id === current);
+        if (current && !selected) {
+          const unavailable = el('option', current + '（当前无可用接口）');
+          unavailable.value = current;
+          unavailable.disabled = true;
+          options.push(unavailable);
+        }
+        globalScenarioSelect.replaceChildren(...options);
+        globalScenarioSelect.value = current || '';
+        globalScenarioCurrent.textContent = current
+          ? '当前全局场景：' + (selected && selected.name !== current ? selected.name + '（' + current + '）' : current)
+          : '当前全局场景：未启用，沿用各接口原有响应。';
+        if (activeDocument) activeDocument['x-mockdock-global-scenario'] = current;
+      }
+
+      async function globalScenarioApi(options) {
+        const response = await fetch('/_mockdock/scenario', options || {});
+        let result = {};
+        try { result = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        return result;
+      }
+
+      async function loadGlobalScenario() {
+        if (globalScenarioInProgress) return;
+        setGlobalScenarioBusy(true);
+        globalScenarioStatus.textContent = '正在读取全局场景…';
+        globalScenarioStatus.className = 'global-scenario-status';
+        try {
+          renderGlobalScenario(await globalScenarioApi());
+          globalScenarioStatus.textContent = '场景已刷新，选择后立即应用于后续请求。';
+        } catch (error) {
+          globalScenarioStatus.textContent = '全局场景读取失败：' + error.message + '，请点击“刷新场景”重试。';
+          globalScenarioStatus.className = 'global-scenario-status error';
+          if (!globalScenarioState) globalScenarioCurrent.textContent = '当前全局场景：读取失败，状态未知。';
+        } finally {
+          setGlobalScenarioBusy(false);
+        }
+      }
+
+      globalScenarioSelect.addEventListener('change', async () => {
+        if (globalScenarioInProgress || !globalScenarioState) return;
+        const scenario = globalScenarioSelect.value || null;
+        if (scenario === globalScenarioState.scenario) return;
+        const previous = globalScenarioState;
+        setGlobalScenarioBusy(true);
+        globalScenarioStatus.textContent = '正在切换全局场景…';
+        globalScenarioStatus.className = 'global-scenario-status';
+        try {
+          renderGlobalScenario(await globalScenarioApi({
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scenario })
+          }));
+          globalScenarioStatus.textContent = scenario
+            ? '全局场景已切换，后续请求立即生效。'
+            : '全局场景已清除，后续请求沿用各接口原有响应。';
+        } catch (error) {
+          renderGlobalScenario(previous);
+          globalScenarioStatus.textContent = '全局场景切换失败：' + error.message + '，已恢复原选择。';
+          globalScenarioStatus.className = 'global-scenario-status error';
+        } finally {
+          setGlobalScenarioBusy(false);
+        }
+      });
+      reloadGlobalScenariosButton.addEventListener('click', loadGlobalScenario);
 
       function formatRequestLogValue(value) {
         if (value === undefined || value === null || value === '') return '（空）';
@@ -6990,6 +7104,7 @@ def index_html():
           await refreshResponseTemplates();
           const byRoute = new Map(examples.routes.map(route => [route.method + ' ' + route.path, route.request_examples]));
           activeDocument = document;
+          if (globalScenarioState) activeDocument['x-mockdock-global-scenario'] = globalScenarioState.scenario;
           documentRoutes = [];
           Object.entries(document.paths || {}).forEach(([path, pathItem]) => {
             methods.forEach(method => {
@@ -7124,6 +7239,7 @@ def index_html():
         status.className = 'playground-status';
       });
       renderSavedPlaygroundPayloads();
+      loadGlobalScenario();
       loadDocument();
       loadWebhookConfig();
       refreshWebhookEvents();

@@ -1,0 +1,135 @@
+openapi: 3.0.3
+info:
+  title: Mockdock 商品场景切换示例
+  version: 1.0.0
+  description: 商品列表和详情共用成功、空结果和失败场景；健康检查不参与场景切换。
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/products:
+    get:
+      operationId: listProducts
+      summary: 获取商品列表
+      responses:
+        '200':
+          description: 商品列表
+          content:
+            application/json:
+              example:
+                items:
+                  - id: product-001
+                    name: 机械键盘
+                    price: 299
+                  - id: product-002
+                    name: 无线鼠标
+                    price: 99
+                total: 2
+        '503':
+          description: 商品服务暂时不可用
+          content:
+            application/json:
+              example:
+                code: PRODUCT_SERVICE_UNAVAILABLE
+                message: 商品服务暂时不可用
+      x-mockdock-scenarios:
+        default: success
+        scenarios:
+          success:
+            description: 成功返回两件商品
+            status: 200
+            body:
+              items:
+                - id: product-001
+                  name: 机械键盘
+                  price: 299
+                - id: product-002
+                  name: 无线鼠标
+                  price: 99
+              total: 2
+          empty:
+            description: 查询成功，但没有匹配的商品
+            status: 200
+            body:
+              items: []
+              total: 0
+          failure:
+            description: 模拟商品服务暂时不可用
+            status: 503
+            headers:
+              Retry-After: '1'
+            body:
+              code: PRODUCT_SERVICE_UNAVAILABLE
+              message: 商品服务暂时不可用
+  /api/products/{productId}:
+    get:
+      operationId: getProduct
+      summary: 获取商品详情
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          description: 示例使用固定商品 product-001，不按编号查询真实数据
+          schema:
+            type: string
+          example: product-001
+      responses:
+        '200':
+          description: 商品详情
+          content:
+            application/json:
+              example:
+                id: product-001
+                name: 机械键盘
+                price: 299
+                stock: 12
+        '404':
+          description: 商品不存在
+          content:
+            application/json:
+              example:
+                code: PRODUCT_NOT_FOUND
+                message: 商品不存在
+        '503':
+          description: 商品服务暂时不可用
+          content:
+            application/json:
+              example:
+                code: PRODUCT_SERVICE_UNAVAILABLE
+                message: 商品服务暂时不可用
+      x-mockdock-scenarios:
+        default: success
+        scenarios:
+          success:
+            description: 成功返回商品详情
+            status: 200
+            body:
+              id: product-001
+              name: 机械键盘
+              price: 299
+              stock: 12
+          empty:
+            description: 商品不存在，返回 HTTP 404
+            status: 404
+            body:
+              code: PRODUCT_NOT_FOUND
+              message: 商品不存在
+          failure:
+            description: 模拟商品服务暂时不可用
+            status: 503
+            headers:
+              Retry-After: '1'
+            body:
+              code: PRODUCT_SERVICE_UNAVAILABLE
+              message: 商品服务暂时不可用
+  /api/health:
+    get:
+      operationId: getHealth
+      summary: 健康检查，不参与场景切换
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              example:
+                status: ok
+                service: scenario-switch

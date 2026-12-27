@@ -65,7 +65,20 @@ jobs:
             smoke_openapi_export \
             smoke_har_import \
             smoke_acceptance_cases \
+            smoke_mockdock_scenario_switch \
           | xargs -P 2 -I '{}' python scripts/{}.py
+      - name: Run global scenario browser smoke
+        run: |
+          export TMPDIR="$RUNNER_TEMP/mockdock-scenario-switch-browser"
+          mkdir -p "$TMPDIR"
+          python scripts/smoke_mockdock_scenario_switch_browser.py
+      - name: Upload global scenario browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mockdock-scenario-switch-browser
+          path: ${{ runner.temp }}/mockdock-scenario-switch-browser
+          if-no-files-found: warn
       - name: Run response-sequence smoke with evidence
         run: |
           set -o pipefail

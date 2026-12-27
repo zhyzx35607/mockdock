@@ -43,6 +43,7 @@ class ResponseVariantStore:
         self._lock = threading.RLock()
         self._variants: dict[str, list[dict[str, Any]]] = {}
         self._selected: dict[str, str] = {}
+        self._implicit_default_routes: set[str] = set()
         self._route_ids = {route_id(route) for route in routes}
 
         for route in routes:
@@ -64,6 +65,7 @@ class ResponseVariantStore:
                 self._route_ids.remove(identifier)
                 self._variants.pop(identifier, None)
                 self._selected.pop(identifier, None)
+                self._implicit_default_routes.discard(identifier)
                 raise
 
     def unregister_route(self, route: dict[str, Any]) -> None:
@@ -73,6 +75,7 @@ class ResponseVariantStore:
             self._route_ids.discard(identifier)
             self._variants.pop(identifier, None)
             self._selected.pop(identifier, None)
+            self._implicit_default_routes.discard(identifier)
 
     def _initialize_route(self, route: dict[str, Any]) -> None:
         operation = route["operation"]
@@ -114,6 +117,8 @@ class ResponseVariantStore:
             }
             for item in scenarios
         ]
+        if not isinstance(configured, Mapping) or not configured:
+            self._implicit_default_routes.add(identifier)
         names = {item["id"] for item in self._variants[identifier]}
         openapi_default = next(
             (item.name for item in scenarios if item.is_openapi_default), None
@@ -254,6 +259,31 @@ class ResponseVariantStore:
                 }
                 for route in routes
             ]
+
+    def list_scenarios(self) -> list[dict[str, Any]]:
+        """Group enabled response variants into runtime global-scenario options."""
+        with self._lock:
+            scenarios: dict[str, dict[str, Any]] = {}
+            for identifier, variants in self._variants.items():
+                if (
+                    identifier in self._implicit_default_routes
+                    and len(variants) == 1
+                    and variants[0]["id"] == "default"
+                ):
+                    continue
+                for variant in variants:
+                    if not variant["enabled"]:
+                        continue
+                    scenario = scenarios.setdefault(
+                        variant["id"],
+                        {
+                            "id": variant["id"],
+                            "name": variant["name"],
+                            "routes": [],
+                        },
+                    )
+                    scenario["routes"].append(identifier)
+            return list(scenarios.values())
 
     def response(self, identifier: str, *choices: str | None) -> dict[str, Any]:
         with self._lock:

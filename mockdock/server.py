@@ -89,6 +89,21 @@ class _LocalReplayRedirectHandler(HTTPRedirectHandler):
         return None
 
 
+class _GlobalScenarioState:
+    def __init__(self, scenario: str | None = None):
+        self._scenario = scenario
+        self._lock = threading.RLock()
+
+    def get(self) -> str | None:
+        with self._lock:
+            return self._scenario
+
+    def set(self, scenario: str | None) -> str | None:
+        with self._lock:
+            self._scenario = scenario
+            return self._scenario
+
+
 def _request_log_body_capture(raw: bytes, content_type: str) -> dict[str, Any]:
     media_type = content_type.split(";", 1)[0].strip().lower()
     is_json = media_type == "application/json" or media_type.endswith("+json")
@@ -876,6 +891,7 @@ def _handler(
     openapi_import_store_path: Path | None = None,
     acceptance_store_path: Path | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    global_scenario_state = _GlobalScenarioState(global_scenario)
     saved_sequences = _load_sequences(sequence_store_path)
     sequence_lock = threading.Lock()
     saved_acceptance_cases = (
@@ -1505,10 +1521,58 @@ def _handler(
                 explicit_variant,
                 query_variant,
                 selected,
-                global_scenario,
+                global_scenario_state.get(),
             )
             response["match_source"] = "default"
             return response
+
+        def _global_scenario_api(self, path: str, method: str) -> bool:
+            if path != "/_mockdock/scenario":
+                return False
+            if method == "GET":
+                self._send_json(
+                    {
+                        "scenario": global_scenario_state.get(),
+                        "scenarios": variant_store.list_scenarios(),
+                    }
+                )
+                return True
+            if method != "PUT":
+                self._send_json({"error": "请求方法不受支持"}, 405)
+                return True
+            try:
+                payload = self._read_json()
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                self._send_json({"error": "请求内容必须是有效 JSON"}, 400)
+                return True
+            if not isinstance(payload, dict):
+                self._send_json({"error": "请求内容必须是 JSON 对象"}, 400)
+                return True
+            if "scenario" not in payload:
+                self._send_json({"error": "scenario 字段不能为空"}, 400)
+                return True
+            scenario = payload["scenario"]
+            if scenario is not None and not isinstance(scenario, str):
+                self._send_json({"error": "scenario 必须是字符串或 null"}, 400)
+                return True
+            scenarios = variant_store.list_scenarios()
+            if isinstance(scenario, str):
+                if not scenario.strip():
+                    self._send_json({"error": "scenario 不能为空，请使用 null 清除全局场景"}, 400)
+                    return True
+                available = {item["id"] for item in scenarios}
+                if scenario not in available:
+                    scenario = scenario.strip()
+                if scenario not in available:
+                    self._send_json({"error": f"场景不存在或未启用：{scenario}"}, 400)
+                    return True
+            self._send_json(
+                {
+                    "scenario": global_scenario_state.set(scenario),
+                    "scenarios": scenarios,
+                }
+            )
+            return True
 
         def _apply_response_template(
             self,
@@ -2519,6 +2583,8 @@ def _handler(
             query = parse_qs(parsed.query, keep_blank_values=True)
             self._mockdock_replay_token = self.headers.get("X-Mockdock-Replay-Token")
             nonlocal request_log_next_id
+            if self._global_scenario_api(path, method):
+                return
             if path == "/_mockdock/workbuddy":
                 if method == "GET":
                     self._send_json(workbuddy_store.get_state())
@@ -3449,7 +3515,10 @@ def _handler(
                 )
                 return
             if path == "/__mockdock/openapi" and method in {"GET", "HEAD"}:
-                web_document = {**document, "x-mockdock-global-scenario": global_scenario}
+                web_document = {
+                    **document,
+                    "x-mockdock-global-scenario": global_scenario_state.get(),
+                }
                 self._send_json(web_document)
                 return
             if path == "/__mockdock/health" and method in {"GET", "HEAD"}:

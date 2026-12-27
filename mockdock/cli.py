@@ -37,6 +37,10 @@ def build_parser() -> argparse.ArgumentParser:
             "  python -m mockdock --文档 examples/openapi.yaml --端口 8000\n"
             "运行验收用例（先启动待测服务）：\n"
             "  mockdock --运行验收用例 examples/acceptance.json --目标地址 http://127.0.0.1:8000\n"
+            "管理已运行服务中的全局响应场景：\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --查看场景\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --设置全局场景 empty\n"
+            "  mockdock --管理地址 http://127.0.0.1:8000 --清除全局场景\n"
             "管理已运行服务中的 WorkBuddy：\n"
             "  mockdock --管理地址 http://127.0.0.1:8000 --查看-workbuddy\n"
             "  mockdock --管理地址 http://127.0.0.1:8000 --选择模型 workbuddy-local --选择-workbuddy-场景 success\n"
@@ -90,7 +94,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--management-url",
         dest="management_url",
         metavar="URL",
-        help="已运行 Mockdock 服务的地址，用于 WorkBuddy 和顺序响应管理操作",
+        help="已运行 Mockdock 服务的地址，用于全局场景、WorkBuddy 和顺序响应管理操作",
+    )
+    parser.add_argument(
+        "--查看场景",
+        "--show-global-scenario",
+        dest="global_scenario_list",
+        action="store_true",
+        help="查看服务端当前全局默认响应场景及可选场景",
+    )
+    parser.add_argument(
+        "--设置全局场景",
+        "--set-global-scenario",
+        dest="global_scenario",
+        metavar="名称",
+        help="更新已运行服务的全局默认响应场景；启动时使用 --场景",
+    )
+    parser.add_argument(
+        "--清除全局场景",
+        "--clear-global-scenario",
+        dest="global_scenario_clear",
+        action="store_true",
+        help="清除已运行服务的全局默认响应场景，恢复各接口默认场景",
     )
     parser.add_argument(
         "--查看-workbuddy",
@@ -249,6 +274,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    has_global_scenario_action = any(
+        (
+            args.global_scenario_list,
+            args.global_scenario is not None,
+            args.global_scenario_clear,
+        )
+    )
     has_workbuddy_action = any(
         (
             args.workbuddy_list,
@@ -274,10 +306,51 @@ def main(argv: list[str] | None = None) -> int:
             args.ordered_playback_route is not None,
         )
     )
-    if args.management_url and not has_workbuddy_action and not has_ordered_action:
-        parser.error("--管理地址 需要搭配一个 WorkBuddy 管理操作")
+    if args.management_url and not any(
+        (has_global_scenario_action, has_workbuddy_action, has_ordered_action)
+    ):
+        parser.error("--管理地址 需要搭配一个全局场景、WorkBuddy 或顺序播放管理操作")
+    if has_global_scenario_action and (has_workbuddy_action or has_ordered_action):
+        parser.error("全局场景管理操作不能与 WorkBuddy 或顺序播放管理操作同时使用")
     if has_workbuddy_action and has_ordered_action:
         parser.error("WorkBuddy 管理操作不能与顺序播放管理操作同时使用")
+    if has_global_scenario_action:
+        if not args.management_url:
+            parser.error("全局场景管理操作需要同时指定 --管理地址")
+        if args.spec is not None or args.acceptance_cases is not None:
+            parser.error("全局场景管理操作不能与 --文档 或 --运行验收用例 同时使用")
+        if args.target_url:
+            parser.error("全局场景管理操作不能与 --目标地址 同时使用")
+        if args.postman_output or args.openapi_output:
+            parser.error("全局场景管理操作不能与文档导出选项同时使用")
+        global_scenario_operations = sum(
+            (
+                args.global_scenario_list,
+                args.global_scenario is not None,
+                args.global_scenario_clear,
+            )
+        )
+        if global_scenario_operations > 1:
+            parser.error("--查看场景、--设置全局场景、--清除全局场景 不能同时使用")
+
+        try:
+            if args.global_scenario_list:
+                result = _workbuddy_request(
+                    args.management_url,
+                    "GET",
+                    "/_mockdock/scenario",
+                )
+            else:
+                result = _workbuddy_request(
+                    args.management_url,
+                    "PUT",
+                    "/_mockdock/scenario",
+                    {"scenario": None if args.global_scenario_clear else args.global_scenario},
+                )
+            print(_format_json(result))
+        except (OSError, ValueError, UnicodeError, urllib.error.URLError) as exc:
+            parser.error(f"全局场景管理操作失败：{exc}")
+        return 0
     if has_ordered_action:
         if not args.management_url:
             parser.error("顺序播放管理操作需要同时指定 --管理地址")

@@ -1,10 +1,10 @@
 Mockdock 首次请求端到端实跑记录
 
-$ /data/factory-tmp/auto-20280202-mockdock-delay-scenarios/venv/bin/python -m venv /tmp/mockdock-first-request-d_jwfedl/venv
+$ /tmp/mockdock-scenario-round2-venv/bin/python -m venv /tmp/mockdock-first-request-fvj2s_v8/venv
 退出状态：0
-$ /tmp/mockdock-first-request-d_jwfedl/venv/bin/python -m pip install -e .
+$ /tmp/mockdock-first-request-fvj2s_v8/venv/bin/python -m pip install -e .
 Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
-Obtaining file:///tmp/mockdock-first-request-d_jwfedl/project
+Obtaining file:///tmp/mockdock-first-request-fvj2s_v8/project
   Installing build dependencies: started
   Installing build dependencies: finished with status 'done'
   Checking if build backend supports build_editable: started
@@ -14,22 +14,23 @@ Obtaining file:///tmp/mockdock-first-request-d_jwfedl/project
   Preparing editable metadata (pyproject.toml): started
   Preparing editable metadata (pyproject.toml): finished with status 'done'
 Collecting PyYAML<7,>=6.0 (from mockdock==0.1.0)
-  Using cached https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+  Downloading https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 7.6 MB/s eta 0:00:00
 Building wheels for collected packages: mockdock
   Building editable for mockdock (pyproject.toml): started
   Building editable for mockdock (pyproject.toml): finished with status 'done'
-  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=35171 sha256=d05f1663e6c401ddc5c12800b65bec38837a233fec46800cbb219d4713f3985d
-  Stored in directory: /tmp/mockdock-first-request-d_jwfedl/pip-ephem-wheel-cache-i8479lm_/wheels/c7/2e/e3/384c8292d24a424121a53a9488b86a835d8230d487224ea9b0
+  Created wheel for mockdock: filename=mockdock-0.1.0-0.editable-py3-none-any.whl size=37272 sha256=4bd556a3d608f35d79d34398f60ad711f63709b1f4fc5422b2609516df4d3fce
+  Stored in directory: /tmp/mockdock-first-request-fvj2s_v8/pip-ephem-wheel-cache-gqo597pi/wheels/f4/d1/da/bea1ed9f1c6cf4df943e04df6a8fe4477021527f10c31928e9
 Successfully built mockdock
 Installing collected packages: PyYAML, mockdock
 Successfully installed PyYAML-6.0.5 mockdock-0.1.0
 退出状态：0
 系统浏览器：/usr/bin/google-chrome
 $ mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 0
-Mockdock 已启动：http://127.0.0.1:40507/
-请求示例：curl -i http://127.0.0.1:40507/api/books
-管理页面：http://127.0.0.1:40507/
-$ POST http://127.0.0.1:40507/api/books
+Mockdock 已启动：http://127.0.0.1:39779/
+请求示例：curl -i http://127.0.0.1:39779/api/books
+管理页面：http://127.0.0.1:39779/
+$ POST http://127.0.0.1:39779/api/books
 HTTP 201
 {"id": "book-003", "title": "新书", "author": "李四"}
 浏览器请求记录：
