@@ -38,19 +38,14 @@ EXPECTED_CREATED_BOOK = {
 
 
 def _select_temp_root() -> Path:
-    candidates = [
-        Path("/tmp"),
-        Path("/var/tmp"),
-        ROOT / ".tmp-first-request",
-    ]
-    for candidate in candidates:
-        try:
-            candidate.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            continue
-        if os.access(candidate, os.W_OK | os.X_OK):
-            return candidate
-    raise RuntimeError("未找到可写的短临时目录。")
+    candidate = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise RuntimeError(f"临时目录不可用：{candidate}") from error
+    if not os.access(candidate, os.W_OK | os.X_OK):
+        raise RuntimeError(f"临时目录不可写：{candidate}")
+    return candidate
 
 
 def _find_browser_executable() -> str:
@@ -67,9 +62,24 @@ def _find_browser_executable() -> str:
         executable = candidate if Path(candidate).is_file() else shutil.which(candidate)
         if executable and Path(executable).is_file():
             return executable
+
+    try:
+        from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        pass
+    else:
+        try:
+            with sync_playwright() as playwright:
+                executable = Path(playwright.chromium.executable_path)
+        except (OSError, PlaywrightError):
+            executable = None
+        if executable and executable.is_file() and os.access(executable, os.X_OK):
+            return str(executable)
+
     raise RuntimeError(
-        "未找到可用系统浏览器；请设置 MOCKDOCK_BROWSER_EXECUTABLE，"
-        "或安装 google-chrome/chromium。"
+        "未找到可访问的 Chrome/Chromium；请安装 Playwright Chromium，"
+        "或设置 MOCKDOCK_BROWSER_EXECUTABLE 指向可执行的系统浏览器。"
     )
 
 
@@ -141,6 +151,13 @@ def _stop_server(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=5)
 
 
+def _display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def _post_example_request(base_url: str) -> tuple[int, object]:
     request = Request(
         f"{base_url}/api/books",
@@ -164,6 +181,11 @@ def _check_browser_first_request(
         raise RuntimeError("隔离环境未能导入 Playwright。") from error
 
     screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+    page = None
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    server_errors: list[str] = []
+    failed_requests: list[str] = []
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -172,9 +194,6 @@ def _check_browser_first_request(
                 args=["--no-sandbox"],
             )
             page = browser.new_page(viewport={"width": 1440, "height": 1500})
-            console_errors: list[str] = []
-            page_errors: list[str] = []
-            server_errors: list[str] = []
             page.on(
                 "console",
                 lambda message: console_errors.append(message.text)
@@ -189,6 +208,12 @@ def _check_browser_first_request(
                 )
                 if response.status >= 500
                 else None,
+            )
+            page.on(
+                "requestfailed",
+                lambda request: failed_requests.append(
+                    f"{request.method} {request.url}: {request.failure}"
+                ),
             )
 
             page.goto(base_url, wait_until="domcontentloaded")
@@ -323,11 +348,30 @@ def _check_browser_first_request(
                 "logged_response": logged_response,
             }
     except PlaywrightError as error:
-        raise RuntimeError(f"Chromium 首次请求验证失败：{error}") from error
+        details = [f"Chromium 首次请求验证失败：{error}"]
+        if page is not None:
+            details.append(f"当前页面：{page.url}")
+            try:
+                details.append(f"页面文本：{page.locator('body').inner_text()[:3000]}")
+            except PlaywrightError as page_error:
+                details.append(f"页面文本读取失败：{page_error}")
+        if console_errors:
+            details.append(f"浏览器控制台错误：{console_errors!r}")
+        if page_errors:
+            details.append(f"浏览器页面错误：{page_errors!r}")
+        if server_errors:
+            details.append(f"浏览器收到 HTTP 5xx：{server_errors!r}")
+        if failed_requests:
+            details.append(f"浏览器请求失败：{failed_requests!r}")
+        raise RuntimeError("\n".join(details)) from error
 
 
 def main() -> int:
-    artifact_dir = ROOT / "artifacts" / "first-request"
+    artifact_dir = Path(
+        os.environ.get(
+            "MOCKDOCK_ARTIFACT_DIR", str(ROOT / "artifacts" / "first-request")
+        )
+    )
     screenshot_path = artifact_dir / "first-request.png"
     execution_path = artifact_dir / "execution.log"
     execution: list[str] = ["Mockdock 首次请求端到端实跑记录", ""]
@@ -347,8 +391,6 @@ def main() -> int:
             venv_path = scratch / "venv"
             _stage_project(project_path)
 
-            environment["TMPDIR"] = str(scratch)
-            os.environ["TMPDIR"] = str(scratch)
             environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -417,7 +459,7 @@ def main() -> int:
                     execution.append(
                         json.dumps(browser_result, ensure_ascii=False, indent=2)
                     )
-                    execution.append(f"截图：{screenshot_path.relative_to(ROOT)}")
+                    execution.append(f"截图：{_display_path(screenshot_path)}")
                 finally:
                     _stop_server(server_process)
                     server_process = None
@@ -429,8 +471,8 @@ def main() -> int:
             "首次请求实跑通过：隔离安装、正式 CLI、真实 HTTP 响应、"
             "Chromium 页面与响应记录均已核对。"
         )
-        print(f"完整记录：{execution_path.relative_to(ROOT)}")
-        print(f"首次体验截图：{screenshot_path.relative_to(ROOT)}")
+        print(f"完整记录：{_display_path(execution_path)}")
+        print(f"首次体验截图：{_display_path(screenshot_path)}")
         return 0
     except (
         AssertionError,
@@ -443,7 +485,7 @@ def main() -> int:
         artifact_dir.mkdir(parents=True, exist_ok=True)
         execution_path.write_text("\n".join(execution) + "\n", encoding="utf-8")
         print(f"首次请求实跑失败：{error}", file=sys.stderr)
-        print(f"完整记录：{execution_path.relative_to(ROOT)}", file=sys.stderr)
+        print(f"完整记录：{_display_path(execution_path)}", file=sys.stderr)
         return 1
     finally:
         if server_process is not None:

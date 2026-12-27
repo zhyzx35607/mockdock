@@ -1362,6 +1362,32 @@ python scripts/smoke_acceptance_cases.py
 python -m compileall -q mockdock tests
 ```
 
+### 浏览器冒烟依赖与故障恢复
+
+冷机器先按“首次安装与启动”创建并启用 Python 虚拟环境，再安装项目、与 CI 一致的 Python Playwright、Playwright Chromium 和 Node.js 浏览器测试依赖。Node.js 浏览器测试需要 Node.js 20 或更高版本。Linux 可用 `--with-deps` 一并安装 Chromium 系统依赖；macOS 或 Windows 使用不带 `--with-deps` 的浏览器安装命令：
+
+```sh
+python -m pip install -e .
+python -m pip install "playwright==1.65.2"
+python -m playwright install --with-deps chromium
+npm ci --prefix tests/browser
+```
+
+macOS 或 Windows 安装浏览器时运行 `python -m playwright install chromium`。恢复冒烟会通过正式 CLI 在随机可用端口启动服务，优先使用 `MOCKDOCK_BROWSER_EXECUTABLE` 或 PATH 中的系统 Chrome/Chromium；找不到系统浏览器时，才使用可访问的 Playwright Chromium。它会操作管理页，并用真实 HTTP 请求核对 `GET /api/books` 与 `POST /api/books` 的状态码和 JSON 正文。运行命令为：
+
+```sh
+python scripts/smoke_mockdock_ci_recovery.py
+```
+
+如果 Playwright 浏览器缓存报 `Permission denied`，不要改权限或删除缓存；可改用当前用户有权运行的系统浏览器：
+
+```sh
+export MOCKDOCK_BROWSER_EXECUTABLE="$(command -v google-chrome || command -v chromium)"
+python scripts/smoke_mockdock_ci_recovery.py
+```
+
+也可将 `MOCKDOCK_BROWSER_EXECUTABLE` 设置为 Chrome/Chromium 的实际可执行文件路径。脚本把临时虚拟环境、文件和验收输出放在 `$TMPDIR`（未设置时使用 Python 的系统临时目录），自动停止临时服务；任一页面或 HTTP 断言失败都会返回非零状态。
+
 `python -m unittest discover -s tests -v` 是 GitHub Actions 使用的完整单元测试命令。`smoke_request_variants.py` 会启动临时服务并实际发送四次 HTTP 请求：查询参数命中返回 `201`，请求头命中返回 `202`，条件均未命中和不带条件参数／请求头时均回退到 `200` 默认响应。`smoke_latency_injection.py` 会通过管理页面将路由延迟从 `700` 毫秒修改为 `1400` 毫秒，再清除延迟；每一步都用真实 HTTP 请求核对响应内容、状态与耗时，并确认未配置延迟的对照路由不受影响。两项脚本仅输出合成请求的状态码、响应正文及白名单配置／耗时字段，自动启动并关闭服务、清理临时文件，可单独复验：
 
 ```sh
@@ -1371,7 +1397,7 @@ python scripts/smoke_latency_injection.py
 
 如需单独检查真实 GET、POST 请求与请求日志中的敏感字段脱敏，可运行 `python -m unittest discover -s tests -p 'test_smoke.py' -v`；请求历史记录与清空操作也可通过 `python scripts/smoke_request_history.py` 复验。
 
-本轮失败来源、异常栈、具体补丁及完整工作流复验输出见 `docs/验收记录/CI全绿修复与接口匹配复核.md`。该记录区分远端失败元数据与本地同提交复现，不将其他分支缺失的接口集合导入导出实现记为本分支已修复。
+已归档的首次请求远端失败运行是 run `50752945740`（job `156613814946`），失败 head SHA 为 `8e0fd853ff28e0b7d8f00fa961e4198b8c8cb0ed`，失败步骤执行 `python scripts/smoke_mockdock_first_request.py`；首个有效异常是 Playwright 默认浏览器缓存目录权限不足。对应完整 Actions 日志与摘要保存在 `artifacts/first-request/ci-remote-run-50752945740-job-156613814946.log` 和 `artifacts/first-request/ci-remote-failure-summary.txt`。这是历史失败记录，不代表当前提交的 Actions 结论。
 
 下面的浏览器端到端检查另需安装 Node.js 版 Playwright 依赖，当前环境已预装 Chromium。在仓库根目录执行：
 
