@@ -57,7 +57,10 @@ mockdock --help
 | `--主机` | `--host` | 设置监听地址，默认为 `127.0.0.1`。 |
 | `--端口` | `--port` | 设置监听端口，默认为 `8000`，也可使用 `-p`。 |
 | `--场景` | `--scenario` | 设置全局默认响应场景，单次请求可以显式覆盖。 |
-| `--管理地址` | `--management-url` | 指定已运行服务的地址，供 WorkBuddy 和顺序播放管理操作使用。 |
+| `--管理地址` | `--management-url` | 指定已运行服务的地址，供场景切换、WorkBuddy 和顺序播放管理操作使用。 |
+| `--查看场景` | `--show-global-scenario` | 通过管理地址查看当前全局场景和可用场景。 |
+| `--设置全局场景` | `--set-global-scenario` | 通过管理地址切换运行中服务的全局场景，无需重启。 |
+| `--清除全局场景` | `--clear-global-scenario` | 清除运行中服务的全局场景，恢复各路由的默认响应。 |
 | `--查看-顺序播放` | `--list-ordered-response-playback` | 查看路由的播放配置和当前进度。 |
 | `--复位-顺序播放` | `--reset-ordered-response-playback` | 按路由 ID 重置进度，不修改已保存的播放配置。 |
 
@@ -71,7 +74,9 @@ mockdock --help
 | --- | --- |
 | 接口试跑 | 顶部导航入口。选择路由、编辑请求并发送，查看真实 HTTP 状态码和响应正文。 |
 | 导入 OpenAPI、导入 HAR | 顶部导航入口。上传对应格式的文件，预览并选择需要导入的接口，再保存到当前服务。 |
-| 响应场景 | 路由详情中的选择与编辑区域。演示响应序列时选择“按顺序播放”；显式选择某个具名场景则只返回该场景，不推进序列。 |
+| 全局响应场景、运行中的全局场景 | 路由列表上方的全局选择器。选择后影响后续真实 API 请求，不修改接口默认配置或当前单次试发选择；“当前全局场景”显示服务实际状态。 |
+| 刷新场景 | 重新读取服务的全局场景和可用场景。若通过 CLI 或管理 API 修改了场景，回到页面后点击此按钮即可更新状态。 |
+| 响应场景 | 路由详情中的单次试发选择与编辑区域。这里的具名场景只影响当前试请求；演示响应序列时选择“按顺序播放”，不会替代上方的全局场景。 |
 | 按顺序播放、添加步骤 | 路由详情中的播放面板。为每步选择已启用的响应场景并设置重复次数，结束方式可选“保持最后一步”或“循环播放”。 |
 | 保存顺序 | 保存播放配置，并让后续真实请求从第 1 步开始推进。 |
 | 重置播放进度 | 让下一次真实请求回到第 1 步，保留已经保存的步骤和结束方式。 |
@@ -131,6 +136,7 @@ python scripts/smoke_conditional_mock_responses.py
 ## 功能与文档导航
 
 - [命令行帮助](#命令行帮助) 与 [管理页面文案与操作](#管理页面文案与操作)：核对参数别名、页面入口和常用按钮。
+- [复制即跑的商品场景切换示例](#演示商品场景一键切换)：同时切换商品列表与详情的成功、空结果和失败响应，健康检查保持不变。
 - [复制即跑的 503 → 503 → 200 重试示例](#演示失败后重试成功)：先启动服务，再连续请求同一路由，查看两次失败后恢复成功的响应与播放进度。
 - [OpenAPI 导入和编辑](#导入-openapi-文件生成路由)：从文档生成路由、预览、编辑并保存。
 - [查看并编辑后重放请求](#查看与重放模拟请求)：浏览请求记录，导出选中记录为 HAR，编辑请求并重放，对比原始响应和重放响应。
@@ -255,13 +261,101 @@ python3 -m mockdock --文档 openapi.yaml --主机 127.0.0.1 --端口 8000
 
 按安装章节启动示例服务后，普通 `GET /users` 请求使用 `success` 场景。前面的 `curl` 示例通过 `__scenario` 查询参数或 `X-Mockdock-Scenario` 请求头为单次请求选择场景，同时提供两者时以请求头为准。
 
-启动时可用 `--场景` 设置 CLI 全局场景。以下命令让普通 `GET /users` 请求返回 HTTP 200 和空列表。
+启动时可用 `--场景` 设置全局场景，服务运行后也可通过管理 CLI、管理 API 或管理页面切换。以下命令让普通 `GET /users` 请求返回 HTTP 200 和空列表。
 
 ```sh
 python3 -m mockdock --文档 examples/openapi.yaml --主机 127.0.0.1 --端口 8000 --场景 empty
 ```
 
-选择默认响应时，定义并启用了同名场景的路由优先使用 CLI 全局场景，管理页“试请求”也会初始选中该场景。更改并保存路由默认场景后，CLI 全局场景仍优先，单次请求仍可显式选择其他场景。请求指定的场景不可用时，尝试 CLI 全局场景，再回退到路由默认场景。未配置具名场景的接口使用 OpenAPI 响应示例或 Schema 生成响应。
+选择默认响应时，定义并启用了同名场景的路由优先使用全局场景，管理页“试请求”也会初始选中该场景。更改并保存路由默认场景后，全局场景仍优先，单次请求仍可显式选择其他场景。请求指定的场景不可用时，尝试全局场景，再回退到路由默认场景。未配置具名场景的接口使用 OpenAPI 响应示例或 Schema 生成响应。
+
+## 演示商品场景一键切换
+
+此示例只使用现有的 OpenAPI `x-mockdock-scenarios` 配置，无需额外配置文件。商品列表和详情都提供 `success`、`empty`、`failure` 三个场景，默认均为 `success`；健康检查未声明具名场景，不参与切换。配置见 [examples/scenario_switch/openapi.yaml](examples/scenario_switch/openapi.yaml)。
+
+| 接口 | `success` | `empty` | `failure` |
+| --- | --- | --- | --- |
+| `GET /api/products` | HTTP 200，`total: 2`，`items` 包含两件商品 | HTTP 200，`items: []`、`total: 0` | HTTP 503，`code: PRODUCT_SERVICE_UNAVAILABLE` |
+| `GET /api/products/{productId}` | HTTP 200，`id: product-001`、`stock: 12` | HTTP 404，`code: PRODUCT_NOT_FOUND` | HTTP 503，`code: PRODUCT_SERVICE_UNAVAILABLE` |
+| `GET /api/health` | HTTP 200，`status: ok` | 仍为 HTTP 200，`status: ok` | 仍为 HTTP 200，`status: ok` |
+
+表格只列关键字段；每个场景的完整 JSON 响应正文、状态码和响应头见 [examples/scenario_switch/openapi.yaml](examples/scenario_switch/openapi.yaml)，也可在管理页面查看接口响应定义。
+
+**终端 1：启动示例服务。** 先完成[首次安装](#首次安装与启动)，在仓库根目录启用虚拟环境后复制执行，并保持此终端运行：
+
+```sh
+python -m mockdock --文档 examples/scenario_switch/openapi.yaml --主机 127.0.0.1 --端口 8000
+```
+
+若端口已被占用，将启动命令中的端口改为 `8001`，并把以下所有管理地址和请求地址中的 `8000` 一并替换为 `8001`。结束演示时，在终端 1 按 `Ctrl+C`。
+
+**终端 2：检查默认成功响应。** 在仓库根目录打开另一个终端并启用同一虚拟环境。以下命令均访问终端 1 启动的服务；`curl -i` 同时显示 HTTP 状态码、响应头和 JSON 正文：
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --查看场景
+curl -i http://127.0.0.1:8000/api/products
+curl -i http://127.0.0.1:8000/api/products/product-001
+```
+
+未设置全局场景时，两条请求分别返回表中的 `success` 响应：列表 HTTP 200、`total: 2`，详情 HTTP 200、`stock: 12`。示例详情是固定响应，请使用 `product-001`；它不会根据不同商品编号查询真实数据。
+
+**一键切到空结果。** 无需重启服务，设置一次全局场景后再请求两个接口：
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --设置全局场景 empty
+curl -i http://127.0.0.1:8000/api/products
+curl -i http://127.0.0.1:8000/api/products/product-001
+```
+
+列表返回 HTTP 200、`items: []` 和 `total: 0`；详情返回 HTTP 404、`code: PRODUCT_NOT_FOUND`。
+
+**一键切到失败，并核对不参与切换的接口。**
+
+```sh
+python -m mockdock --管理地址 http://127.0.0.1:8000 --设置全局场景 failure
+curl -i http://127.0.0.1:8000/api/products
+curl -i http://127.0.0.1:8000/api/products/product-001
+curl -i 'http://127.0.0.1:8000/api/health?__scenario=failure' \
+  -H 'X-Mockdock-Scenario: failure'
+```
+
+前两条请求均返回 HTTP 503、`Retry-After: 1` 和 `code: PRODUCT_SERVICE_UNAVAILABLE`。健康检查仍返回 HTTP 200 和 `{"status":"ok","service":"scenario-switch"}`，即使同时指定全局场景、查询参数和请求头也不受影响。这里的 HTTP 404 / 503 均为预期模拟结果，不表示服务启动失败。
+
+**只覆盖单次请求，再恢复路由默认响应。** 全局场景仍为 `failure` 时，可以通过查询参数或请求头单独选择其他场景；同时提供两者时请求头优先：
+
+```sh
+curl -i 'http://127.0.0.1:8000/api/products?__scenario=success'
+curl -i 'http://127.0.0.1:8000/api/products/product-001?__scenario=failure' \
+  -H 'X-Mockdock-Scenario: empty'
+curl -i http://127.0.0.1:8000/api/products
+python -m mockdock --管理地址 http://127.0.0.1:8000 --清除全局场景
+curl -i http://127.0.0.1:8000/api/products
+curl -i http://127.0.0.1:8000/api/products/product-001
+```
+
+前两条请求分别返回 HTTP 200、`total: 2` 和 HTTP 404、`code: PRODUCT_NOT_FOUND`。第三条普通请求仍返回 HTTP 503，说明请求级选择未修改全局场景；清除全局场景后的最后两条请求重新使用各路由默认的 `success`，均返回 HTTP 200。
+
+也可直接使用管理 API：`GET /_mockdock/scenario` 查看状态，`PUT /_mockdock/scenario` 设置全局场景，传 `null` 清除。以下命令依次查看、切到失败、恢复默认，不需要重新启动服务：
+
+```sh
+curl -i http://127.0.0.1:8000/_mockdock/scenario
+curl -i -X PUT http://127.0.0.1:8000/_mockdock/scenario \
+  -H 'Content-Type: application/json' -d '{"scenario":"failure"}'
+curl -i -X PUT http://127.0.0.1:8000/_mockdock/scenario \
+  -H 'Content-Type: application/json' -d '{"scenario":null}'
+```
+
+**在管理页面切换。** 打开服务地址后，在路由列表上方的“全局响应场景”区域使用“运行中的全局场景”下拉框；页面会显示“当前全局场景”，选择变化会立即影响后续真实请求。这里的全局选择器与路由详情中的“响应场景”选择器不同：后者只覆盖当前一次试请求，不改变全局状态。若另一终端刚用 CLI 或管理 API 修改了全局场景，点击“刷新场景”即可读取最新状态。
+
+## 一键验证商品场景切换
+
+在仓库根目录复制执行以下命令即可验证本节示例，无需先启动服务或另开终端：
+
+```sh
+python scripts/smoke_mockdock_scenario_switch.py
+```
+
+脚本会临时复制示例文档、自动选择端口并启动 Mockdock，使用管理 CLI 切换和清除全局场景，再发送真实 HTTP 请求检查默认响应、三个商品场景、健康检查保持不变、查询参数和请求头的单次覆盖（请求头优先），以及清除后恢复路由默认响应。脚本结束时自动关闭临时服务，不修改仓库中的示例文件。
 
 ## 运行响应场景冒烟脚本
 
@@ -902,7 +996,7 @@ curl -i -w '\n端到端总耗时：%{time_total} 秒\n' \
 
 在左侧选择一个 OpenAPI 接口，在详情页的“响应场景”区域添加和管理场景。场景可设置名称、HTTP 状态码、响应头、延迟方式以及 JSON 或文本响应正文；可编辑场景、启用或停用场景，并选择该路由的默认场景。更改会立即保存到 OpenAPI 文档旁的 `*.response-variants.json` 状态文件，服务重启后仍然生效。
 
-命令行可用 `--场景` 选择全局默认响应场景，但没有用于设置路由级或场景响应延迟的 CLI 参数。OpenAPI 中的 `x-mockdock-scenarios` 可初始化响应场景，但不支持配置延迟（初始延迟为 0 毫秒）；场景延迟可用网页编辑器或 `/_mockdock/response-variants` 管理 API 设置。路由级固定延迟可用下方的网页面板或 `/_mockdock/route-delays` 管理 API 设置。用 `curl` 既可调用管理 API 配置延迟，也可请求真实 Mock 路由验证效果；单独请求 Mock 路由不会更改延迟。
+启动时可用 `--场景` 选择全局默认响应场景，运行中的全局场景也可通过管理 CLI、管理 API 或管理页面切换；但没有用于设置路由级或场景响应延迟的 CLI 参数。OpenAPI 中的 `x-mockdock-scenarios` 可初始化响应场景，但不支持配置延迟（初始延迟为 0 毫秒）；场景延迟可用网页编辑器或 `/_mockdock/response-variants` 管理 API 设置。路由级固定延迟可用下方的网页面板或 `/_mockdock/route-delays` 管理 API 设置。用 `curl` 既可调用管理 API 配置延迟，也可请求真实 Mock 路由验证效果；单独请求 Mock 路由不会更改延迟。
 
 固定延迟填写整数毫秒数，范围为 0 到 120000；随机延迟填写最小值和最大值（同为 0 到 120000，且最小值不能大于最大值），每次请求都会在这个闭区间内随机选择毫秒数。例如设置 300 到 900 毫秒，可复现耗时不同的慢请求。配置保存后立即生效，真实模拟请求和管理页“试请求”都会等待响应场景配置的延迟；试请求还会应用该路由的固定延迟。正文类型选 JSON 时填写合法 JSON，选文本时填写普通文本，文本响应的默认类型为 `text/plain; charset=utf-8`。已有的 `x-mockdock-scenarios` 会作为初始场景，因此无需迁移已有 OpenAPI 配置。没有具名场景的路由也可以直接在详情页新增场景。
 
